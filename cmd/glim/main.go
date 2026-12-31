@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/mubasher-chaudhary/Glim/internal/runner"
@@ -46,6 +47,8 @@ func run(args []string) int {
 		return buildProject(args[1:])
 	case "test":
 		return testProject(args[1:])
+	case "format":
+		return formatProject(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "Oops — I don't know the command %q yet.\n", args[0])
 		fmt.Fprintln(os.Stderr, "Fix: run `glim --help` to see what Glim can do.")
@@ -150,6 +153,56 @@ func testProject(args []string) int {
 	return 0
 }
 
+// formatProject implements: glim format [--check] [file-or-folder]
+// and glim format - (or --stdin) to format standard input.
+func formatProject(args []string) int {
+	checkOnly := false
+	target := "."
+	for _, arg := range args {
+		switch arg {
+		case "--check":
+			checkOnly = true
+		case "-", "--stdin":
+			data, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			formatted, err := runner.FormatSourceText(string(data))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			fmt.Print(formatted)
+			return 0
+		default:
+			target = arg
+		}
+	}
+	changed, err := runner.FormatTarget(target, checkOnly)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if checkOnly {
+		for _, path := range changed {
+			fmt.Printf("Needs formatting: %s\n", path)
+		}
+		if len(changed) > 0 {
+			return 1
+		}
+		fmt.Println("All files are formatted.")
+		return 0
+	}
+	for _, path := range changed {
+		fmt.Printf("Formatted %s\n", path)
+	}
+	if len(changed) == 0 {
+		fmt.Println("Already formatted — nothing to change.")
+	}
+	return 0
+}
+
 func printHelp() {
 	fmt.Printf(`Glim %s — Write it like you say it.
 
@@ -161,6 +214,7 @@ Usage:
   glim show-go [target]  Print the Go code Glim generates
   glim build [target]    Compile a standalone program into build/
   glim test [folder]     Run every *_test.glim file in a folder
+  glim format [target]   Format .glim files in place (--check only reports)
   glim -v                Print the Glim version
   glim --version         Print the Glim version
   glim --help            Show this help
@@ -175,6 +229,7 @@ glim.info) plus sibling .glim files with tasks, groups and keep
 constants. Test files end in _test.glim and use expect checks.
 
 Web servers and concurrency arrived in Phase 5 (use web,
-background, together, channels). Coming next: glim format, glim lsp.
+background, together, channels). glim format arrived in Phase 6;
+coming next: glim lsp and the VS Code extension.
 `, version.Version)
 }
