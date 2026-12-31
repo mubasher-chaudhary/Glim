@@ -86,10 +86,13 @@ func targetArg(args []string) string {
 
 // checkFile implements: glim check [file-or-folder]
 func checkFile(args []string) int {
-	entry, err := runner.CheckTarget(targetArg(args))
+	entry, warnings, err := runner.CheckTargetWarnings(targetArg(args))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, warning)
 	}
 	fmt.Printf("All good — %s checks out. No type mistakes found.\n", entry)
 	return 0

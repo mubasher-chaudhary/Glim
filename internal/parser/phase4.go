@@ -672,6 +672,9 @@ func (p *parser) parseGive() (Statement, error) {
 				"That status number is too large to be an HTTP status.",
 				"Write it like: give status 204")
 		}
+		if status == 0 {
+			status = -1
+		}
 		stmt.Status = status
 		return stmt, nil
 	}
@@ -699,6 +702,9 @@ func (p *parser) parseFail() (Statement, error) {
 	if p.current().Type == lexer.Int && canStartArg(p.peekAt(1)) {
 		var status int
 		if _, err := fmt.Sscanf(p.current().Literal, "%d", &status); err == nil {
+			if status == 0 {
+				status = -1 // written, but not a real status
+			}
 			stmt.Status = status
 			p.advance()
 		}

@@ -177,7 +177,9 @@ func (p *parser) phase5StatementAt() string {
 			return "route"
 		}
 	case "start":
-		if next.Type == lexer.Int || next.Type == lexer.Ident {
+		if next.Type == lexer.Int || next.Type == lexer.Ident ||
+			next.Type == lexer.String || next.Type == lexer.Decimal ||
+			next.Type == lexer.Minus || next.Type == lexer.LParen {
 			return "start"
 		}
 	case "serve":
@@ -568,6 +570,9 @@ func (p *parser) parseStatusTail() (int, error) {
 		return 0, p.errorAt(number,
 			"That status number is too large to be an HTTP status.",
 			"Write it like: give item, status 201")
+	}
+	if status == 0 {
+		status = -1 // written, but not a real status; checker reports it
 	}
 	return status, nil
 }

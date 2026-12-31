@@ -297,14 +297,28 @@ func CheckFile(file string) error {
 // CheckTarget is CheckFile that also returns the entry file it
 // checked, for the success message.
 func CheckTarget(target string) (string, error) {
+	entry, _, err := CheckTargetWarnings(target)
+	return entry, err
+}
+
+// CheckTargetWarnings is CheckTarget that also returns the
+// checker's non-fatal warnings (spec 6.4: background or together
+// blocks that change shared values), formatted for printing.
+// glim check prints them; they never stop a run or a build.
+func CheckTargetWarnings(target string) (string, []string, error) {
 	proj, err := loadProject(target)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if _, err := checker.Check(proj.entryPath, string(proj.entrySource()), proj.program); err != nil {
-		return proj.entryPath, err
+	info, err := checker.Check(proj.entryPath, string(proj.entrySource()), proj.program)
+	if err != nil {
+		return proj.entryPath, nil, err
 	}
-	return proj.entryPath, nil
+	warnings := make([]string, len(info.Warnings))
+	for i, warning := range info.Warnings {
+		warnings[i] = warning.String()
+	}
+	return proj.entryPath, warnings, nil
 }
 
 // ShowGo returns the Go code a program transpiles to

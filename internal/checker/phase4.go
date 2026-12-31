@@ -374,11 +374,22 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 			return Type{}, err
 		}
 		return listOf(elem), nil
+	case "channel":
+		if ref.Elem == nil {
+			return Type{}, c.errorAt(ref.Line, ref.Column,
+				"channel needs to say what it carries.",
+				"Write the type like: channel of text")
+		}
+		elem, err := c.resolveTypeRef(ref.Elem)
+		if err != nil {
+			return Type{}, err
+		}
+		return Type{Kind: Channel, Elem: &elem}, nil
 	}
 	if _, ok := c.groups[ref.Name]; ok {
 		return groupType(ref.Name), nil
 	}
-	candidates := append([]string{"number", "decimal", "text", "bool", "time"}, c.groupOrder...)
+	candidates := append([]string{"number", "decimal", "text", "bool", "time", "list of text", "channel of text"}, c.groupOrder...)
 	fix := "Glim types are written as words: number, decimal, text, bool, time, a group name like User, or list of text."
 	if suggestion := closestName(ref.Name, candidates); suggestion != "" {
 		fix = fmt.Sprintf("Did you mean %q? %s", suggestion, fix)
@@ -428,6 +439,11 @@ func (c *checker) resolveGroups() error {
 						fmt.Sprintf("The default for %s is %s, but the field is %s.", field.Name, defaultType, info.Type),
 						fmt.Sprintf("Give %s a %s default, or change the field type.", field.Name, info.Type))
 				}
+			}
+			if containsChannel(info.Type) {
+				return c.errorAt(field.Line, field.Column,
+					fmt.Sprintf("The field %s cannot hold a channel, because a group value is data that can be turned into json.", field.Name),
+					"Keep the channel in its own variable beside the group value.")
 			}
 			if field.Type == nil && field.Default == nil {
 				return c.errorAt(field.Line, field.Column,
@@ -516,7 +532,8 @@ func (c *checker) checkFieldDefault(group *GroupInfo, field parser.FieldDecl) (T
 func findNonDefault(expr parser.Expression) parser.Expression {
 	switch e := expr.(type) {
 	case *parser.Call, *parser.MethodCall, *parser.Ask, *parser.Conversion,
-		*parser.OrElse, *parser.ModulePhrase, *parser.Variable, *parser.Property:
+		*parser.OrElse, *parser.ModulePhrase, *parser.Variable, *parser.Property,
+		*parser.ChannelExpr, *parser.ReceiveExpr, *parser.WebHelperExpr:
 		return expr
 	case *parser.Binary:
 		if bad := findNonDefault(e.Left); bad != nil {
@@ -675,6 +692,9 @@ func (c *checker) checkMain() error {
 			continue
 		}
 		c.setFile(stmt)
+		if c.startSeen {
+			return c.afterStartError(stmt)
+		}
 		c.inMainTop = true
 		err := c.checkStatement(stmt, c.globalScope)
 		c.inMainTop = false
@@ -682,13 +702,33 @@ func (c *checker) checkMain() error {
 			return err
 		}
 	}
+	if (c.routeCount > 0 || c.serveCount > 0) && !c.startSeen {
+		at := c.firstRoute
+		line, column := 1, 1
+		if at != nil {
+			line, column = at.Line, at.Column
+			c.setFile(at)
+		}
+		return c.errorAt(line, column,
+			"These routes never start, because the program has no start line.",
+			"Add start 8080 after the routes. That is the line that begins listening for requests.")
+	}
+	if c.beforeSeen && c.routeCount == 0 {
+		return c.errorAt(1, 1,
+			"before every request has no routes to run before.",
+			"Add a route like get \"/\" with its block, then start 8080, or remove the before block.")
+	}
 	for _, sym := range c.globalScope.order {
 		c.info.GlobalTypes[sym.name] = resolvedGlobalType(sym)
-		if sym.referencedFromTask {
+		if sym.referencedFromTask || sym.referencedFromWeb {
 			c.info.HoistedGlobals[sym.name] = true
 		}
 	}
-	return c.checkUnused(c.globalScope)
+	if err := c.checkUnused(c.globalScope); err != nil {
+		return err
+	}
+	c.computeShared()
+	return nil
 }
 
 func resolvedGlobalType(sym *symbol) Type {
@@ -1035,6 +1075,32 @@ func (c *checker) statementCanFail(stmt parser.Statement, handled bool) bool {
 		return c.exprCanFail(st.Value, handled)
 	case *parser.ExprStatement:
 		return c.exprCanFail(st.Value, handled)
+	case *parser.BackgroundStatement:
+		// Background failures are reported where they happen;
+		// they never reach the code that launched the block.
+		return false
+	case *parser.TogetherStatement:
+		if handled {
+			return false
+		}
+		for _, branch := range st.Body {
+			if c.statementCanFail(branch, false) {
+				return true
+			}
+		}
+		return false
+	case *parser.SendStatement:
+		return c.exprCanFail(st.Value, handled) || c.exprCanFail(st.Channel, handled)
+	case *parser.RedirectStatement:
+		return c.exprCanFail(st.Target, handled)
+	case *parser.StartStatement:
+		return c.exprCanFail(st.Port, handled)
+	case *parser.ServeStatement:
+		return c.exprCanFail(st.Folder, handled) || c.exprCanFail(st.At, handled)
+	case *parser.RouteStatement, *parser.BeforeStatement:
+		// Route and before bodies answer requests; their
+		// failures become responses, not program failures.
+		return false
 	}
 	return false
 }
@@ -1143,6 +1209,13 @@ func (c *checker) exprCanFail(expr parser.Expression, handled bool) bool {
 			return true
 		}
 		return !handled && modulePhraseCanFail(e)
+	case *parser.ReceiveExpr:
+		return c.exprCanFail(e.Channel, handled)
+	case *parser.WebHelperExpr:
+		// A bad request body fails with status 400 (spec 3.11).
+		return !handled && e.Kind == "body"
+	case *parser.ChannelExpr:
+		return false
 	}
 	return false
 }
@@ -1161,7 +1234,21 @@ func (c *checker) argsCanFail(args []parser.Expression, handled bool) bool {
 // (which then passes the failure to its caller).
 func (c *checker) enforceFailure(expr parser.Expression, what string) error {
 	c.info.CanFail[expr] = true
+	line, column := posOf(expr)
+	return c.enforceFailureAt(line, column, what)
+}
+
+// enforceFailureAt is enforceFailure for a statement (together)
+// rather than an expression.
+func (c *checker) enforceFailureAt(line, column int, what string) error {
 	if c.tryDepth > 0 || c.orElseDepth > 0 {
+		return nil
+	}
+	// A route answers an unhandled failure with status 500 (or
+	// the fail status), a background block reports it where it
+	// happens, and a together block hands it to the together
+	// statement, which is checked as a whole (spec 3.10, 3.11).
+	if c.inRoute || c.inBackground > 0 || c.inTogether > 0 {
 		return nil
 	}
 	if c.currentTask != nil {
@@ -1169,7 +1256,6 @@ func (c *checker) enforceFailure(expr parser.Expression, what string) error {
 		c.currentTask.pub.CanFail = true
 		return nil
 	}
-	line, column := posOf(expr)
 	return c.errorAt(line, column,
 		fmt.Sprintf("%s can fail, and nothing here handles that failure.", what),
 		"Wrap it in try with a catch problem under it, or give a fallback with or else, like: value or else 0. Inside a task the failure passes to the caller instead.")
@@ -1201,6 +1287,11 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 	case *parser.TryStatement:
 		return true, c.checkTry(st, s)
 	case *parser.ExpectStatement:
+		if c.inRoute || c.inBackground > 0 || c.inTogether > 0 {
+			return true, c.errorAt(st.Line, st.Column,
+				"expect is a test check, so it cannot run inside a route, background or together block.",
+				"Move the expect into a *_test.glim file, or answer the request with fail and a status instead.")
+		}
 		c.info.ExpectFiles[st] = c.file
 		value, err := c.checkExpr(st.Value, s)
 		if err != nil {
@@ -1225,13 +1316,13 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 }
 
 func (c *checker) checkGive(st *parser.GiveStatement, s *scope) error {
-	if err := c.checkGiveForm(st); err != nil {
+	if handled, err := c.checkRouteGive(st, s); handled {
 		return err
 	}
 	if c.currentTask == nil {
 		return c.errorAt(st.Line, st.Column,
-			"give only works inside a task, where it hands a value back to the caller.",
-			"Put it inside a to ... task, or use say to print a value here.")
+			"give only works inside a task, where it hands a value back to the caller, or inside a route, where it answers the request.",
+			"Put it inside a to ... task or a route, or use say to print a value here.")
 	}
 	sig := c.currentTask
 	if st.Value == nil {
@@ -1288,10 +1379,20 @@ func (c *checker) checkGive(st *parser.GiveStatement, s *scope) error {
 }
 
 func (c *checker) checkFail(st *parser.FailStatement, s *scope) error {
-	if st.Status != 0 {
+	if st.Status != 0 && (st.Status < 400 || st.Status > 599) {
 		return c.errorAt(st.Line, st.Column,
-			fmt.Sprintf("fail %d with a status only works inside a web route, which arrives with use web in a later phase.", st.Status),
-			"Here, fail with just a message, like: fail \"Something went wrong\"")
+			fmt.Sprintf("fail %d is not an HTTP error status. Error statuses run from 400 to 599.", st.Status),
+			"Write it like: fail 404 \"Not found\", or fail with just a message inside a task.")
+	}
+	if st.Status != 0 && c.inBackground > 0 {
+		return c.errorAt(st.Line, st.Column,
+			"fail with a status answers a web request, but a background block has no request to answer.",
+			"Fail with just a message here, like: fail \"Something went wrong\". The background block reports it and stops.")
+	}
+	if st.Status != 0 && !c.inRoute && c.currentTask == nil {
+		return c.errorAt(st.Line, st.Column,
+			"fail with a status only works inside a web route, or inside a task a route calls.",
+			"Here, fail with just a message, like: fail \"Something went wrong\", inside try or a task.")
 	}
 	message, err := c.checkExpr(st.Message, s)
 	if err != nil {
@@ -1304,7 +1405,7 @@ func (c *checker) checkFail(st *parser.FailStatement, s *scope) error {
 			fmt.Sprintf("fail needs a text message, but this is %s.", message.typ),
 			"Write the message in quotes, like: fail \"Cannot divide by zero\"")
 	}
-	if c.tryDepth > 0 {
+	if c.tryDepth > 0 || c.inRoute || c.inBackground > 0 || c.inTogether > 0 {
 		return nil
 	}
 	if c.currentTask != nil {
@@ -1942,6 +2043,10 @@ func (c *checker) containsFailure(expr parser.Expression) bool {
 		}
 	case *parser.Ask:
 		return c.containsFailure(e.Prompt)
+	case *parser.WebHelperExpr:
+		return e.Kind == "body"
+	case *parser.ReceiveExpr:
+		return c.containsFailure(e.Channel)
 	}
 	return false
 }

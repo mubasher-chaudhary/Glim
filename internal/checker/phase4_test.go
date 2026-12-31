@@ -203,9 +203,11 @@ func TestCheckUseModules(t *testing.T) {
 	checkErr(t, "get \"/\"\n    give \"hi\"\n",
 		"needs the web module", "Add use web")
 	// With the use line, the phrase works (modules_test.go covers
-	// every phrase); web and use go are still not implemented.
+	// every phrase). Web routes need their start line (phase5_test.go
+	// covers them); use go is still not implemented.
 	checkInfo(t, "use files\ncontent = read file \"config.txt\" or else \"\"\nsay content\n")
-	checkErr(t, "use web\nget \"/\"\n    give \"hi\"\n", "not implemented yet")
+	checkInfo(t, "use web\nget \"/\"\n    give \"hi\"\nstart 8080\n")
+	checkErr(t, "use web\nget \"/\"\n    give \"hi\"\n", "no start line")
 	checkErr(t, "use go \"database/sql\"\nsay \"hi\"\n", "not implemented yet")
 	checkErr(t, "use go\nsay \"hi\"\n", "needs the Go package path")
 }

@@ -43,9 +43,10 @@ const (
 	List
 	Map
 	Nothing
-	Any   // a map value that mixes types
-	Group // a group value; Name holds the group name, e.g. User
-	Time  // a moment in time (use time: now, today); Go time.Time
+	Any     // a map value that mixes types
+	Group   // a group value; Name holds the group name, e.g. User
+	Time    // a moment in time (use time: now, today); Go time.Time
+	Channel // a channel; Elem is the element type; Go chan T
 )
 
 // Type is one Glim type. Elem is the list element type or the map
@@ -88,6 +89,8 @@ func (t Type) String() string {
 		return t.Name
 	case Time:
 		return "time"
+	case Channel:
+		return "channel of " + t.Elem.String()
 	}
 	return "unknown"
 }
@@ -111,6 +114,8 @@ func (t Type) GoType() string {
 		return t.Name
 	case Time:
 		return "time.Time"
+	case Channel:
+		return "chan " + t.Elem.GoType()
 	case Any, Nothing:
 		return "any"
 	}
@@ -190,6 +195,29 @@ type Info struct {
 	HoistedGlobals map[string]bool
 	// GlobalTypes is the type of each top-level variable.
 	GlobalTypes map[string]Type
+
+	// Phase 5: web and concurrency.
+	// Warnings are non-fatal diagnostics (spec 6.4), printed by
+	// glim check.
+	Warnings []Warning
+	// SharedVars names top-level variables that routes, background
+	// or together blocks touch; the generator guards them with a
+	// mutex. Keep constants and channels are never shared vars:
+	// constants cannot change and channels are already safe.
+	SharedVars map[string]bool
+	// StatementShared marks statements whose generated code must
+	// hold the shared mutex: a route or before block that touches
+	// shared values, a background/together block, or a top-level
+	// main statement in a program with concurrency.
+	StatementShared map[parser.Statement]bool
+	// NeedsUsed records which needs inputs each route actually
+	// reads, so the generator can silence the rest.
+	NeedsUsed map[*parser.RouteStatement]map[string]bool
+	// HasWeb means the program registers routes or static files,
+	// so the generator declares a mux.
+	HasWeb bool
+	// NeedsMutex means some generated code locks shared values.
+	NeedsMutex bool
 }
 
 // symbol is one variable in a scope.
@@ -209,6 +237,7 @@ type symbol struct {
 	global             bool       // a top-level variable
 	declared           bool       // global: its declaring line has been checked
 	referencedFromTask bool       // global: a task/method reads or changes it
+	referencedFromWeb  bool       // global: a route/background/together reads or changes it
 }
 
 // scope is one block's variables, linked to the enclosing block.
@@ -269,6 +298,20 @@ type checker struct {
 	orElseDepth   int      // inside the value side of or else
 	inMainTop     bool     // checking a top-level main statement
 	allowVoidTop  bool     // the next call may give nothing (a statement)
+
+	// Phase 5 state, rebuilt on every inference pass.
+	inRoute      bool            // inside a route or before body
+	inBefore     bool            // inside before every request
+	routeParams  map[string]bool // [param] names of the current route
+	inBackground int             // inside background blocks
+	inTogether   int             // inside together blocks
+	routeShapes  map[string]*parser.RouteStatement
+	serveAts     map[string]bool
+	startSeen    bool
+	beforeSeen   bool
+	routeCount   int
+	serveCount   int
+	firstRoute   *parser.RouteStatement
 }
 
 func newChecker(file, source string, program *parser.Program, preset *presetState) *checker {
@@ -298,13 +341,18 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 			ExpectFiles:      map[*parser.ExpectStatement]string{},
 			HoistedGlobals:   map[string]bool{},
 			GlobalTypes:      map[string]Type{},
+			SharedVars:       map[string]bool{},
+			StatementShared:  map[parser.Statement]bool{},
+			NeedsUsed:        map[*parser.RouteStatement]map[string]bool{},
 		},
-		groups:    map[string]*GroupInfo{},
-		tasks:     map[string]*taskSig{},
-		methods:   map[string]map[string]*taskSig{},
-		uses:      map[string]bool{},
-		fileUses:  map[string]map[string]bool{},
-		declFiles: map[string]string{},
+		groups:      map[string]*GroupInfo{},
+		tasks:       map[string]*taskSig{},
+		methods:     map[string]map[string]*taskSig{},
+		uses:        map[string]bool{},
+		fileUses:    map[string]map[string]bool{},
+		declFiles:   map[string]string{},
+		routeShapes: map[string]*parser.RouteStatement{},
+		serveAts:    map[string]bool{},
 	}
 }
 
@@ -723,7 +771,8 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 	// even though tasks could already see its name. Inside a block
 	// in main, an undeclared top-level name is a new local instead,
 	// exactly as in Phase 3.
-	if existing != nil && existing.global && !existing.declared && c.currentTask == nil && !c.inMainTop {
+	if existing != nil && existing.global && !existing.declared && c.currentTask == nil && !c.inMainTop &&
+		!c.inRoute && c.inBackground == 0 && c.inTogether == 0 {
 		existing = nil
 	}
 	if existing != nil {
@@ -777,6 +826,15 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 		if existing.global && c.currentTask != nil {
 			existing.referencedFromTask = true
 			existing.read = true
+		}
+		if existing.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+			existing.referencedFromWeb = true
+			existing.read = true
+			if varType.Kind == Channel && !declaringGlobal {
+				return c.errorAt(st.Line, st.Column,
+					fmt.Sprintf("The channel %q cannot be changed inside a route, background or together block, because other work may already be using it.", st.Name),
+					"Create the channel once before the routes and background work, and send values through it instead.")
+			}
 		}
 		return nil
 	}
@@ -857,12 +915,16 @@ func (c *checker) lookupTarget(name string, line, column int, s *scope) (*symbol
 	if sym == nil {
 		return nil, c.unknownVariable(name, line, column, s)
 	}
-	if sym.global && !sym.declared && c.currentTask == nil {
+	if sym.global && !sym.declared && c.currentTask == nil && !c.inRoute &&
+		c.inBackground == 0 && c.inTogether == 0 {
 		return nil, c.unknownVariable(name, line, column, s)
 	}
 	sym.read = true
 	if sym.global && c.currentTask != nil {
 		sym.referencedFromTask = true
+	}
+	if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+		sym.referencedFromWeb = true
 	}
 	if sym.keep {
 		return nil, c.errorAt(line, column,
@@ -1105,12 +1167,16 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 		return c.record(expr, exprResult{typ: simple(Nothing)}), nil
 	case *parser.Variable:
 		sym := s.lookup(e.Name)
-		if sym == nil || (sym.global && !sym.declared && c.currentTask == nil) {
+		if sym == nil || (sym.global && !sym.declared && c.currentTask == nil && !c.inRoute &&
+			c.inBackground == 0 && c.inTogether == 0) {
 			return exprResult{}, c.unknownVariable(e.Name, e.Line, e.Column, s)
 		}
 		sym.read = true
 		if sym.global && c.currentTask != nil {
 			sym.referencedFromTask = true
+		}
+		if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+			sym.referencedFromWeb = true
 		}
 		return c.record(expr, exprResult{typ: sym.typ, slot: sym.infer}), nil
 	case *parser.Unary:

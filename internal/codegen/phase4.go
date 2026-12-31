@@ -728,6 +728,9 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		return true, nil
 
 	case *parser.FailStatement:
+		if s.Status != 0 {
+			return true, fmt.Errorf("glim: fail with a status is recognised but not implemented yet")
+		}
 		message, err := g.compileExpr(s.Message)
 		if err != nil {
 			return true, err
