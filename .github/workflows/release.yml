@@ -61,6 +61,32 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\dist\glim.exe --version
 
+      # Code signing is prepared but optional: it runs only when the
+      # WINDOWS_CERT_BASE64 / WINDOWS_CERT_PASSWORD secrets exist
+      # (see docs/code-signing.md). Without them the release is
+      # unsigned and SmartScreen will warn, exactly as before.
+      - name: Sign glim.exe (only if a certificate secret exists)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_BASE64) {
+            Write-Host "No WINDOWS_CERT_BASE64 secret: skipping code signing (unsigned build, SmartScreen will warn)."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "glim-signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found on this runner." }
+          & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist\glim.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $signtool.FullName verify /pa dist\glim.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx -Force
+          Write-Host "Signed dist\glim.exe"
+
       - name: Compile the installer with Inno Setup
         shell: pwsh
         env:
@@ -98,12 +124,48 @@ jobs:
           if (-not (Test-Path $installer)) { throw "Installer was not produced: $installer" }
           Get-ChildItem dist
 
+      # Code signing is prepared but optional: it runs only when the
+      # WINDOWS_CERT_BASE64 / WINDOWS_CERT_PASSWORD secrets exist
+      # (see docs/code-signing.md). Without them the release is
+      # unsigned and SmartScreen will warn, exactly as before.
+      - name: Sign the installer (only if a certificate secret exists)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if (-not $env:WINDOWS_CERT_BASE64) {
+            Write-Host "No WINDOWS_CERT_BASE64 secret: skipping code signing (unsigned build, SmartScreen will warn)."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "glim-signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found on this runner." }
+          & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD "dist\glim-setup-$env:GLIM_VERSION-windows-amd64.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $signtool.FullName verify /pa "dist\glim-setup-$env:GLIM_VERSION-windows-amd64.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx -Force
+          Write-Host "Signed the installer"
+
+      - name: Build the VS Code extension (.vsix)
+        shell: pwsh
+        env:
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python editors\vscode\build-vsix.py "dist\glim-vscode-$env:GLIM_VERSION.vsix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
       - name: Create checksums
         shell: pwsh
         env:
           GLIM_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $files = @("glim-setup-$env:GLIM_VERSION-windows-amd64.exe", "glim.exe")
+          $files = @("glim-setup-$env:GLIM_VERSION-windows-amd64.exe", "glim.exe", "glim-vscode-$env:GLIM_VERSION.vsix")
           $lines = foreach ($file in $files) {
             $hash = (Get-FileHash "dist\$file" -Algorithm SHA256).Hash.ToLower()
             "$hash  $file"
@@ -117,46 +179,48 @@ jobs:
           GLIM_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $notes = @'
+          <p align="center"><img src="https://raw.githubusercontent.com/mubasher-chaudhary/Glim/main/assets/logo-dark.png" alt="Glim" width="360"></p>
+
           Glim __VERSION__ — Write it like you say it.
 
-          Phase 1+2: Windows installer, `glim -v` / `glim --version`, and the first `glim run` (say, variables and math).
+          Simple English in, fast native programs out: variables, decisions,
+          loops, lists, maps, tasks, groups, failures, standard modules,
+          web servers, concurrency, editor tools, upgrade and docs.
 
-          ## Test on Windows
+          ## Install on Windows
 
           1. Download `glim-setup-__VERSION__-windows-amd64.exe` below and run it.
              Glim installs per-user (no admin needed) and adds itself to your PATH.
              If Go is not installed yet, the installer downloads it for you.
+             The installer is not code-signed yet, so SmartScreen may warn:
+             click **More info**, then **Run anyway**.
           2. Open a **new** terminal and check:
 
              ```powershell
              glim -v
-             glim --version
+             glim doctor
              ```
 
-             Both should print `glim __VERSION__`.
-          3. Create a file named `main.glim` with exactly this:
-
-             ```glim
-             name = "Mubashir"
-             age = 16
-             say "Hello [name], next year you will be [age + 1]"
-             ```
-          4. Run it twice:
+          3. Your first program:
 
              ```powershell
-             glim run main.glim
-             glim run main.glim
+             glim new my-app
+             cd my-app
+             glim run
              ```
 
-             Expected output both times:
+          4. Editor support: install the VS Code extension attached below:
 
-             ```text
-             Hello Mubashir, next year you will be 17
+             ```powershell
+             code --install-extension glim-vscode-__VERSION__.vsix
              ```
 
-             The first run compiles the program; the second reuses the cached
-             compiled program and should feel instant. Set `GLIM_TIMING=1` to see
-             the timings.
+             Errors then appear while you type.
+
+          5. Later, `glim upgrade --check` tells you if a newer Glim is out,
+             and `glim upgrade` installs it.
+
+          Docs: https://github.com/mubasher-chaudhary/Glim/blob/main/docs/index.html
           '@
           $notes = $notes -replace '__VERSION__', $env:GLIM_VERSION
           $notes | Set-Content dist\RELEASE_NOTES.md -Encoding utf8
@@ -169,7 +233,7 @@ jobs:
         run: |
           $tag = "v$env:GLIM_VERSION"
           $installer = "dist\glim-setup-$env:GLIM_VERSION-windows-amd64.exe"
-          $assets = @($installer, "dist\glim.exe", "dist\SHA256SUMS.txt")
+          $assets = @($installer, "dist\glim.exe", "dist\glim-vscode-$env:GLIM_VERSION.vsix", "dist\SHA256SUMS.txt")
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {

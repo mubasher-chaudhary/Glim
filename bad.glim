@@ -1,0 +1,4 @@
+age = 16
+age = 17
+
+say age
