@@ -1,0 +1,596 @@
+# Glim v1.1 Language Specification & Design Blueprint
+
+> **Tagline:** *Write it like you say it.*  
+> **Target Runtime (v1):** Transpiles to idiomatic Go (`go 1.22+`)  
+> **Audience:** Product owner, language designers, AI coding agents, and the compiler/transpiler engineering team.
+
+---
+
+## 1. Vision & Design Philosophy
+
+Glim is a human-first programming language that gives beginners and builders the speed, safety, and concurrency of Go with very few symbols, no boilerplate, and no intimidating syntax.
+
+Every valid Glim program should be short and easy to read out loud — while remaining **100% deterministic and unambiguous** for a traditional parser and transpiler to convert into Go.
+
+### The 5 Laws of Glim
+
+1. **Words for actions, symbols for math:** Use `= != > < >= <= + - * /` for values, and words for logic and actions (`and`, `or`, `not`, `if`, `for`). No `{}`, `;`, `=>`, `->`, `::`, `&&`, `||`, or `===`.
+2. **Indentation defines structure:** Blocks use 4 spaces. No colons on block headers.
+3. **Zero boilerplate:** `say "Hello"` is a complete program.
+4. **Inferred types with optional clarity:** Write type words only when you want them.
+5. **Friendly errors, Go performance:** Errors point to the `.glim` line in plain English.
+
+**One canonical way:** each idea has one short form. The older v1 phrases still compile, and `glim format` rewrites them to the short form.
+
+### Allowed Punctuation
+
+| Symbol | Purpose |
+| :--- | :--- |
+| `=` | Assign at the start of a line, pair a key with a value in a map, otherwise compare |
+| `!=` `>` `<` `>=` `<=` | Comparisons |
+| `+` `-` `*` `/` | Math |
+| `"..."` | Text |
+| `[...]` | Lists, positions, and interpolation inside text |
+| `.` | Decimals, fields, and properties (`user.Name`, `tasks.length`) |
+| `,` | Separating items and inputs |
+
+---
+
+## 2. File Structure & Lexical Rules
+
+- **File extension:** `.glim` (e.g., `main.glim`, `users.glim`).
+- **Encoding:** UTF-8.
+- **Indentation:** 4 spaces per nesting level. Tabs are converted or rejected with a helpful message suggesting 4 spaces.
+- **Case sensitivity:** Names are case-sensitive, so `Title` and `title` are different. Group names and their fields start with a **capital** letter (`Todo`, `Title`). Variables, tasks, and keywords start with a **small** letter (`title`, `greet`, `if`). The compiler reports a name that breaks this rule. Built-in properties such as `length` and `last` stay small.
+- **Comments:**
+  - Single-line comment: starts with `--` (`note:` also accepted).
+  - Multi-line comment: wrapped between `start note` and `end note`.
+
+```glim
+-- This is a single-line comment
+
+start note
+    This is a longer explanation
+    across multiple lines.
+end note
+```
+
+### Basic Values (Literals)
+
+| Concept | Glim Syntax | Underlying Go Type |
+| :--- | :--- | :--- |
+| Text | `"Hello world"` | `string` |
+| Whole number | `42`, `0`, `-7` | `int` |
+| Decimal number | `3.14`, `99.95` | `float64` |
+| Boolean | `yes`, `no` (`true`, `false` accepted as aliases) | `bool` |
+| Empty value | `nothing` | `nil` / zero value |
+| List | `["apple", "banana", "cherry"]` | `[]T` |
+| Empty list | `[] of text` | `[]string` |
+| Map (key-value) | `["name" = "Ali", "age" = 25]` | `map[K]V` |
+
+### Text Interpolation
+
+Embed any variable or property directly inside double quotes using square brackets `[...]`:
+
+```glim
+name = "Sara"
+age = 28
+say "Hello [name], next year you will be [age + 1]."
+```
+
+---
+
+## 3. Core Syntax Library (Complete Language Reference)
+
+### 3.1 Variables & Constants
+
+```glim
+count = 0               -- first use creates
+count = count + 1       -- later use changes
+add 5 to count
+subtract 2 from count
+keep max_users = 100    -- constant
+
+price as decimal = 19.99   -- optional type
+```
+
+Assigning to a name from an outer block changes it; a new name is local to its block. To catch typos, the compiler rejects a variable that is never read.
+
+---
+
+### 3.2 Input & Output
+
+```glim
+say "Hello from Glim"
+user_name = ask "What is your name? "
+say "Nice to meet you, [user_name]"
+```
+
+---
+
+### 3.3 Math, Comparisons & Logic
+
+| Kind | Glim |
+| :--- | :--- |
+| Math | `+` `-` `*` `/`, `a mod b`, `2 to the power of 8` |
+| Compare | `=` `!=` `>` `<` `>=` `<=` |
+| Logic | `and` `or` `not` |
+| Checks | `x is empty`, `x is not empty`, `list contains x` |
+
+```glim
+if age >= 18 and active
+    say "Access granted"
+```
+
+---
+
+### 3.4 Decisions
+
+```glim
+if score >= 90
+    say "Grade A"
+else if score >= 75
+    say "Grade B"
+else
+    say "Keep practicing"
+
+if stock = 0 then say "Sold out"    -- one-line form, no else
+
+check role
+    when "admin" then say "Full access"
+    when "editor" then say "Can edit content"
+    else say "Unknown role"
+```
+
+---
+
+### 3.5 Loops
+
+```glim
+repeat 3
+    say "Hello"
+
+for n in 1 to 5             -- inclusive
+    say "Number [n]"
+
+for fruit in fruits
+    say "I like [fruit]"
+
+while tries < 3
+    add 1 to tries
+```
+
+Loop controls are `stop` (break) and `skip` (continue).
+
+---
+
+### 3.6 Lists & Maps
+
+Positions stay **1-based**: `tasks[1]` is the first item.
+
+```glim
+tasks = ["Buy milk", "Write docs"]
+add "Ship v1" to tasks
+remove "Buy milk" from tasks
+say tasks[1]
+say tasks.last
+say tasks.length
+
+capitals = ["Pakistan" = "Islamabad", "Japan" = "Tokyo"]
+capitals["France"] = "Paris"
+remove "Japan" from capitals
+for country, city in capitals
+    say "[city] is in [country]"
+```
+
+---
+
+### 3.7 Tasks (Functions)
+
+```glim
+to greet name
+    say "Hello, [name]"
+
+greet "Zain"
+
+to total_of first number, second number returns number
+    give first + second
+
+total = total_of 10, 25
+
+to divide a decimal, b decimal
+    if b = 0 then fail "Cannot divide by zero"
+    give a / b
+```
+
+Types and `returns` are optional when they can be inferred. A call takes every comma-separated value after it, so store the result of an inner multi-input call in a variable first. Built-in keywords such as `add` cannot be task names.
+
+---
+
+### 3.8 Groups (Structs)
+
+```glim
+a User has
+    Id number
+    Name text
+    Email text
+    IsAdmin = no
+
+ali = User Id 1, Name "Ali", Email "ali@example.com"
+say ali.Name
+ali.Email = "ali.new@example.com"
+
+to User.describe
+    give "[Name] ([Email])"
+
+say ali.describe
+```
+
+---
+
+### 3.9 Error Handling
+
+```glim
+try
+    content = read file "config.txt"
+    say content
+catch problem
+    say "Could not read file: [problem]"
+
+-- one line: use a fallback value if it fails
+config = read file "config.txt" or else ""
+
+to check_age age
+    if age < 0 then fail "Age cannot be negative"
+    give age
+```
+
+---
+
+### 3.10 Concurrency
+
+```glim
+background
+    wait 2 seconds
+    say "Finished background job"
+
+try
+    together            -- runs all, waits for all
+        fetch "https://api.example.com/users"
+        fetch "https://api.example.com/orders"
+catch problem
+    say "Request failed: [problem]"
+
+inbox = channel of text
+background
+    send "Report ready" to inbox
+message = receive from inbox
+```
+
+---
+
+### 3.11 Strict Types & Edge Cases
+
+A variable keeps the type it was first given. Every rule marked **write** is reported while typing. **Run** rules depend on live data, so they are checked while the program runs.
+
+| Case | Rule | When |
+| :--- | :--- | :--- |
+| `age = 5` then `age = "five"` | Error: type cannot change | write |
+| `"5" + 1` | Error: no automatic conversion. Use `number from "5"` | write |
+| Whole and decimal variables mixed | Error: convert with `decimal from x`. Plain numbers like `2` adapt | write |
+| `7 / 2` | `/` always gives a decimal (`3.5`). Use `round` for a whole number | write |
+| `if name` when `name` is text | Error: conditions must be yes or no | write |
+| `x = nothing` on a typed variable | Error: use a default value | write |
+| Unknown field, task, or wrong input count | Error, with the closest name suggested | write |
+| Changing a `keep` value | Error | write |
+| `stop` or `skip` outside a loop | Error | write |
+| A task returns a value on only some paths | Error | write |
+| `[]` with no type, or mixed list items | Error | write |
+| Divide by zero, `mod` by zero | Error if the divisor is a literal `0`, otherwise a failure | write / run |
+| `tasks[0]` | Error: positions start at 1 | write |
+| Position past the end, `.first` or `.last` of an empty list | Failure | run |
+| Missing map key | Failure, unless `or else` gives a fallback | run |
+| `number from "abc"` | Failure | run |
+| Bad request body | Route responds with status 400 | run |
+| `for n in 5 to 1` | Runs zero times | run |
+
+**Failures must be handled.** A call that can fail must be inside `try`, have `or else`, or be inside a task, which passes the failure to its caller. Otherwise it is a **write** error. The caller then follows the same rule. In a route, an unhandled run failure returns status 500 without stopping the server.
+
+```glim
+age = number from ask "Age? " or else 0
+```
+
+**Text:** write `\[` for a literal bracket. In route paths, `[id]` names a path value. `give html` escapes inserted values.
+
+---
+
+## 4. Standard Library (`use <module>`)
+
+Users opt into built-in capabilities with one readable line at the top of a file: `use <module>`.
+
+### 4.1 `use web` (HTTP Server)
+
+```glim
+use web
+
+get "/"
+    give "Hello from Glim"
+
+get "/users/[id]"
+    give ["id" = param "id", "status" = "found"]
+
+post "/users"
+    give body as map, status 201
+
+put "/users/[id]"
+    user_id = param "id"
+    give "Updated user [user_id]"
+
+delete "/users/[id]"
+    give "Deleted"
+
+start 8080
+```
+
+Routes use `get`, `post`, `put`, `patch`, and `delete`.
+
+**Required inputs:** `needs` reads values from the query string. If one is missing, empty, or the wrong type, the route replies with status 400 and does not run. Inputs are text unless a type is given.
+
+```glim
+post "/users" needs name, age number
+    give ["name" = name, "age" = age], status 201
+```
+
+**Web errors:** `fail 404 "Not found"` stops the route and replies with that status and message. It also works in a task called by a route.
+
+**Responses:** `give value` (text is sent as plain text, everything else as JSON), `give json value` (forces JSON), `give html "<h1>Hi</h1>"`, `give ..., status 404`, `redirect "/login"`, `serve folder "public" at "/static"`, `before every request`.
+
+**Request helpers:** `param "id"`, `query "search"`, `header "Authorization"`, `body as map`, `body as User`.
+
+---
+
+### 4.2 Other Built-In Modules (v1)
+
+| Module | Key Phrases | Go Backing Package |
+| :--- | :--- | :--- |
+| `use files` | `read file "..."`, `write "..." to file "..."`, `append "..." to file "..."`, `file "..." exists`, `delete file "..."` | `os`, `path/filepath` |
+| `use json` | `turn X into json`, `read json X as User` | `encoding/json` |
+| `use http` | `fetch "..."`, `send X to url "..."` | `net/http` |
+| `use time` | `now`, `today`, `wait 2 seconds`, `format time now as "2006-01-02"` | `time` |
+| `use math` | `round 3.7`, `square root of 16`, `random between 1 and 10` | `math`, `math/rand` |
+| `use env` | `get setting "PORT" or else "8080"` | `os.Getenv` |
+| `use text` | `uppercase of s`, `lowercase of s`, `trim s`, `split s by ","`, `join list with ", "` | `strings` |
+| `use go` | Escape hatch for raw Go imports when needed (`use go "database/sql"`) | Native Go |
+
+---
+
+## 5. Project Structure & CLI Workflow
+
+### Recommended Project Layout
+
+```text
+my-app/
+├── glim.info          # Project name, version, and settings
+├── main.glim          # Entry point
+├── routes/            # Optional organized files
+│   └── users.glim
+├── public/            # Static web files (optional)
+└── build/             # Generated Go code & compiled binary (auto-created)
+```
+
+### `glim.info` Example
+
+```glim
+name "my-app"
+version "1.0.0"
+glim "1"
+entry "main.glim"
+```
+
+### CLI Commands
+
+| Command | What It Does |
+| :--- | :--- |
+| `glim -v`, `glim --version` | Prints the Glim version, e.g. `glim 0.0.1` |
+| `glim new my-app` | Creates a starter project with `main.glim` and `glim.info` |
+| `glim run main.glim` | Transpiles to temporary Go code and runs it immediately |
+| `glim build` | Transpiles to Go and compiles a standalone fast binary in `build/` |
+| `glim show-go main.glim` | Prints the generated Go code (great for learning or debugging) |
+| `glim check` | Checks syntax and types without running |
+| `glim lsp` | Language server that shows errors in the editor while you type |
+| `glim format` | Auto-formats `.glim` files to consistent 4-space indentation |
+| `glim test` | Runs all files ending in `_test.glim` |
+
+---
+
+## 6. Transpiler Blueprint for the Engineering Team
+
+This section is the contract between the language design and the team/AI building the Glim → Go transpiler.
+
+### 6.1 Compiler Pipeline
+
+```text
+.glim source
+   ↓  1. Lexer (emits INDENT / DEDENT tokens, English keyword tokens, [expr] interpolation tokens)
+   ↓  2. Parser (recursive-descent, builds Glim AST)
+   ↓  3. Semantic & Type Checker (infers Go types, resolves modules, checks variable scopes)
+   ↓  4. Go Code Generator (emits clean, formatted Go using go/format)
+   ↓  5. Go Toolchain (executes `go run` or `go build`)
+   ↓  6. Error Translator (maps Go compiler errors back to `.glim` line numbers in plain English)
+```
+
+### 6.2 Glim → Go Transpilation Reference Table
+
+| Glim Construct | Generated Go Output |
+| :--- | :--- |
+| `x = 10` (first use) | `x := 10` |
+| `x = 20` (later) | `x = 20` |
+| `keep max = 100` | `const max = 100` |
+| `say "Hi [name]"` | `fmt.Printf("Hi %v\n", name)` |
+| `if x = 5` | `if x == 5 {` |
+| `else if x > 5` | `} else if x > 5 {` |
+| `repeat 3` | `for _i := 0; _i < 3; _i++ {` |
+| `for n in 1 to 5` | `for n := 1; n <= 5; n++ {` |
+| `for item in list` | `for _, item := range list {` |
+| `tasks[1]` | `tasks[0]` |
+| `to greet name` | `func greet(name string) {` |
+| `give val` (in a task) | `return val` |
+| `a User has` | `type User struct { ... }` |
+| `fail "msg"` | `return ..., errors.New("msg")` |
+| `try ... catch err` | `if err != nil { ... }` |
+| `background` | `go func() { ... }()` |
+| `together` | `sync.WaitGroup` |
+| `send v to ch` | `ch <- v` |
+| `receive from ch` | `<-ch` |
+| `get "/"` | `http.HandleFunc("GET /{$}", ...)` |
+| `give "Hello"` (in a route) | `fmt.Fprint(w, "Hello")` |
+| `post "/x" needs title` | read `title`, reply 400 if empty |
+| `give item` (group, list, or map) | `json.NewEncoder(w).Encode(item)` |
+| `fail 404 "msg"` (in a route) | `w.WriteHeader(404)`, JSON error, `return` |
+| `["a" = 1]` | `map[string]int{"a": 1}` |
+| `start 8080` | `log.Fatal(http.ListenAndServe(":8080", nil))` |
+
+**Parser rule for `=`:** a line beginning with a name, field, or position followed by `=` is an assignment (also after `keep`). Inside `[...]`, an item written `key = value` makes a map. Any other `=` is a comparison. A map may mix value types, for example in a JSON reply; its keys share one type.
+
+*(Note: Using Go 1.22+ `net/http` routing lets the transpiler support `"GET /users/{id}"` natively with zero external Go dependencies!)*
+
+### 6.3 End-to-End Example: Todo API
+
+**Input (`main.glim`):**
+
+```glim
+use web
+
+a Todo has
+    Id number
+    Title text
+    Done = no
+
+todos = [] of Todo
+next_id = 1
+
+get "/todos"
+    give todos
+
+post "/todos" needs title
+    item = Todo Id next_id, Title title
+    add item to todos
+    add 1 to next_id
+    give item, status 201
+
+start 8080
+```
+
+Requests run concurrently in Go, so the transpiler must guard shared variables such as `todos` and `next_id` with a mutex. The conceptual output below omits it.
+
+**Expected Transpiled Go Output (conceptual):**
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "log"
+    "net/http"
+)
+
+type Todo struct {
+    ID    int    `json:"id"`
+    Title string `json:"title"`
+    Done  bool   `json:"done"`
+}
+
+func main() {
+    todos := []Todo{}
+    nextID := 1
+
+    http.HandleFunc("GET /todos", func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Content-Type", "application/json")
+        json.NewEncoder(w).Encode(todos)
+    })
+
+    http.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
+        title := r.URL.Query().Get("title")
+        if title == "" {
+            w.Header().Set("Content-Type", "application/json")
+            w.WriteHeader(400)
+            json.NewEncoder(w).Encode(map[string]any{"error": "title is required"})
+            return
+        }
+        item := Todo{ID: nextID, Title: title, Done: false}
+        todos = append(todos, item)
+        nextID++
+        w.Header().Set("Content-Type", "application/json")
+        w.WriteHeader(201)
+        json.NewEncoder(w).Encode(item)
+    })
+
+    log.Fatal(http.ListenAndServe(":8080", nil))
+}
+```
+
+### 6.4 Live Error Checking
+
+`glim lsp` runs the lexer, parser, and type checker (steps 1–3) on unsaved text after a short pause in typing, and underlines errors in the editor. It must:
+
+- Recover from a broken line and keep checking the rest of the file.
+- Check the whole project, so a change in one file shows errors in others.
+- Use the same checker and messages as `glim check`, `run`, and `build`. `run` and `build` stop if any error remains.
+- Warn when `background` or `together` blocks change shared values. `glim test` also runs Go's race detector.
+
+If the Go compiler rejects generated code, report it as a Glim compiler bug.
+
+**Less typing in the editor:** `glim lsp` also offers autocomplete for names and fields, snippets for routes, groups, and loops, and one-click fixes such as adding `or else` or wrapping a line in `try`.
+
+**Fast output:** the transpiler generates real Go types, uses `any` only for maps with mixed values, and locks only data that requests or background work share.
+
+### 6.5 Friendly Error Message Standard
+
+Always report errors in this 3-part format: **Where**, **What happened**, **How to fix it**.
+
+```text
+Oops — problem in main.glim on line 4:
+    name = "Ali
+            ^
+This text is missing its closing quote (").
+Fix: Add a " at the end of line 4.
+```
+
+---
+
+## 7. User Documentation Site Structure
+
+When the team publishes the official Glim docs, organize them into 6 short, approachable sections:
+
+1. **Start in 60 Seconds** — Install Glim, run `say "Hello from Glim"`, build your first web server.
+2. **Learn the Basics** — Variables, text, numbers, decisions, loops, lists, and maps (each with 1 short runnable example).
+3. **Reusable Code** — Writing `to` tasks, `a ... has` groups, and handling errors with `try` / `catch`.
+4. **Build Web Apps** — Full guide to `use web`, routes, JSON APIs, static files, and deploying the Go binary.
+5. **Go Superpowers** — Background work with `background`, channels, and `glim show-go` for curious learners.
+6. **Syntax Cheat Sheet** — A single printable page mapping every phrase and symbol to what it does.
+
+---
+
+## 8. v1 Scope vs. Future Roadmap
+
+To help the team ship v1 cleanly and quickly without scope creep:
+
+| In Glim v1 (Build Now) | Deferred to v2+ (Later) |
+| :--- | :--- |
+| Variables, constants, inferred types | Generics / custom type parameters |
+| Symbol operators, `if`/`else`, `check`/`when` | Macros or custom DSL plugins |
+| Loops (`repeat`, `for`, `while`) | Self-hosted compiler / LLVM backend |
+| Lists, maps, `to` tasks, `a ... has` groups | Package registry & third-party Glim modules |
+| `try` / `catch` error handling | Visual debugger / IDE step-through |
+| `use web` (Go 1.22+ `net/http`), `files`, `json`, `http`, `time`, `math`, `env`, `text` | Built-in ORM / database migrations |
+| Basic concurrency (`background`, channels) | Automatic distributed clustering |
+| `glim run`, `glim build`, `glim show-go`, `glim format`, `glim lsp` | Browser/WASM target |
+
+---
+
+## 9. Next Milestones for the Engineering Team
+
+1. **Parser Prototype (Week 1–2):** Implement lexer (with `INDENT`/`DEDENT`) and parser supporting the core web example (`use web`, `get`, `give`, `start`).
+2. **Core Language Pass (Week 3–4):** Add variables, decisions, loops, lists, maps, `to` tasks, and `a ... has` groups with Go code generation.
+3. **Error Handling & Stdlib (Week 5–6):** Implement `try`/`catch`, `files`, `json`, `http`, `time`, `math`, `env`, `text`, and friendly error translation.
+4. **Concurrency & CLI Polish (Week 7–8):** Add `background`, channels, `glim format`, `glim show-go`, `glim lsp` with an editor extension, and publish the v1 docs site.
