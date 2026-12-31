@@ -127,7 +127,7 @@ func (g *generator) statement(stmt parser.Statement) (string, error) {
 		g.declared[s.Name] = s
 		return fmt.Sprintf("%s := %s", s.Name, value), nil
 	default:
-		return "", fmt.Errorf("glim bug: unknown statement type %T", stmt)
+		return "", fmt.Errorf("Oops — this kind of line is not part of Glim yet.\nFix: decisions, loops, lists and maps arrive in the next step.")
 	}
 }
 
@@ -168,7 +168,7 @@ func (g *generator) expression(expr parser.Expression) (string, error) {
 		}
 		return fmt.Sprintf("(%s %s %s)", left, e.Op, right), nil
 	default:
-		return "", fmt.Errorf("glim bug: unknown expression type %T", expr)
+		return "", fmt.Errorf("Oops — this kind of value is not part of Glim yet.\nFix: decisions, loops, lists and maps arrive in the next step.")
 	}
 }
 
