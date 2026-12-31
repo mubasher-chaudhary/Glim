@@ -245,8 +245,8 @@ begin
   WizardForm.StatusLabel.Caption := 'Installing Go (this can take a minute)...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
   try
-    { The official zip contains a top-level go\ folder, so extracting
-      into {app} lands the compiler at {app}\go\bin\go.exe. }
+    { The official zip contains a top-level go folder, so extracting
+      into the app folder lands the compiler at go\bin\go.exe inside it. }
     Command := '-NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath ''' +
       ZipPath + ''' -DestinationPath ''' + ExpandConstant('{app}') + ''' -Force"';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
