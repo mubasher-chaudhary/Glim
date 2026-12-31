@@ -1,11 +1,14 @@
 name: Release
 
-# Every push to main (re)publishes the prerelease for the version in
-# the VERSION file, so the installer Mubashir tests on Windows always
-# matches main. Bump VERSION to start a new phase's release.
+# A push to main that changes VERSION publishes the prerelease for
+# that version, so step-by-step commits during a phase never overwrite
+# the previous phase's release. Bump VERSION (last commit of a phase)
+# to release it; workflow_dispatch re-publishes the current version
+# after a fix.
 on:
   push:
     branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
