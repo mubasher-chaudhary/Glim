@@ -56,5 +56,5 @@
   "main": "./extension.js",
   "name": "glim",
   "publisher": "mubasher-chaudhary",
-  "version": "0.0.5"
+  "version": "0.1.0"
 }

@@ -34,9 +34,10 @@ Hello Mubashir, next year you will be 17
 
 ## Status
 
-Glim is being built phase by phase. Each phase ships as its own
-version with a GitHub release, and the next phase starts only after
-the current one is tested on real Windows.
+Glim was built phase by phase, each phase shipping as its own
+version with a GitHub release and tested on real Windows before the
+next began. All seven phases are complete; **v0.1.0** is the first
+complete release.
 
 | Phase | What | Status |
 | :--- | :--- | :--- |
@@ -46,7 +47,7 @@ the current one is tested on real Windows.
 | 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | v0.0.3 |
 | 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | v0.0.4 |
 | 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | v0.0.5 |
-| 7. Release | Upgrade and uninstall, code signing, docs | Planned |
+| 7. Release | Upgrade and uninstall, code signing preparation, docs, branding | v0.1.0 |
 
 The full language design lives in [docs/spec-v1.1.md](docs/spec-v1.1.md).
 
@@ -333,12 +334,40 @@ Install the extension from the packaged `.vsix` (Glim itself
 must be installed first, the extension runs `glim lsp`):
 
 ```powershell
-code --install-extension glim-vscode-0.0.5.vsix
+code --install-extension glim-vscode-0.1.0.vsix
 ```
 
 Then open a `.glim` file and make a type mistake — it is
 underlined before you save. If `glim` is not on your PATH, set
 `glim.path` in VS Code settings to the full path of `glim.exe`.
+
+## Phase 7: upgrade, doctor, docs and branding
+
+Glim now has a face: the fox logo lives in [assets](assets) and
+shows up in this README, the installer, the VS Code extension and
+the [docs site](docs/index.html) — a single-page tour with install
+steps, the language, the CLI and troubleshooting, ready for
+GitHub Pages from the `docs` folder.
+
+Staying current and self-diagnosing:
+
+```powershell
+glim upgrade --check   # is a newer Glim out?
+glim upgrade           # download and start the newest installer
+glim doctor            # version, Go, PATH and cache, in plain words
+```
+
+Uninstalling removes Glim from PATH and asks whether to also
+remove its cache folder; a Go you installed yourself is never
+touched. The installer is branded (icon, wizard images, publisher
+info) and the release pipeline is prepared for code signing: it
+signs `glim.exe` and the installer automatically once certificate
+secrets exist, and skips cleanly with a clear log line until then.
+Signing needs a paid certificate Glim does not have yet, so
+SmartScreen still warns for now — see
+[docs/code-signing.md](docs/code-signing.md) for the options and
+the exact switch-on steps. Release history:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Build from source
 

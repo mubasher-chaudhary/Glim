@@ -3,4 +3,4 @@
 package version
 
 // Version is the current Glim version. It increases with every phase.
-var Version = "0.0.5"
+var Version = "0.1.0"

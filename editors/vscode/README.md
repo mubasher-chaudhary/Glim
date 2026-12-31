@@ -25,7 +25,7 @@ You need Glim installed first (the extension runs `glim lsp`).
 Then install the packaged extension:
 
 ```powershell
-code --install-extension glim-vscode-0.0.5.vsix
+code --install-extension glim-vscode-0.1.0.vsix
 ```
 
 Open any `.glim` file and start typing — make a type mistake and

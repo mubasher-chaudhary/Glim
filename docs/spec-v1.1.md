@@ -851,3 +851,51 @@ language configuration (comments, brackets, indentation).
 `glim-vscode-<version>.vsix` without npm; install it with
 `code --install-extension`. Marketplace publishing is Phase 7
 territory and out of scope here.
+
+## 13. Phase 7 Implementation Notes (v0.1.0)
+
+Release: upgrade and uninstall, code signing preparation, docs,
+and branding everywhere. Done when a new user succeeds without
+help. v0.1.0 is the first complete release; all seven phases are
+done, each tested on real Windows before the next began.
+
+**Branding.** The fox logo and icon live in `assets/` (light and
+dark lockups with transparent backgrounds, 512/256/128 icons,
+multi-size `glim.ico`/`favicon.ico`, a 1280x640 social preview,
+Inno wizard bitmaps), extracted from the project brand sheet.
+They appear in the README header (light/dark via `<picture>`),
+the installer (setup icon, wizard images, uninstall entry), the
+VS Code extension icon, and the docs site.
+
+**Upgrade and doctor.** `glim upgrade [--check]` asks GitHub's
+latest-release API, compares versions, and on Windows downloads
+the setup `.exe` to the temp folder and launches it; elsewhere
+(or with `--check`) it reports and links. The API endpoint can be
+overridden with `GLIM_UPGRADE_API`, which is also how the tests
+run offline against a local server. `glim doctor` reports the
+Glim version, program path, PATH status, the Go Glim found, and
+the cache folder, with a fix line for anything missing — a
+self-check a new user can paste into a bug report. Uninstall
+removes the PATH entry and, unless silent, asks whether to also
+remove the cache folder; a pre-existing system Go is never
+touched.
+
+**Docs.** `docs/index.html` is a single-page static site (dark
+brand theme, no build step, GitHub Pages ready from `/docs`)
+covering install, a first program, the language tour, web and
+concurrency, the CLI, editor setup, and FAQ/troubleshooting
+(SmartScreen, Go, PATH, port in use). `CHANGELOG.md` records
+v0.0.1 through v0.1.0.
+
+**Code signing preparation.** The release workflow signs
+`glim.exe` (before the installer is compiled, so the installed
+copy is signed too) and the installer with `signtool` — SHA-256
+with an RFC 3161 timestamp, verified in-workflow — but only when
+the `WINDOWS_CERT_BASE64` / `WINDOWS_CERT_PASSWORD` secrets
+exist; otherwise it logs that signing was skipped and ships
+unsigned, exactly as before. The `.vsix` is built in the
+workflow and attached to the release. Signing itself needs a
+paid certificate (OV, EV, or Azure Trusted Signing) that the
+project does not have yet, so SmartScreen still warns;
+`docs/code-signing.md` documents the options, costs, and the
+exact secret names and switch-on steps.
