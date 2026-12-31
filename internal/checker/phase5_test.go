@@ -256,3 +256,13 @@ func TestCheckSharedWarnings(t *testing.T) {
 		t.Errorf("together over a captured local needs the mutex")
 	}
 }
+
+// Channels are not json data, in either direction.
+func TestCheckChannelJSONRejected(t *testing.T) {
+	checkErr(t,
+		"use json\ninbox = channel of text\ndata = turn inbox into json or else \"\"\nsay data\n",
+		"cannot be turned into json")
+	checkErr(t,
+		"use json\ndata = \"{}\"\ninbox = read json data as channel of text or else channel of text\nsay \"hi\"\n",
+		"cannot be read as a channel")
+}

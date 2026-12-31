@@ -47,7 +47,11 @@ func locksOwnBody(stmt parser.Statement) bool {
 	switch stmt.(type) {
 	case *parser.RouteStatement, *parser.BeforeStatement,
 		*parser.StartStatement, *parser.ServeStatement,
-		*parser.BackgroundStatement, *parser.TogetherStatement:
+		*parser.BackgroundStatement, *parser.TogetherStatement,
+		*parser.SendStatement:
+		// A send locks only while its value is worked out
+		// (phase5_concurrency.go), never across the send
+		// itself, which waits for a receiver.
 		return true
 	}
 	return false
@@ -67,6 +71,9 @@ func (g *generator) phase5Statement(b *strings.Builder, stmt parser.Statement, l
 	case *parser.ServeStatement:
 		return true, g.serveStatement(b, s, level)
 	case *parser.RedirectStatement:
+		if g.inConcurrency() || !g.inRoute {
+			return true, fmt.Errorf("glim bug: redirect outside a route reached codegen")
+		}
 		target, err := g.compileExpr(s.Target)
 		if err != nil {
 			return true, err
@@ -553,6 +560,9 @@ func (g *generator) startStatement(b *strings.Builder, s *parser.StartStatement,
 
 // webHelper generates param/query/header/body reads.
 func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
+	if g.inConcurrency() || !g.inRoute {
+		return compiled{}, fmt.Errorf("glim bug: request helper outside a route reached codegen")
+	}
 	switch e.Kind {
 	case "param":
 		return compiled{

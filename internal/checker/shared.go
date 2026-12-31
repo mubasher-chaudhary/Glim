@@ -55,6 +55,8 @@ type walker struct {
 	taskTouches  map[string]*touchSet
 	methodTouch  map[string]*touchSet // "Group.method"
 	methodByName map[string][]*touchSet
+	taskWaits    map[string]bool // task waits on a channel/concurrent block
+	methodWaits  map[string]bool // by method name, conservatively
 }
 
 func (c *checker) computeShared() {
@@ -65,6 +67,8 @@ func (c *checker) computeShared() {
 		taskTouches:  map[string]*touchSet{},
 		methodTouch:  map[string]*touchSet{},
 		methodByName: map[string][]*touchSet{},
+		taskWaits:    map[string]bool{},
+		methodWaits:  map[string]bool{},
 	}
 	for _, stmt := range c.program.Statements {
 		if assign, ok := stmt.(*parser.AssignStatement); ok && !isCapitalName(assign.Name) {
@@ -75,10 +79,15 @@ func (c *checker) computeShared() {
 		}
 	}
 	w.computeTaskTouches()
+	w.computeTaskWaits()
 
-	// Top-level statements: routes, before, background, together
-	// and plain main statements in a concurrent program.
-	hasConcurrency := hasConcurrentWork(c.program.Statements)
+	// First pass: routes, before, and every background/together
+	// block wherever it sits. Only variables those concurrent
+	// contexts touch are truly shared; a variable only main
+	// touches (message = receive from inbox, say message) must
+	// not be marked shared, or main would hold the mutex while
+	// receiving and deadlock against a shared background sender.
+	var mainStatements []parser.Statement
 	for _, stmt := range c.program.Statements {
 		c.setFile(stmt)
 		switch st := stmt.(type) {
@@ -107,15 +116,38 @@ func (c *checker) computeShared() {
 			w.findConcurrent(st.Body, locals, st.Group)
 		case *parser.UseStatement, *parser.GroupDecl:
 		default:
-			if hasConcurrency {
-				touches := newTouchSet()
-				w.walkStatements([]parser.Statement{stmt}, map[string]bool{}, map[string]bool{}, "", touches)
-				if w.sharedTouch(touches) {
-					c.info.StatementShared[stmt] = true
-				}
-				w.noteSharedVars(touches)
-			}
+			mainStatements = append(mainStatements, stmt)
 			w.findConcurrent([]parser.Statement{stmt}, map[string]bool{}, "")
+		}
+	}
+	// Second pass: plain main statements lock only when they
+	// touch a truly shared variable. A statement that itself
+	// waits on a channel (receive, or a nested background/
+	// together) is not locked as a whole: holding the mutex
+	// while waiting could deadlock against the very work that
+	// needs the mutex to send. Read shared values in a separate
+	// statement after the receive instead. A plain send is the
+	// exception: the generator locks only while working out the
+	// value, then unlocks before the send itself.
+	for _, stmt := range mainStatements {
+		switch stmt.(type) {
+		case *parser.BackgroundStatement, *parser.TogetherStatement:
+			continue // they lock their own bodies
+		}
+		if _, isSend := stmt.(*parser.SendStatement); !isSend && w.containsChannelWait(stmt) {
+			continue
+		}
+		touches := newTouchSet()
+		w.walkStatements([]parser.Statement{stmt}, map[string]bool{}, map[string]bool{}, "", touches)
+		for name := range touches.read {
+			if c.info.SharedVars[name] {
+				c.info.StatementShared[stmt] = true
+			}
+		}
+		for name := range touches.write {
+			if c.info.SharedVars[name] {
+				c.info.StatementShared[stmt] = true
+			}
 		}
 	}
 	for _, shared := range c.info.StatementShared {
@@ -171,6 +203,22 @@ func (w *walker) taskLocals(decl *parser.TaskDecl) map[string]bool {
 	locals := map[string]bool{}
 	for _, input := range decl.Inputs {
 		locals[input.Name] = input.Type != nil && input.Type.Name == "channel"
+	}
+	// An input whose channel type was inferred (no written type)
+	// is still a channel: locking around its send/receive could
+	// deadlock a ping-pong.
+	var sig *TaskSig
+	if decl.Group != "" {
+		sig = w.c.info.Methods[decl.Group][decl.Name]
+	} else {
+		sig = w.c.info.Tasks[decl.Name]
+	}
+	if sig != nil {
+		for _, input := range sig.Inputs {
+			if input.Type.Kind == Channel {
+				locals[input.Name] = true
+			}
+		}
 	}
 	if decl.Group != "" {
 		if group := w.c.groups[decl.Group]; group != nil {
@@ -281,8 +329,7 @@ func (w *walker) findConcurrent(statements []parser.Statement, locals map[string
 			w.findConcurrent(st.Catch, inner, group)
 		case *parser.AssignStatement:
 			if _, isLocal := locals[st.Name]; !isLocal && !w.globals[st.Name] {
-				_, isChannel := st.Value.(*parser.ChannelExpr)
-				locals[st.Name] = isChannel
+				locals[st.Name] = isChannelValue(st.Value, locals, w)
 			}
 		}
 	}
@@ -364,8 +411,7 @@ func (w *walker) walkStatement(stmt parser.Statement, inside, enclosing map[stri
 			if _, captured := enclosing[st.Name]; captured || w.globals[st.Name] {
 				out.write[st.Name] = true
 			} else {
-				_, isChannel := st.Value.(*parser.ChannelExpr)
-				inside[st.Name] = isChannel
+				inside[st.Name] = isChannelValue(st.Value, inside, w)
 			}
 		}
 	case *parser.IndexAssignStatement:
@@ -607,4 +653,201 @@ func hasConcurrentWork(statements []parser.Statement) bool {
 		}
 	}
 	return false
+}
+
+// isChannelValue reports whether an assignment value is a fresh
+// channel or another local/global channel, so aliases of a
+// channel are not mistaken for shared values that need locking.
+func isChannelValue(expr parser.Expression, locals map[string]bool, w *walker) bool {
+	switch value := expr.(type) {
+	case *parser.ChannelExpr:
+		return true
+	case *parser.Variable:
+		if isChannel, isLocal := locals[value.Name]; isLocal {
+			return isChannel
+		}
+		if typ, ok := w.c.info.GlobalTypes[value.Name]; ok {
+			return typ.Kind == Channel
+		}
+	}
+	return false
+}
+
+// containsChannelWait reports whether a statement waits on a
+// channel or concurrent block anywhere inside it: a receive, a
+// send, a background or a together block. Task calls are opaque
+// here; a task that waits internally is the caller's design.
+func (w *walker) containsChannelWait(stmt parser.Statement) bool {
+	switch st := stmt.(type) {
+	case *parser.SendStatement, *parser.BackgroundStatement, *parser.TogetherStatement:
+		return true
+	case *parser.SayStatement:
+		return w.exprWaits(st.Value)
+	case *parser.AssignStatement:
+		return w.exprWaits(st.Value)
+	case *parser.IndexAssignStatement:
+		return w.exprWaits(st.Target) || w.exprWaits(st.Value)
+	case *parser.FieldAssignStatement:
+		return w.exprWaits(st.Target) || w.exprWaits(st.Value)
+	case *parser.IfStatement:
+		for _, branch := range st.Branches {
+			if w.exprWaits(branch.Cond) || w.statementsWait(branch.Body) {
+				return true
+			}
+		}
+		return w.statementsWait(st.Else)
+	case *parser.CheckStatement:
+		if w.exprWaits(st.Subject) {
+			return true
+		}
+		for _, arm := range st.Cases {
+			if w.exprWaits(arm.Value) || w.statementsWait(arm.Body) {
+				return true
+			}
+		}
+		return w.statementsWait(st.Else)
+	case *parser.RepeatStatement:
+		return w.exprWaits(st.Count) || w.statementsWait(st.Body)
+	case *parser.ForRangeStatement:
+		return w.exprWaits(st.From) || w.exprWaits(st.To) || w.statementsWait(st.Body)
+	case *parser.ForEachStatement:
+		return w.exprWaits(st.Iterable) || w.statementsWait(st.Body)
+	case *parser.WhileStatement:
+		return w.exprWaits(st.Cond) || w.statementsWait(st.Body)
+	case *parser.AddStatement:
+		return w.exprWaits(st.Value)
+	case *parser.SubtractStatement:
+		return w.exprWaits(st.Value)
+	case *parser.RemoveStatement:
+		return w.exprWaits(st.Value)
+	case *parser.GiveStatement:
+		return st.Value != nil && w.exprWaits(st.Value)
+	case *parser.FailStatement:
+		return w.exprWaits(st.Message)
+	case *parser.TryStatement:
+		return w.statementsWait(st.Body) || w.statementsWait(st.Catch)
+	case *parser.ExpectStatement:
+		return w.exprWaits(st.Value)
+	case *parser.ExprStatement:
+		return w.exprWaits(st.Value)
+	case *parser.RedirectStatement:
+		return w.exprWaits(st.Target)
+	case *parser.RouteStatement:
+		return w.statementsWait(st.Body)
+	case *parser.BeforeStatement:
+		return w.statementsWait(st.Body)
+	case *parser.StartStatement:
+		return w.exprWaits(st.Port)
+	case *parser.ServeStatement:
+		return w.exprWaits(st.Folder) || w.exprWaits(st.At)
+	}
+	return false
+}
+
+func (w *walker) statementsWait(statements []parser.Statement) bool {
+	for _, stmt := range statements {
+		if w.containsChannelWait(stmt) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *walker) exprWaits(expr parser.Expression) bool {
+	switch e := expr.(type) {
+	case *parser.ReceiveExpr:
+		return true
+	case *parser.Binary:
+		return w.exprWaits(e.Left) || w.exprWaits(e.Right)
+	case *parser.Unary:
+		return w.exprWaits(e.Value)
+	case *parser.IsEmpty:
+		return w.exprWaits(e.Value)
+	case *parser.ListLiteral:
+		for _, item := range e.Items {
+			if w.exprWaits(item) {
+				return true
+			}
+		}
+	case *parser.MapLiteral:
+		for _, pair := range e.Pairs {
+			if w.exprWaits(pair.Key) || w.exprWaits(pair.Value) {
+				return true
+			}
+		}
+	case *parser.Index:
+		return w.exprWaits(e.Base) || w.exprWaits(e.Index)
+	case *parser.Property:
+		return w.exprWaits(e.Base) || w.methodWaits[e.Name]
+	case *parser.Call:
+		if w.taskWaits[e.Name] || w.methodWaits[e.Name] {
+			return true
+		}
+		for _, arg := range e.Args {
+			if w.exprWaits(arg) {
+				return true
+			}
+		}
+	case *parser.MethodCall:
+		if w.exprWaits(e.Base) || w.methodWaits[e.Name] {
+			return true
+		}
+		for _, arg := range e.Args {
+			if w.exprWaits(arg) {
+				return true
+			}
+		}
+	case *parser.GroupConstruct:
+		for _, field := range e.Fields {
+			if w.exprWaits(field.Value) {
+				return true
+			}
+		}
+	case *parser.StringLiteral:
+		for _, part := range e.Parts {
+			if part.Value != nil && w.exprWaits(part.Value) {
+				return true
+			}
+		}
+	case *parser.Ask:
+		return w.exprWaits(e.Prompt)
+	case *parser.Conversion:
+		return w.exprWaits(e.Value)
+	case *parser.OrElse:
+		return w.exprWaits(e.Value) || w.exprWaits(e.Fallback)
+	case *parser.ModulePhrase:
+		for _, arg := range e.Args {
+			if w.exprWaits(arg) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// computeTaskWaits records which tasks and methods wait on a
+// channel or concurrent block, directly or through another task,
+// so a main statement calling one is not locked as a whole.
+func (w *walker) computeTaskWaits() {
+	for changed := true; changed; {
+		changed = false
+		for _, stmt := range w.c.program.Statements {
+			task, ok := stmt.(*parser.TaskDecl)
+			if !ok {
+				continue
+			}
+			if !w.statementsWait(task.Body) {
+				continue
+			}
+			if task.Group == "" {
+				if !w.taskWaits[task.Name] {
+					w.taskWaits[task.Name] = true
+					changed = true
+				}
+			} else if !w.methodWaits[task.Name] {
+				w.methodWaits[task.Name] = true
+				changed = true
+			}
+		}
+	}
 }

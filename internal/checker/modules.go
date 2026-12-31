@@ -106,6 +106,11 @@ func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResul
 				"nothing cannot be turned into json.",
 				"Turn a real value into json, like: turn user into json")
 		}
+		if containsChannel(value.typ) {
+			return exprResult{}, c.errorExpr(e.Args[0],
+				"A channel cannot be turned into json, because json holds data, not channels.",
+				"Receive a value from the channel first, then turn that into json.")
+		}
 		result = simple(Text)
 	case "read json":
 		if err = c.checkTextArg(e, 0, s, "read json needs the json as text",
@@ -120,6 +125,11 @@ func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResul
 		typ, err := c.resolveTypeRef(e.ExtraType)
 		if err != nil {
 			return exprResult{}, err
+		}
+		if containsChannel(typ) {
+			return exprResult{}, c.errorAt(e.Line, e.Column,
+				"json cannot be read as a channel, because json holds data, not channels.",
+				"Read it as a group, a list, a map or a plain value, like: read json content as User")
 		}
 		result = typ
 	case "fetch":

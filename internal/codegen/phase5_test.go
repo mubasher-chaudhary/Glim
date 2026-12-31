@@ -1,11 +1,14 @@
 package codegen
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const webProgram = `use web
@@ -122,5 +125,193 @@ func TestGenerateWebProgramCompiles(t *testing.T) {
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go does not compile: %v\n%s\n%s", err, output, out)
+	}
+}
+
+// runGenerated builds a generated program and runs it, returning
+// stdout and stderr separately.
+func runGenerated(t *testing.T, source string) (string, string) {
+	t.Helper()
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	out := generate(t, source)
+	dir := t.TempDir()
+	mainGo := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(mainGo, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "program")
+	build := exec.Command(goPath, "build", "-o", exe, mainGo)
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("generated Go does not compile: %v\n%s\n%s", err, output, out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("program failed: %v\nstdout:\n%s\nstderr:\n%s\ngenerated:\n%s",
+			err, stdout.String(), stderr.String(), out)
+	}
+	return stdout.String(), stderr.String()
+}
+
+func TestGenerateConcurrencyForms(t *testing.T) {
+	out := generate(t, "count = 0\ninbox = channel of text\nbackground\n    add 1 to count\n    send \"done\" to inbox\nmessage = receive from inbox\nsay \"[message] [count]\"\n")
+	for _, want := range []string{
+		`inbox = make(chan string)`,
+		`go func() {`,
+		`_glimMu.Lock()`,
+		`defer _glimMu.Unlock()`,
+		`inbox <- "done"`,
+		`:= <-inbox`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+
+	// Channel-only background work needs no mutex: channels are
+	// already safe, and locking around them could deadlock.
+	out = generate(t, "inbox = channel of text\nbackground\n    send \"done\" to inbox\nsay receive from inbox\n")
+	if strings.Contains(out, "_glimMu.") || strings.Contains(out, "sync.Mutex") {
+		t.Errorf("channel-only background should not generate a mutex:\n%s", out)
+	}
+
+	out = generate(t, "total = 0\ntry\n    together\n        add 1 to total\n        add 2 to total\ncatch problem\n    say problem\nsay total\n")
+	for _, want := range []string{
+		`sync.WaitGroup`,
+		`.Add(2)`,
+		`.Wait()`,
+		`_glimMu.Lock()`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// A channel ping-pong between main and a background block.
+func TestRunChannelPingPong(t *testing.T) {
+	stdout, stderr := runGenerated(t, `inbox = channel of text
+reply = channel of text
+background
+    message = receive from inbox
+    send "pong [message]" to reply
+send "ping" to inbox
+say receive from reply
+`)
+	if stdout != "pong ping\n" || stderr != "" {
+		t.Errorf("stdout=%q stderr=%q, want pong ping and no errors", stdout, stderr)
+	}
+}
+
+// Together branches adding to a captured local are serialised by
+// the mutex, so no update is lost.
+func TestRunTogetherSumming(t *testing.T) {
+	stdout, stderr := runGenerated(t, `to count_up returns number
+    total = 0
+    together
+        add 1 to total
+        add 2 to total
+        add 3 to total
+    give total
+say count_up
+`)
+	if stdout != "6\n" || stderr != "" {
+		t.Errorf("stdout=%q stderr=%q, want 6 and no errors", stdout, stderr)
+	}
+}
+
+// A background failure is reported in plain words and stops only
+// that block; the main flow carries on.
+func TestRunBackgroundFailure(t *testing.T) {
+	stdout, stderr := runGenerated(t, `use time
+done = channel of text
+background
+    fail "boom"
+background
+    wait 100 milliseconds
+    send "alive" to done
+say receive from done
+say "main alive"
+`)
+	if stdout != "alive\nmain alive\n" {
+		t.Errorf("stdout=%q, want alive/main alive", stdout)
+	}
+	if !strings.Contains(stderr, "background work stopped: boom") {
+		t.Errorf("stderr=%q, want the background failure reported", stderr)
+	}
+	if strings.Contains(stderr, "goroutine") || strings.Contains(stderr, "panic") {
+		t.Errorf("stderr should not hold a panic stack:\n%s", stderr)
+	}
+}
+
+// A together branch failure reaches the surrounding try, after
+// every branch has finished.
+func TestRunTogetherFailureCaught(t *testing.T) {
+	stdout, stderr := runGenerated(t, `try
+    together
+        fail "branch failed"
+        say "other branch"
+catch problem
+    say "caught [problem]"
+`)
+	if stdout != "other branch\ncaught branch failed\n" || stderr != "" {
+		t.Errorf("stdout=%q stderr=%q", stdout, stderr)
+	}
+}
+
+// fail with a status inside together in a route keeps its status
+// on the way to the response.
+func TestGenerateTogetherFailStatusInRoute(t *testing.T) {
+	out := generate(t, "use web\nget \"/thing\"\n    together\n        fail 404 \"Not found\"\n        say \"other\"\n    give \"ok\"\nstart 8080\n")
+	for _, want := range []string{
+		`return &glimWebError{Status: 404, Message: "Not found"}`,
+		`glimWebErrorResponse(_glimResponse,`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// A shared background block that updates a value and then sends
+// must not deadlock against main receiving and then reading the
+// value: main does not hold the mutex while it waits.
+func TestRunSharedBackgroundSendReceive(t *testing.T) {
+	stdout, stderr := runGenerated(t, `count = 0
+done = channel of text
+background
+    add 1 to count
+    send "done" to done
+message = receive from done
+say "[message] [count]"
+`)
+	if stdout != "done 1\n" || stderr != "" {
+		t.Errorf("stdout=%q stderr=%q, want done 1", stdout, stderr)
+	}
+}
+
+// A task whose together branches update shared state, called
+// from main: main must not hold the mutex across the call, or
+// the branches would wait for it forever.
+func TestRunTogetherTaskFromMain(t *testing.T) {
+	stdout, stderr := runGenerated(t, `count = 0
+to bump returns number
+    together
+        add 1 to count
+        add 2 to count
+    give count
+say bump
+say count
+`)
+	if stdout != "3\n3\n" || stderr != "" {
+		t.Errorf("stdout=%q stderr=%q, want 3/3", stdout, stderr)
 	}
 }

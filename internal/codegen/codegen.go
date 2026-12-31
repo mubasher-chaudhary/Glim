@@ -126,11 +126,16 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 		if lock {
 			g.needsSync = true
 			g.line(&body, 1, "_glimMu.Lock()")
+			// Nested together branches must not lock again:
+			// this lock already covers them while together
+			// waits, and Go mutexes are not re-entrant.
+			g.lockHeld = true
 		}
 		if err := g.statement(&body, stmt, 1); err != nil {
 			return "", err
 		}
 		if lock {
+			g.lockHeld = false
 			g.line(&body, 1, "_glimMu.Unlock()")
 		}
 	}

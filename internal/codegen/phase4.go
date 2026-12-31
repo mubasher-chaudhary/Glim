@@ -34,11 +34,13 @@ type compiled struct {
 type errKind int
 
 const (
-	ctxMain    errKind = iota // stop with a friendly message
-	ctxTask                   // return the error to the caller
-	ctxTry                    // jump to the catch block
-	ctxCapture                // return the error from an or-else closure
-	ctxRoute                  // answer the request with a JSON error
+	ctxMain       errKind = iota // stop with a friendly message
+	ctxTask                      // return the error to the caller
+	ctxTry                       // jump to the catch block
+	ctxCapture                   // return the error from an or-else closure
+	ctxRoute                     // answer the request with a JSON error
+	ctxBackground                // report the failure and stop that work
+	ctxTogether                  // return the failure from a together branch
 )
 
 type errContext struct {
@@ -66,7 +68,7 @@ func (g *generator) context() errContext {
 func (g *generator) failurePropagates() bool {
 	ctx := g.context()
 	switch ctx.kind {
-	case ctxTry, ctxCapture, ctxRoute:
+	case ctxTry, ctxCapture, ctxRoute, ctxBackground, ctxTogether:
 		return true
 	case ctxTask:
 		return ctx.sig != nil && ctx.sig.CanFail
@@ -163,6 +165,21 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 	_ = mustHandle
 	ctx := g.context()
 	switch ctx.kind {
+	case ctxBackground:
+		g.needsFmt = true
+		g.needsOs = true
+		return []string{
+			fmt.Sprintf("if %s != nil {", errVar),
+			fmt.Sprintf("\tfmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", errVar),
+			"\treturn",
+			"}",
+		}
+	case ctxTogether:
+		return []string{
+			fmt.Sprintf("if %s != nil {", errVar),
+			fmt.Sprintf("\treturn %s", errVar),
+			"}",
+		}
 	case ctxRoute:
 		g.useHelper("glimWebErrorResponse")
 		return []string{
@@ -751,6 +768,9 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		return true, nil
 
 	case *parser.GiveStatement:
+		if g.inConcurrency() {
+			return true, fmt.Errorf("glim bug: give inside background/together reached codegen")
+		}
 		if g.inRoute {
 			return true, g.routeGive(b, s, level)
 		}
@@ -805,6 +825,15 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 				} else {
 					g.line(b, level, fmt.Sprintf("return %s", errCode))
 				}
+			case ctxTogether:
+				g.line(b, level, fmt.Sprintf("return %s", errCode))
+			case ctxBackground:
+				// The checker rejects fail-with-status in background;
+				// this is only a safety net.
+				g.needsFmt = true
+				g.needsOs = true
+				g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
+				g.line(b, level, "return")
 			case ctxRoute:
 				g.useHelper("glimWebErrorJSON")
 				g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
@@ -832,6 +861,14 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			} else {
 				g.line(b, level, fmt.Sprintf("return %s", errCode))
 			}
+		case ctxTogether:
+			g.needsErrors = true
+			g.line(b, level, fmt.Sprintf("return %s", errCode))
+		case ctxBackground:
+			g.needsFmt = true
+			g.needsOs = true
+			g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
+			g.line(b, level, "return")
 		case ctxRoute:
 			g.useHelper("glimWebErrorJSON")
 			g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
@@ -1030,8 +1067,10 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		return g.orElseExpr(e)
 	case *parser.WebHelperExpr:
 		return g.webHelper(e)
-	case *parser.ChannelExpr, *parser.ReceiveExpr:
-		return compiled{}, fmt.Errorf("glim: channels are recognised but not implemented yet")
+	case *parser.ChannelExpr:
+		return g.channelExpr(e)
+	case *parser.ReceiveExpr:
+		return g.receiveExpr(e)
 	case *parser.ModulePhrase:
 		return g.modulePhrase(e)
 	}
