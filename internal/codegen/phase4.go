@@ -38,6 +38,7 @@ const (
 	ctxTask                   // return the error to the caller
 	ctxTry                    // jump to the catch block
 	ctxCapture                // return the error from an or-else closure
+	ctxRoute                  // answer the request with a JSON error
 )
 
 type errContext struct {
@@ -56,6 +57,21 @@ func (g *generator) context() errContext {
 		return errContext{kind: ctxMain}
 	}
 	return g.ctxStack[len(g.ctxStack)-1]
+}
+
+// failurePropagates reports whether a runtime failure here (a
+// missing map key, a list position past the end) is handed to a
+// handler — try, or else, a route's error response, or a task
+// that can fail — instead of stopping the program in plain words.
+func (g *generator) failurePropagates() bool {
+	ctx := g.context()
+	switch ctx.kind {
+	case ctxTry, ctxCapture, ctxRoute:
+		return true
+	case ctxTask:
+		return ctx.sig != nil && ctx.sig.CanFail
+	}
+	return false
 }
 
 func (g *generator) temp() string {
@@ -147,6 +163,14 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 	_ = mustHandle
 	ctx := g.context()
 	switch ctx.kind {
+	case ctxRoute:
+		g.useHelper("glimWebErrorResponse")
+		return []string{
+			fmt.Sprintf("if %s != nil {", errVar),
+			fmt.Sprintf("\tglimWebErrorResponse(%s, %s)", g.routeWriter, errVar),
+			"\treturn",
+			"}",
+		}
 	case ctxTry:
 		return []string{
 			fmt.Sprintf("if %s != nil {", errVar),
@@ -208,6 +232,13 @@ func (g *generator) declarations(b *strings.Builder, program *parser.Program) er
 			g.line(b, 1, fmt.Sprintf("%s %s `json:%q`", field.Name, field.Type.GoType(), jsonTag(field.Name)))
 		}
 		g.line(b, 0, "}")
+		b.WriteString("\n")
+	}
+	if g.info.NeedsMutex {
+		g.needsSync = true
+		g.line(b, 0, "// _glimMu guards the top-level values that requests,")
+		g.line(b, 0, "// background work and together blocks share.")
+		g.line(b, 0, "var _glimMu sync.Mutex")
 		b.WriteString("\n")
 	}
 	// Top-level variables a task reaches are lifted to package
@@ -441,6 +472,19 @@ func collectUsedNames(statements []parser.Statement, used map[string]bool) {
 			collectExprNames(st.Message, used)
 		case *parser.ExpectStatement:
 			collectExprNames(st.Value, used)
+		case *parser.BackgroundStatement:
+			collectUsedNames(st.Body, used)
+		case *parser.TogetherStatement:
+			collectUsedNames(st.Body, used)
+		case *parser.SendStatement:
+			collectExprNames(st.Value, used)
+			collectExprNames(st.Channel, used)
+		case *parser.RedirectStatement:
+			collectExprNames(st.Target, used)
+		case *parser.RouteStatement:
+			collectUsedNames(st.Body, used)
+		case *parser.BeforeStatement:
+			collectUsedNames(st.Body, used)
 		}
 	}
 }
@@ -500,6 +544,8 @@ func collectExprNames(expr parser.Expression, used map[string]bool) {
 		for _, arg := range e.Args {
 			collectExprNames(arg, used)
 		}
+	case *parser.ReceiveExpr:
+		collectExprNames(e.Channel, used)
 	}
 }
 
@@ -589,6 +635,14 @@ func (g *generator) methodMutates(decl *parser.TaskDecl, statements []parser.Sta
 			}
 		case *parser.TryStatement:
 			if g.methodMutates(decl, st.Body) || g.methodMutates(decl, st.Catch) {
+				return true
+			}
+		case *parser.BackgroundStatement:
+			if g.methodMutates(decl, st.Body) {
+				return true
+			}
+		case *parser.TogetherStatement:
+			if g.methodMutates(decl, st.Body) {
 				return true
 			}
 		case *parser.ExprStatement:
@@ -690,9 +744,6 @@ func rootVariable(expr parser.Expression) *parser.Variable {
 // phase4Statement handles the Phase 4 statement forms. It reports
 // false for Phase 3 statements, which statement() generates.
 func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, level int) (bool, error) {
-	if handled, err := g.phase5Statement(b, stmt, level); handled {
-		return true, err
-	}
 	switch s := stmt.(type) {
 	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
 		// Declarations: generated at package level, or (use)
@@ -700,6 +751,9 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		return true, nil
 
 	case *parser.GiveStatement:
+		if g.inRoute {
+			return true, g.routeGive(b, s, level)
+		}
 		if g.currentSig == nil {
 			return true, fmt.Errorf("glim bug: give outside a task reached codegen")
 		}
@@ -728,16 +782,42 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		return true, nil
 
 	case *parser.FailStatement:
-		if s.Status != 0 {
-			return true, fmt.Errorf("glim: fail with a status is recognised but not implemented yet")
-		}
 		message, err := g.compileExpr(s.Message)
 		if err != nil {
 			return true, err
 		}
 		g.emitPrelude(b, level, message.prelude)
-		errCode := fmt.Sprintf("errors.New(%s)", message.code)
 		ctx := g.context()
+		if s.Status != 0 {
+			// fail 404 "msg" answers that status, including from
+			// a task a route calls: the status rides the error.
+			g.useHelper("glimWebErrorResponse")
+			errCode := fmt.Sprintf("&glimWebError{Status: %d, Message: %s}", s.Status, message.code)
+			switch ctx.kind {
+			case ctxTry:
+				g.line(b, level, fmt.Sprintf("%s = %s", ctx.problemVar, message.code))
+				g.line(b, level, fmt.Sprintf("goto %s", ctx.catchLabel))
+			case ctxCapture:
+				g.line(b, level, fmt.Sprintf("return %s, %s", g.zeroCode(*ctx.returnType), errCode))
+			case ctxTask:
+				if ctx.sig != nil && ctx.sig.ReturnType != nil {
+					g.line(b, level, fmt.Sprintf("return %s, %s", g.zeroCode(*ctx.sig.ReturnType), errCode))
+				} else {
+					g.line(b, level, fmt.Sprintf("return %s", errCode))
+				}
+			case ctxRoute:
+				g.useHelper("glimWebErrorJSON")
+				g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
+				g.line(b, level, "return")
+			default:
+				g.needsFmt = true
+				g.needsOs = true
+				g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — %%s\\n\", %s)", message.code))
+				g.line(b, level, "os.Exit(1)")
+			}
+			return true, nil
+		}
+		errCode := fmt.Sprintf("errors.New(%s)", message.code)
 		switch ctx.kind {
 		case ctxTry:
 			g.line(b, level, fmt.Sprintf("%s = %s", ctx.problemVar, message.code))
@@ -752,6 +832,10 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			} else {
 				g.line(b, level, fmt.Sprintf("return %s", errCode))
 			}
+		case ctxRoute:
+			g.useHelper("glimWebErrorJSON")
+			g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
+			g.line(b, level, "return")
 		default:
 			// The checker requires fail to be handled or inside
 			// a task; this is only a safety net.
@@ -761,7 +845,6 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			g.line(b, level, "os.Exit(1)")
 		}
 		return true, nil
-
 	case *parser.TryStatement:
 		return true, g.tryStatement(b, s, level)
 
@@ -945,8 +1028,10 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		return g.conversionExpr(e)
 	case *parser.OrElse:
 		return g.orElseExpr(e)
-	case *parser.ChannelExpr, *parser.ReceiveExpr, *parser.WebHelperExpr:
-		return compiled{}, fmt.Errorf("glim: this web and concurrency form is recognised but not implemented yet")
+	case *parser.WebHelperExpr:
+		return g.webHelper(e)
+	case *parser.ChannelExpr, *parser.ReceiveExpr:
+		return compiled{}, fmt.Errorf("glim: channels are recognised but not implemented yet")
 	case *parser.ModulePhrase:
 		return g.modulePhrase(e)
 	}
@@ -1048,7 +1133,7 @@ func (g *generator) indexExpr(e *parser.Index) (compiled, error) {
 	baseType := g.info.ExprTypes[e.Base]
 	elemType := g.info.ExprTypes[e]
 	sideEffect := base.sideEffect || index.sideEffect
-	inTryOrCapture := g.context().kind == ctxTry || g.context().kind == ctxCapture
+	inTryOrCapture := g.failurePropagates()
 	switch baseType.Kind {
 	case checker.List:
 		if inTryOrCapture {
@@ -1083,9 +1168,17 @@ func (g *generator) indexExpr(e *parser.Index) (compiled, error) {
 		}, nil
 	default:
 		// A value whose type only shows at run time (from a map
-		// of mixed values).
-		g.useHelper("glimIndex")
+		// of mixed values, or a request body read as a map).
 		_ = elemType
+		if inTryOrCapture {
+			g.useHelper("glimIndexErr")
+			temp, errVar := g.temp(), g.errTemp()
+			prelude = append(prelude,
+				fmt.Sprintf("%s, %s := glimIndexErr(%s, %s)", temp, errVar, base.code, index.code))
+			prelude = append(prelude, g.errorCheck(errVar, false)...)
+			return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
+		}
+		g.useHelper("glimIndex")
 		return compiled{
 			code:       fmt.Sprintf("glimIndex(%s, %s)", base.code, index.code),
 			prelude:    prelude,
@@ -1115,7 +1208,7 @@ func (g *generator) propertyExpr(e *parser.Property) (compiled, error) {
 		return compiled{}, err
 	}
 	baseType := g.info.ExprTypes[e.Base]
-	inTryOrCapture := g.context().kind == ctxTry || g.context().kind == ctxCapture
+	inTryOrCapture := g.failurePropagates()
 	switch e.Name {
 	case "length":
 		switch baseType.Kind {
@@ -1394,7 +1487,7 @@ func (g *generator) methodCall(baseExpr parser.Expression, name string, args []p
 // failure handling. Used for mutating method calls on elements.
 func (g *generator) indexRead(rootCode, indexCode string, e *parser.Index) (compiled, error) {
 	baseType := g.info.ExprTypes[e.Base]
-	inTryOrCapture := g.context().kind == ctxTry || g.context().kind == ctxCapture
+	inTryOrCapture := g.failurePropagates()
 	switch baseType.Kind {
 	case checker.List:
 		if inTryOrCapture {

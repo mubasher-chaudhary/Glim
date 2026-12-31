@@ -270,7 +270,7 @@ func (g *generator) jsonPrototype(typ checker.Type) (string, []string, error) {
 			fields = append(fields, fmt.Sprintf("%s: %s", field.Name, code))
 		}
 		return fmt.Sprintf("%s{%s}", group.Name, strings.Join(fields, ", ")), prelude, nil
-	case checker.List:
+	case checker.List, checker.Map:
 		return typ.GoType() + "{}", nil, nil
 	default:
 		return g.zeroCode(typ), nil, nil

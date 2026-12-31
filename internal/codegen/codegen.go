@@ -53,6 +53,8 @@ type generator struct {
 	needsRand    bool
 	needsIO      bool
 	needsBytes   bool
+	needsSync    bool
+	needsHTML    bool
 	helpers      map[string]bool
 	repeatCount  int
 	tempCount    int
@@ -64,6 +66,14 @@ type generator struct {
 	receiverGroup string
 	currentSig    *checker.TaskSig
 	mutates       map[string]bool // "Group.method" changes its receiver
+
+	// Phase 5 generation context.
+	beforeStmt   *parser.BeforeStatement // inlined into every handler
+	hasStart     bool
+	inRoute      bool   // generating a route/before body
+	routeWriter  string // generated http.ResponseWriter name
+	routeRequest string // generated *http.Request name
+	lockHeld     bool   // the shared mutex is already held here
 }
 
 // Generate type-checks program and produces formatted Go source.
@@ -81,6 +91,14 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 	g := &generator{info: info, helpers: map[string]bool{}, mutates: map[string]bool{}}
 	g.noteInfoTypes()
 	g.computeMutates(program)
+	for _, stmt := range program.Statements {
+		switch st := stmt.(type) {
+		case *parser.BeforeStatement:
+			g.beforeStmt = st
+		case *parser.StartStatement:
+			g.hasStart = true
+		}
+	}
 
 	// Declarations and hoisted top-level variables come first,
 	// then main with the remaining statements in order.
@@ -90,13 +108,30 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 	}
 	var body strings.Builder
 	g.pushContext(errContext{kind: ctxMain})
+	if info.HasWeb || g.hasStart {
+		g.needsHTTP = true
+		g.line(&body, 1, "_glimMux := http.NewServeMux()")
+	}
 	for _, stmt := range program.Statements {
 		switch stmt.(type) {
-		case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
+		case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl, *parser.BeforeStatement:
+			// before every request is inlined into each handler.
 			continue
+		}
+		// A top-level statement that touches shared values holds
+		// the mutex while it runs, so it cannot race a request or
+		// background block. Routes, background and together lock
+		// their own bodies instead (phase5.go).
+		lock := info.StatementShared[stmt] && !locksOwnBody(stmt)
+		if lock {
+			g.needsSync = true
+			g.line(&body, 1, "_glimMu.Lock()")
 		}
 		if err := g.statement(&body, stmt, 1); err != nil {
 			return "", err
+		}
+		if lock {
+			g.line(&body, 1, "_glimMu.Unlock()")
 		}
 	}
 	g.popContext()
@@ -177,6 +212,12 @@ func (g *generator) imports() []string {
 	if g.needsBytes {
 		imports = append(imports, "bytes")
 	}
+	if g.needsSync {
+		imports = append(imports, "sync")
+	}
+	if g.needsHTML {
+		imports = append(imports, "html")
+	}
 	sort.Strings(imports)
 	return imports
 }
@@ -231,6 +272,45 @@ func (g *generator) useHelper(name string) {
 		g.needsTime = true
 	case "glimRandomNumber", "glimRandomDecimal":
 		g.needsRand = true
+	case "glimWebError":
+		// No imports needed.
+	case "glimWebJSON":
+		g.useHelper("glimWebErrorJSON")
+		g.needsJSON = true
+		g.needsHTTP = true
+		g.needsFmt = true
+	case "glimWebErrorJSON":
+		g.needsJSON = true
+		g.needsHTTP = true
+		g.needsFmt = true
+	case "glimWebErrorResponse":
+		g.useHelper("glimWebError")
+		g.useHelper("glimWebErrorJSON")
+		g.needsJSON = true
+		g.needsHTTP = true
+		g.needsFmt = true
+		g.needsErrors = true
+	case "glimWebText", "glimWebHTML":
+		g.needsHTTP = true
+		g.needsFmt = true
+	case "glimBodyAs":
+		g.useHelper("glimWebError")
+		g.needsHTTP = true
+		g.needsIO = true
+		g.needsJSON = true
+		g.needsFmt = true
+	case "glimNeedsDecimal":
+		g.needsStrconv = true
+		g.needsMath = true
+		g.needsFmt = true
+	case "glimNeedsBool":
+		g.needsStrings = true
+		g.needsFmt = true
+	case "glimServe":
+		g.needsHTTP = true
+		g.needsFmt = true
+		g.needsOs = true
+		g.needsStrings = true
 	default:
 		g.needsFmt = true
 		g.needsOs = true
@@ -269,7 +349,11 @@ func goName(name string) string {
 		"glimDeleteFile", "glimFileExists", "glimToJSON",
 		"glimReadJSON", "glimFetch", "glimSend", "glimHTTPResult",
 		"glimGetSetting", "glimToday", "glimTimeText",
-		"glimRandomNumber", "glimRandomDecimal":
+		"glimRandomNumber", "glimRandomDecimal",
+		"glimWebError", "glimWebJSON", "glimWebText", "glimWebHTML",
+		"glimWebErrorJSON", "glimWebErrorResponse", "glimBodyAs",
+		"glimNeedsDecimal", "glimNeedsBool", "glimServe",
+		"sync", "html":
 		return name + "_"
 	}
 	if strings.HasPrefix(name, "_glim") {
@@ -330,6 +414,9 @@ func isNumberLiteralCode(code string) bool {
 }
 
 func (g *generator) statement(b *strings.Builder, stmt parser.Statement, level int) error {
+	if handled, err := g.phase5Statement(b, stmt, level); handled {
+		return err
+	}
 	if handled, err := g.phase4Statement(b, stmt, level); handled {
 		return err
 	}
