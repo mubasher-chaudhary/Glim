@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +143,11 @@ func runGenerated(t *testing.T, source string) (string, string) {
 	if err := os.WriteFile(mainGo, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(dir, "program")
+	exeName := "program"
+	if runtime.GOOS == "windows" {
+		exeName += ".exe"
+	}
+	exe := filepath.Join(dir, exeName)
 	build := exec.Command(goPath, "build", "-o", exe, mainGo)
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -158,7 +163,8 @@ func runGenerated(t *testing.T, source string) (string, string) {
 		t.Fatalf("program failed: %v\nstdout:\n%s\nstderr:\n%s\ngenerated:\n%s",
 			err, stdout.String(), stderr.String(), out)
 	}
-	return stdout.String(), stderr.String()
+	return strings.ReplaceAll(stdout.String(), "\r\n", "\n"),
+		strings.ReplaceAll(stderr.String(), "\r\n", "\n")
 }
 
 func TestGenerateConcurrencyForms(t *testing.T) {
