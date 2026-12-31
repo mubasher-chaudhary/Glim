@@ -1,0 +1,190 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Glim",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#routes"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#groups"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": "--.*$",
+          "name": "comment.line.double-dash.glim"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "match": "\\b(yes|no|nothing|true|false)\\b",
+          "name": "constant.language.glim"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.glim"
+            },
+            "2": {
+              "name": "entity.name.function.glim"
+            }
+          },
+          "match": "^\\s*(to)\\s+([A-Za-z_][A-Za-z0-9_.]*)"
+        },
+        {
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.glim"
+            },
+            "2": {
+              "name": "entity.name.type.glim"
+            },
+            "3": {
+              "name": "keyword.declaration.glim"
+            }
+          },
+          "match": "^\\s*(a)\\s+([A-Z][A-Za-z0-9_]*)\\s+(has)\\b"
+        },
+        {
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.glim"
+            },
+            "2": {
+              "name": "entity.name.module.glim"
+            }
+          },
+          "match": "^\\s*(use)\\s+([a-z]+)"
+        }
+      ]
+    },
+    "groups": {
+      "patterns": [
+        {
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+          "name": "entity.name.type.glim"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(if|else|then|check|when|repeat|for|in|while|stop|skip|try|catch|background|together)\\b",
+          "name": "keyword.control.glim"
+        },
+        {
+          "match": "\\b(say|give|fail|keep|ask|expect|add|subtract|remove|send|receive|returns|or else|is empty|contains|mod|and|or|not|is|from|to|of|as)\\b",
+          "name": "keyword.other.glim"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b[0-9]+(\\.[0-9]+)?\\b",
+          "name": "constant.numeric.glim"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": ">=|<=|!=|=|>|<|\\+|-|\\*|/",
+          "name": "keyword.operator.glim"
+        }
+      ]
+    },
+    "routes": {
+      "patterns": [
+        {
+          "captures": {
+            "1": {
+              "name": "keyword.control.route.glim"
+            }
+          },
+          "match": "^\\s*(get|post|put|patch|delete)\\b"
+        },
+        {
+          "match": "\\b(needs|start|before every request|serve folder|redirect|param|query|header|body)\\b",
+          "name": "keyword.control.web.glim"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.glim",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.glim"
+            },
+            {
+              "begin": "\\[",
+              "end": "\\]",
+              "name": "meta.interpolation.glim",
+              "patterns": [
+                {
+                  "include": "#strings"
+                },
+                {
+                  "include": "#numbers"
+                },
+                {
+                  "include": "#keywords"
+                },
+                {
+                  "match": "[A-Za-z_][A-Za-z0-9_]*",
+                  "name": "variable.other.glim"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "match": "\\b(number|decimal|text|yes-no|list|map|channel)\\b",
+          "name": "storage.type.glim"
+        }
+      ]
+    }
+  },
+  "scopeName": "source.glim"
+}

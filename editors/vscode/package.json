@@ -1,0 +1,59 @@
+{
+  "activationEvents": [
+    "onLanguage:glim"
+  ],
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters",
+    "Snippets"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "glim.restartServer",
+        "title": "Glim: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "properties": {
+        "glim.path": {
+          "default": "glim",
+          "description": "Path to the glim executable used for the language server (glim lsp). Leave as \"glim\" if it is on your PATH.",
+          "type": "string"
+        }
+      },
+      "title": "Glim"
+    },
+    "grammars": [
+      {
+        "language": "glim",
+        "path": "./syntaxes/glim.tmLanguage.json",
+        "scopeName": "source.glim"
+      }
+    ],
+    "languages": [
+      {
+        "aliases": [
+          "Glim",
+          "glim"
+        ],
+        "configuration": "./language-configuration.json",
+        "extensions": [
+          ".glim"
+        ],
+        "id": "glim"
+      }
+    ]
+  },
+  "description": "Glim language support: errors while typing, completion, hover, formatting and quick fixes from glim lsp. Write it like you say it.",
+  "displayName": "Glim",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "license": "Apache-2.0",
+  "main": "./extension.js",
+  "name": "glim",
+  "publisher": "mubasher-chaudhary",
+  "version": "0.0.5"
+}
