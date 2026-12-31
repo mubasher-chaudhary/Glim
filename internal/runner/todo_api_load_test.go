@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -57,7 +58,11 @@ func TestTodoAPIUnderLoad(t *testing.T) {
 	if err := os.WriteFile(mainGo, []byte(goSource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(dir, "todo-api")
+	exeName := "todo-api"
+	if runtime.GOOS == "windows" {
+		exeName += ".exe"
+	}
+	exe := filepath.Join(dir, exeName)
 	race := raceDetectorAvailable(goPath, testCacheRoot())
 	args := []string{"build"}
 	cgo := "CGO_ENABLED=0"
