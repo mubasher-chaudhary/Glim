@@ -314,7 +314,24 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  CacheDir: String;
 begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Offer to remove the compiled-program cache too. The cache
+      lives under the user profile, outside the app folder, so
+      uninstall would otherwise leave it behind. Silent
+      uninstalls keep it, so scripted removal loses nothing. }
+    CacheDir := ExpandConstant('{localappdata}\Glim');
+    if DirExists(CacheDir) and (not UninstallSilent) then
+    begin
+      if MsgBox('Also remove Glim''s cache folder?' + #13#10 + CacheDir + #13#10 + #13#10 +
+           'It only holds compiled programs and can be rebuilt. Your own .glim files are not in there.',
+           mbConfirmation, MB_YESNO) = IDYES then
+        DelTree(CacheDir, True, True, True);
+    end;
+  end;
   if CurUninstallStep = usPostUninstall then
     RemoveFromUserPath(ExpandConstant('{app}'));
 end;

@@ -50,6 +50,11 @@ func run(args []string) int {
 		return testProject(args[1:])
 	case "format":
 		return formatProject(args[1:])
+	case "upgrade":
+		return upgradeGlim(args[1:])
+	case "doctor":
+		runner.Doctor(os.Stdout)
+		return 0
 	case "lsp":
 		return lsp.NewServer(os.Stdin, os.Stdout).Serve()
 	default:
@@ -206,6 +211,25 @@ func formatProject(args []string) int {
 	return 0
 }
 
+// upgradeGlim implements: glim upgrade [--check]
+func upgradeGlim(args []string) int {
+	checkOnly := false
+	for _, arg := range args {
+		if arg == "--check" {
+			checkOnly = true
+		} else {
+			fmt.Fprintf(os.Stderr, "Oops — I don't know the upgrade option %q.\n", arg)
+			fmt.Fprintln(os.Stderr, "Fix: write it like: glim upgrade --check")
+			return 1
+		}
+	}
+	if err := runner.Upgrade(runner.UpgradeOptions{CheckOnly: checkOnly}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
 func printHelp() {
 	fmt.Printf(`Glim %s — Write it like you say it.
 
@@ -219,6 +243,8 @@ Usage:
   glim test [folder]     Run every *_test.glim file in a folder
   glim format [target]   Format .glim files in place (--check only reports)
   glim lsp               Run the language server (for editors)
+  glim upgrade           Download and install the newest Glim (--check only reports)
+  glim doctor            Check your Glim install (version, Go, PATH, cache)
   glim -v                Print the Glim version
   glim --version         Print the Glim version
   glim --help            Show this help
@@ -235,5 +261,6 @@ constants. Test files end in _test.glim and use expect checks.
 Web servers and concurrency arrived in Phase 5 (use web,
 background, together, channels). Editor tools arrived in Phase 6: glim format, glim lsp and
 the VS Code extension, so errors appear while typing.
+Phase 7 adds glim upgrade, glim doctor and the docs site.
 `, version.Version)
 }
