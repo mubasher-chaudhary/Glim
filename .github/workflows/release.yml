@@ -1,0 +1,186 @@
+name: Release
+
+# Every push to main (re)publishes the prerelease for the version in
+# the VERSION file, so the installer Mubashir tests on Windows always
+# matches main. Bump VERSION to start a new phase's release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build installer and publish prerelease
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "VERSION file contains '$version', expected something like 0.0.1"
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Glim version: $version"
+
+      - name: Vet and test
+        shell: pwsh
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build glim.exe
+        shell: pwsh
+        env:
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $ldflags = "-s -w -X github.com/mubasher-chaudhary/Glim/internal/version.Version=$env:GLIM_VERSION"
+          go build -trimpath -ldflags $ldflags -o dist\glim.exe ./cmd/glim
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\dist\glim.exe --version
+
+      - name: Compile the installer with Inno Setup
+        shell: pwsh
+        env:
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          function Find-ISCC {
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 5\ISCC.exe"
+            )
+            foreach ($candidate in $candidates) {
+              if (Test-Path $candidate) { return $candidate }
+            }
+            $onPath = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($onPath) { return $onPath.Source }
+            return $null
+          }
+
+          $iscc = Find-ISCC
+          if (-not $iscc) {
+            Write-Host "Inno Setup not found; installing it with Chocolatey..."
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = Find-ISCC
+          }
+          if (-not $iscc) { throw "ISCC.exe (Inno Setup compiler) could not be found or installed." }
+          Write-Host "Using ISCC: $iscc"
+
+          & $iscc "/DMyAppVersion=$env:GLIM_VERSION" installer\glim.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $installer = "dist\glim-setup-$env:GLIM_VERSION-windows-amd64.exe"
+          if (-not (Test-Path $installer)) { throw "Installer was not produced: $installer" }
+          Get-ChildItem dist
+
+      - name: Create checksums
+        shell: pwsh
+        env:
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $files = @("glim-setup-$env:GLIM_VERSION-windows-amd64.exe", "glim.exe")
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash "dist\$file" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $file"
+          }
+          $lines | Set-Content dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+
+      - name: Write release notes
+        shell: pwsh
+        env:
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $notes = @'
+          Glim __VERSION__ — Write it like you say it.
+
+          Phase 1+2: Windows installer, `glim -v` / `glim --version`, and the first `glim run` (say, variables and math).
+
+          ## Test on Windows
+
+          1. Download `glim-setup-__VERSION__-windows-amd64.exe` below and run it.
+             Glim installs per-user (no admin needed) and adds itself to your PATH.
+             If Go is not installed yet, the installer downloads it for you.
+          2. Open a **new** terminal and check:
+
+             ```powershell
+             glim -v
+             glim --version
+             ```
+
+             Both should print `glim __VERSION__`.
+          3. Create a file named `main.glim` with exactly this:
+
+             ```glim
+             name = "Mubashir"
+             age = 16
+             say "Hello [name], next year you will be [age + 1]"
+             ```
+          4. Run it twice:
+
+             ```powershell
+             glim run main.glim
+             glim run main.glim
+             ```
+
+             Expected output both times:
+
+             ```text
+             Hello Mubashir, next year you will be 17
+             ```
+
+             The first run compiles the program; the second reuses the cached
+             compiled program and should feel instant. Set `GLIM_TIMING=1` to see
+             the timings.
+          '@
+          $notes = $notes -replace '__VERSION__', $env:GLIM_VERSION
+          $notes | Set-Content dist\RELEASE_NOTES.md -Encoding utf8
+
+      - name: Publish prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GLIM_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $tag = "v$env:GLIM_VERSION"
+          $installer = "dist\glim-setup-$env:GLIM_VERSION-windows-amd64.exe"
+          $assets = @($installer, "dist\glim.exe", "dist\SHA256SUMS.txt")
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag exists; updating its assets and notes."
+            gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title "Glim $tag" --notes-file dist\RELEASE_NOTES.md --prerelease
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Creating release $tag."
+            gh release create $tag @assets `
+              --target $env:GITHUB_SHA `
+              --title "Glim $tag" `
+              --notes-file dist\RELEASE_NOTES.md `
+              --prerelease
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
