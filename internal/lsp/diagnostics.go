@@ -43,6 +43,7 @@ type checkResult struct {
 	entryPath string
 	files     []fileSource
 	program   *parser.Program
+	known     *parser.KnownDeclarations
 	info      *checker.Info
 	diags     map[string][]diagnostic
 }
@@ -155,6 +156,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 		}
 		known.Merge(decls)
 	}
+	result.known = known
 	if len(result.files) == 0 {
 		return result
 	}
@@ -181,6 +183,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 			return result
 		}
 	}
+	result.known = known
 	result.program = parser.JoinPrograms(programs[0], programs[1:])
 	info, err := checker.Check(entryPath, result.files[0].text, result.program)
 	if err != nil {
