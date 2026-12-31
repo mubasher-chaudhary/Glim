@@ -28,7 +28,7 @@ the current one is tested on real Windows.
 | 2. First run | Lexer, parser, Go generator for `say`, variables and math; `glim run` | v0.0.1 |
 | 3. Core language | Strict type checker, decisions, loops, lists, maps; `glim check`, `glim show-go` | v0.0.2 |
 | 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | v0.0.3 |
-| 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | Planned |
+| 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | v0.0.4 |
 | 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | Planned |
 | 7. Release | Upgrade and uninstall, code signing, docs | Planned |
 
@@ -130,8 +130,8 @@ caller. The checker reports an unhandled failure before the
 program runs.
 
 Standard modules are opt-in with one `use` line per file:
-`files`, `json`, `http`, `time`, `math`, `env` and `text`
-(`use web` arrives in Phase 5):
+`files`, `json`, `http`, `time`, `math`, `env`, `text` and
+`web` (Phase 5, below):
 
 ```glim
 use files
@@ -181,6 +181,108 @@ glim run examples/todo
 glim build examples/todo
 glim test examples/todo
 ```
+
+## Phase 5: web servers and concurrency
+
+`use web` turns routes into a real HTTP server (Go's
+`net/http`). The smallest server, in
+[examples/hello-web](examples/hello-web):
+
+```glim
+use web
+
+get "/"
+    give "Hello from Glim!"
+
+get "/hello/[name]"
+    name = param "name"
+    give "Hello [name]!"
+
+start 8080
+```
+
+```powershell
+glim run examples/hello-web
+# open http://localhost:8080/ and http://localhost:8080/hello/Mubashir
+```
+
+Routes are `get`, `post`, `put`, `patch` and `delete` with a
+path; `[name]` in the path is read back with `param "name"`.
+Inside a route, `give` answers the request: text is sent as
+plain text, anything else as json, `give json value` forces
+json, `give html "<h1>Hi [name]</h1>"` sends a page with
+interpolated values escaped, and `give item, status 201` sets
+the status code. `fail 404 "Not found"` answers with that
+status and a json error, `redirect "/login"` sends the browser
+elsewhere, and a failure nobody handles answers 500 without
+stopping the server.
+
+`needs` declares inputs the route requires, read from the
+query string and converted for you. A missing or wrong-typed
+input answers 400 before your route runs:
+
+```glim
+post "/todos" needs title, age number, score decimal, active yes-no
+    give ["title" = title, "age" = age], status 201
+```
+
+`query "search"`, `header "Authorization"`, `body as map` and
+`body as User` read the rest of the request (a body that is
+not the json shape you asked for answers 400).
+`before every request` runs a block before every route — log
+in checks live there — and
+`serve folder "public" at "/static"` serves static files.
+
+Requests run at the same time, so Glim guards top-level values
+that routes share with a lock in the generated Go. The full
+example is [examples/todo-api](examples/todo-api): the spec's
+Todo API plus a root route and `GET /todos/[id]` with
+`fail 404` for a missing id. Concurrent posts cannot lose a
+todo or reuse an id:
+
+```powershell
+glim run examples/todo-api
+curl http://localhost:8080/
+curl -X POST "http://localhost:8080/todos?title=Buy+milk"
+curl http://localhost:8080/todos
+curl http://localhost:8080/todos/1
+```
+
+Set the `PORT` setting to listen somewhere other than 8080.
+
+### background, together and channels
+
+```glim
+inbox = channel of text
+
+background
+    send "ready" to inbox
+
+say receive from inbox
+
+total = 0
+together
+    add 1 to total
+    add 2 to total
+say total
+```
+
+`background` runs its block alongside the main flow; a failure
+there is reported in plain words and stops only that block.
+`together` runs each statement in its block at the same time
+and waits for all of them; the first branch failure is handed
+to the surrounding `try`, task or route. Channels are typed
+(`channel of text`, `channel of Todo`) and unbuffered, like
+Go's: a `send` waits until a `receive` takes the value, which
+keeps ordering explicit.
+
+Shared values are locked for you, and `glim check` warns when
+a `background` or `together` block changes a shared value, so
+you know ordering is your program's job (a channel makes it
+explicit). `glim test` also builds test programs with Go's
+race detector when the machine supports it (it needs a C
+compiler); where it cannot, it prints a note and runs the
+tests without it, so a plain Windows install keeps working.
 
 ## Build from source
 

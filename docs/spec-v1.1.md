@@ -655,3 +655,146 @@ minutes and hours. `round` gives a whole number, `square root
 of` gives a decimal (a negative input gives NaN), and `random
 between A and B` includes both ends, giving a whole number for
 whole-number ends and a decimal otherwise.
+
+---
+
+## 11. Phase 5 Implementation Notes (v0.0.4)
+
+Decisions made while building Phase 5 that the sections above do
+not spell out. They are part of the language as shipped in
+v0.0.4. `use web` (section 4.1), `needs`, `background`,
+`together` and channels are implemented; the `use go` escape
+hatch is still recognised but not implemented.
+
+**Routes and start.** Routes, `before every request`,
+`serve folder` and `start` are top-level only and need `use web`
+in that file; the missing-use error names the line to add. There
+is exactly one `start`, nothing may follow it (it listens and
+never returns), and routes or serve lines without a `start` are
+an error. The port is a whole number, checked at write time when
+literal (1–65535) and at run time when computed; `start` prints
+`Glim web server listening on http://localhost:<port>` and a
+port already in use is a friendly message, not a stack trace.
+Route paths are plain paths: `[param]` must be a whole segment,
+there are no wildcards, mixed segments, query strings or
+trailing slashes (except the root `/`), and two routes with the
+same method and path shape — param names do not count — are a
+duplicate-route error. Generated Go uses Go 1.22 `net/http`
+patterns (`GET /users/{id}`, root `GET /{$}`).
+
+**`needs`.** Inputs are read from the query string only, not
+from a body or form. Text is the default type; `number`,
+`decimal` and `yes-no` convert, and a yes-no input accepts
+`yes`, `no`, `true` and `false` in any case. A missing, empty
+or wrong-typed input answers `400` with a json error such as
+`{"error":"title is required"}` before the `before` block or
+the route body runs. Inputs are ordinary variables in the
+route; an unused input is allowed.
+
+**Answering a request.** `give` in a route answers and returns:
+text as plain text, any other value as json, `give json value`
+forces json (a text value becomes a json string), and
+`give html "..."` sends `text/html` with interpolated values
+escaped — literal page text is sent as written, and a
+non-literal html expression is sent as-is, so escaping values
+built elsewhere is the program's job. `give value, status 201`
+sets the status (200–599); a bare `give` answers 204 unless a
+status is written, and a route that finishes without giving
+also answers 204. `fail 404 "msg"` (status 400–599) answers
+that status with `{"error":"msg"}`, including from a task the
+route calls and from a `together` branch inside the route. A
+plain failure nobody handles in a route answers 500 json and
+the server keeps running; it is not a write error, so routes
+do not need `try` around every fallible line. `redirect
+"/login"` answers 302. `give` with a format or status, and
+`redirect`, are route-only.
+
+**Reading a request.** `param "id"` must name a `[param]` in
+the route's own path (the checker lists the available ones)
+and is not available in `before every request`, whose routes
+have different paths. `query "search"` and
+`header "Authorization"` give empty text when absent.
+`body as map`, `body as User` and `body as list of User` parse
+the request body as json whatever its content type, read it
+once and cache it so a second read sees the same body, and
+fail with 400 when the body is empty, over 10 MiB, or not the
+shape asked for; `or else` supplies a fallback instead. Group
+fields the json leaves out keep their defaults, and a json
+`null` list or map becomes an empty one. Helpers work only
+directly in a route or `before` block, not in tasks,
+`background` or `together`.
+
+**`before` and static files.** One `before every request`
+block is allowed; it runs after `needs` validation and before
+the route body, and giving, failing or redirecting there
+answers the request without running the route. `serve folder
+"public" at "/static"` serves that folder under that address;
+the address is a plain path with no trailing slash except `/`,
+duplicate addresses are an error, and a missing folder simply
+answers 404s.
+
+**Concurrency.** `background` runs its block in a goroutine. A
+failure there — `fail`, a fallible call, a runtime failure such
+as a missing map key, even a recovered panic — is reported as
+`Oops — background work stopped: <message>` and stops only that
+block; it never kills the program or the server, and a
+surrounding `try` does not catch it. `together` runs each
+statement in its block at the same time, waits for all of them
+even when one fails, and hands the first recorded branch
+failure to the surrounding context: `try` catches it, a task
+passes it to its caller (so the usual failure rule applies to
+the `together` statement itself), a route answers it. A new
+variable made in one branch is not visible in another branch
+or after the block; changing an outer variable is allowed.
+`give`, `redirect` and the request helpers cannot run inside
+`background` or `together`; send values back on a channel.
+Channels are typed (`channel of text`, `channel of list of
+Todo`) and unbuffered like Go's `make(chan T)`: a `send` waits
+until a `receive` takes the value. Channels cannot be group
+fields, route answers, request bodies or json values, and a
+top-level channel cannot be reassigned inside a route,
+`background` or `together`, where other work may already hold
+it. A deadlock-prone receive is the program's design to fix;
+Glim reports failures in plain words but cannot untangle a
+wait cycle.
+
+**Shared values and locking.** The checker works out which
+top-level values routes, `before`, `background` and `together`
+touch — reads count, because a read in one request races a
+write in another; `keep` constants and channels are excluded —
+including through tasks and methods they call. The generator
+guards them with one mutex: a route or `before` block that
+touches shared values holds it for the whole handler, a shared
+`background` block holds it for its whole body inside its own
+goroutine, each shared `together` branch holds it separately
+so branches still run at the same time, and a main-flow
+statement that touches a truly shared value holds it while it
+runs. A variable only the main flow touches is not shared, so
+`message = receive from inbox` never holds the mutex while it
+waits; a main-flow statement that itself waits on a channel or
+calls a task that waits is not locked as a whole either, and a
+main-flow `send` locks only while its value is worked out,
+never across the send. Read shared values in a separate
+statement after a receive. The limit of whole-body locking: a
+route, `background` or `together` branch that waits on a
+channel while holding the mutex can deadlock against work that
+needs the mutex to send — plain send/receive ping-pong without
+shared values is never locked and is safe, and a task whose
+`together` branches change shared values should not be called
+from inside a shared route or block. `glim check` warns, per
+section 6.4, when a `background` or `together` block changes a
+shared value: updates are not lost, but ordering is the
+program's job and a channel makes it explicit. Warnings never
+stop a run or build.
+
+**`glim test` and the race detector.** Per section 6.4, test
+programs are built with Go's race detector when the machine
+supports it. That needs cgo and a C compiler, which a plain
+Windows install does not have, so `glim test` probes once per
+run and falls back with a printed note, running the tests
+without it rather than failing them. Race and plain builds
+cache separately. The Todo API example
+(`examples/todo-api`) is load-tested in the repo's own test
+suite: 200 concurrent posts mixed with 200 concurrent list
+reads against a race-detector build, asserting every post
+answers 201 with a unique id and the final list is complete.

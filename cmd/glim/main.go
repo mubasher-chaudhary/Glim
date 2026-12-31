@@ -174,6 +174,7 @@ A project folder holds main.glim (or the entry named in
 glim.info) plus sibling .glim files with tasks, groups and keep
 constants. Test files end in _test.glim and use expect checks.
 
-Coming in the next phases: use web, glim format, glim lsp.
+Web servers and concurrency arrived in Phase 5 (use web,
+background, together, channels). Coming next: glim format, glim lsp.
 `, version.Version)
 }

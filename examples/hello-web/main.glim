@@ -1,0 +1,13 @@
+-- The smallest Glim web server. Run it with:
+--     glim run examples/hello-web
+-- Then open http://localhost:8080/ or http://localhost:8080/hello/Mubashir
+use web
+
+get "/"
+    give "Hello from Glim!"
+
+get "/hello/[name]"
+    name = param "name"
+    give "Hello [name]!"
+
+start 8080

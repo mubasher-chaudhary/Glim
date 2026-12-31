@@ -1,0 +1,4 @@
+name "hello-web"
+version "0.1.0"
+glim "0.0.4"
+entry "main.glim"
