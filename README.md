@@ -1,4 +1,20 @@
-# Glim — Write it like you say it.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.png">
+    <img src="assets/logo-light.png" alt="Glim" width="360">
+  </picture>
+</p>
+
+<p align="center"><strong>Write it like you say it.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/mubasher-chaudhary/Glim/releases">Releases</a> ·
+  <a href="docs/index.html">Documentation</a> ·
+  <a href="docs/spec-v1.1.md">Language spec</a> ·
+  <a href="examples">Examples</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 Glim is a human-first programming language that transpiles to Go.
 Simple English in, fast native programs out. No braces, no semicolons,

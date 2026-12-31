@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/mubasher-chaudhary/Glim/main/assets/logo-dark.png" alt="Glim" width="300"></p>
+
 # Glim for VS Code
 
 Write it like you say it — with errors while you type.
