@@ -106,7 +106,9 @@ func TestExamplesAreCanonical(t *testing.T) {
 			t.Errorf("%s: %v", file, err)
 			continue
 		}
-		if got != string(data) {
+		// Windows checkouts may give CRLF; canonical form is LF.
+		want := strings.ReplaceAll(string(data), "\r\n", "\n")
+		if got != want {
 			t.Errorf("%s is not canonical; formatted form:\n%s", file, got)
 		}
 	}
