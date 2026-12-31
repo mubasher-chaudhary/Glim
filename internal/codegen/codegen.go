@@ -386,6 +386,12 @@ func (g *generator) statement(b *strings.Builder, stmt parser.Statement, level i
 			g.line(b, level, fmt.Sprintf("%s = glimRemove(%s, %s)", goName(s.Target), goName(s.Target), value))
 		}
 		return nil
+
+	case *parser.TaskDecl, *parser.GroupDecl, *parser.GiveStatement,
+		*parser.FailStatement, *parser.TryStatement, *parser.UseStatement,
+		*parser.ExpectStatement, *parser.FieldAssignStatement, *parser.ExprStatement:
+		// Phase 4 Step 1 parses these; code generation arrives in Step 3.
+		return fmt.Errorf("glim: this Phase 4 line is parsed and ready, but generating Go for it arrives in a later step")
 	}
 	return fmt.Errorf("glim bug: unknown statement type %T", stmt)
 }
@@ -539,6 +545,10 @@ func (g *generator) expression(expr parser.Expression) (string, error) {
 			g.useHelper("glimLast")
 			return fmt.Sprintf("glimLast(%s)", base), nil
 		}
+	case *parser.Call, *parser.MethodCall, *parser.GroupConstruct,
+		*parser.Ask, *parser.Conversion, *parser.OrElse, *parser.ModulePhrase:
+		// Phase 4 Step 1 parses these; code generation arrives in Step 3.
+		return "", fmt.Errorf("glim: this Phase 4 value is parsed and ready, but generating Go for it arrives in a later step")
 	}
 	return "", fmt.Errorf("glim bug: unknown expression type %T", expr)
 }

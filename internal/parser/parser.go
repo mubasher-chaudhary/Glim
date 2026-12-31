@@ -1,10 +1,12 @@
 // Package parser builds a Glim program tree (AST) from tokens.
 //
-// Phase 3 grammar (spec sections 3.1-3.6):
+// Grammar (spec sections 3.1-3.9 and 4.2; Phase 4 forms live in
+// phase4.go):
 //
 //	statement  := "say" expression
 //	            | ["keep"] name ["as" type] "=" expression
 //	            | name "[" expression "]" "=" expression
+//	            | name "." Field "=" expression
 //	            | "if" expression block {"else if" expression block} ["else" block]
 //	            | "if" expression "then" statement
 //	            | "check" expression block-of-when/else
@@ -16,11 +18,21 @@
 //	            | "add" expression "to" name
 //	            | "subtract" expression "from" name
 //	            | "remove" expression "from" name
+//	            | "to" name [inputs] ["returns" type] block
+//	            | "to" Group "." name [inputs] ["returns" type] block
+//	            | "a" Group "has" block-of-fields
+//	            | "give" [expression] | "fail" expression
+//	            | "try" block "catch" [name] block
+//	            | "use" module | "expect" expression
+//	            | call                       (a task or method call)
 //	block      := newline indent statement {newline statement} dedent
-//	expression := or/and/not, comparisons, "is [not] empty", "contains",
-//	              + - * / mod, unary -, indexing, .length/.first/.last,
+//	expression := "or else" fallback, or/and/not, comparisons,
+//	              "is [not] empty", "contains", + - * / mod, unary -,
+//	              indexing, .length/.first/.last, .Field, .method inputs,
 //	              numbers, text, yes/no/nothing, names, ( expression ),
-//	              [list, items], [key = value, ...], [] of type
+//	              [list, items], [key = value, ...], [] of type,
+//	              name inputs (a call), Group Field value, ...,
+//	              "ask" expression, number/decimal/text "from" value
 //
 // Text interpolation [expression] is parsed as a nested expression.
 package parser
@@ -32,8 +44,11 @@ import (
 	"github.com/mubasher-chaudhary/Glim/internal/lexer"
 )
 
-// Program is a whole .glim file.
+// Program is a whole .glim file. SourceFile names the file the
+// statements came from, so a later step can join several files
+// into one program and still point errors at the right file.
 type Program struct {
+	SourceFile string
 	Statements []Statement
 }
 
@@ -55,7 +70,8 @@ type SayStatement struct {
 type AssignStatement struct {
 	Name     string
 	Keep     bool
-	TypeName string // "", or the written type word: number/decimal/text
+	TypeName string   // "", or the written type: number/decimal/text/User/...
+	Type     *TypeRef // the same written type, structured; nil if none
 	Value    Expression
 	Line     int
 	Column   int
@@ -262,12 +278,13 @@ type IsEmpty struct {
 }
 
 // ListLiteral is [item, item], or [] of <type> when empty
-// (ElemType holds the written type word; "" for a bare []).
+// (ElemType holds the written type; "" for a bare []).
 type ListLiteral struct {
-	Items    []Expression
-	ElemType string
-	Line     int
-	Column   int
+	Items       []Expression
+	ElemType    string
+	ElemTypeRef *TypeRef // the same written type, structured
+	Line        int
+	Column      int
 }
 
 // MapPair is one key = value entry in a map literal.
@@ -291,8 +308,9 @@ type Index struct {
 	Column int
 }
 
-// Property reads a built-in property: tasks.length, tasks.first,
-// tasks.last.
+// Property reads a built-in property (tasks.length, tasks.first,
+// tasks.last), a group field (ali.Name), or a method with no inputs
+// (ali.describe); the checker resolves which one it is.
 type Property struct {
 	Base   Expression
 	Name   string
@@ -323,6 +341,16 @@ type parser struct {
 	// dedent, which already proves the line ended: the next token
 	// starts a fresh line.
 	blockJustEnded bool
+	// Names pre-scanned from the whole file (see scanDeclarations),
+	// so calls parse the same before and after their definition.
+	knownTasks   map[string]bool
+	knownGroups  map[string]bool
+	knownMethods map[string]bool
+	// Whether a known task/method takes inputs, so a no-input
+	// call followed by - or [ still reads as subtraction/indexing:
+	// say total - 1, say names[1].
+	taskHasInputs   map[string]bool
+	methodHasInputs map[string]bool
 }
 
 // Parse lexes and parses source from file into a Program.
@@ -339,6 +367,7 @@ func Parse(file, source string) (*Program, error) {
 // show the offending line in error messages.
 func ParseTokens(file, source string, tokens []lexer.Token) (*Program, error) {
 	p := &parser{file: file, source: source, tokens: tokens}
+	p.scanDeclarations()
 	return p.parseProgram()
 }
 
@@ -397,7 +426,7 @@ func (p *parser) expectLineEnd() error {
 }
 
 func (p *parser) parseProgram() (*Program, error) {
-	program := &Program{}
+	program := &Program{SourceFile: p.file}
 	p.skipNewlines()
 	for p.current().Type != lexer.EOF {
 		stmt, err := p.parseStatement()
@@ -467,7 +496,7 @@ func (p *parser) parseStatement() (Statement, error) {
 				"Write it like: keep max_users = 100")
 		}
 		p.advance()
-		return p.parseAssignment(tok, name, true, "")
+		return p.parseAssignment(tok, name, true, "", nil)
 	case lexer.Ident:
 		return p.parseIdentStatement()
 	case lexer.If:
@@ -506,6 +535,33 @@ func (p *parser) parseStatement() (Statement, error) {
 		return &SkipStatement{Line: tok.Line, Column: tok.Column}, nil
 	case lexer.Add, lexer.Subtract, lexer.Remove:
 		return p.parseAddSubtractRemove()
+	case lexer.To:
+		return p.parseTaskDecl()
+	case lexer.Give:
+		return p.parseGive()
+	case lexer.Fail:
+		return p.parseFail()
+	case lexer.Try:
+		return p.parseTry()
+	case lexer.Use:
+		return p.parseUse()
+	case lexer.Expect:
+		p.advance()
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return &ExpectStatement{Value: value, Line: tok.Line, Column: tok.Column}, nil
+	case lexer.Ask:
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return &ExprStatement{Value: value, Line: tok.Line, Column: tok.Column}, nil
+	case lexer.Catch:
+		return nil, p.errorAt(tok,
+			"This catch does not have a try above it at the same indentation.",
+			"Put try above it, with the risky instructions indented under try, then catch problem lined up with try.")
 	case lexer.Indent:
 		return nil, p.errorAt(tok,
 			"This indented block does not belong to anything above it.",
@@ -517,24 +573,44 @@ func (p *parser) parseStatement() (Statement, error) {
 	default:
 		return nil, p.errorAt(tok,
 			fmt.Sprintf("I don't understand a line starting with %s.", describe(tok)),
-			`Start a line with say, a name and =, if, for, while, repeat or check, like: age = 16`)
+			`Start a line with say, a name and =, if, for, while, repeat, check, to, try or use, like: age = 16`)
 	}
 }
 
 // parseIdentStatement handles lines starting with a name: assignment,
-// typed assignment, or index assignment.
+// typed assignment, index or field assignment, a group definition
+// (a User has), a web route, a module phrase, or a task call.
 func (p *parser) parseIdentStatement() (Statement, error) {
-	name := p.advance() // the name
-	switch p.current().Type {
-	case lexer.Assign:
-		return p.parseAssignment(name, name, false, "")
-	case lexer.As:
-		p.advance()
-		typeName, err := p.parseTypeName()
+	// a User has — a group definition. a and has stay ordinary
+	// names everywhere else, so a task input can still be called a.
+	if p.current().Literal == "a" &&
+		p.peekAt(1).Type == lexer.Ident && isCapitalName(p.peekAt(1).Literal) &&
+		p.peekAt(2).Type == lexer.Ident && p.peekAt(2).Literal == "has" {
+		return p.parseGroupDecl()
+	}
+	if p.webRouteAt() {
+		return p.parseWebRoute()
+	}
+	if module, phrase, ok := p.modulePhraseAt(); ok {
+		start := p.current()
+		value, err := p.parseModulePhrase(module, phrase)
 		if err != nil {
 			return nil, err
 		}
-		return p.parseAssignment(name, name, false, typeName)
+		return &ExprStatement{Value: value, Line: start.Line, Column: start.Column}, nil
+	}
+
+	name := p.advance() // the name
+	switch p.current().Type {
+	case lexer.Assign:
+		return p.parseAssignment(name, name, false, "", nil)
+	case lexer.As:
+		p.advance()
+		typ, err := p.parseTypeRef()
+		if err != nil {
+			return nil, err
+		}
+		return p.parseAssignment(name, name, false, typ.String(), typ)
 	case lexer.LBracket:
 		// name[index] = value
 		p.pos-- // back to the name, parse it as an expression
@@ -555,17 +631,51 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 		}
 		return &IndexAssignStatement{Target: index, Value: value, Line: name.Line, Column: name.Column}, nil
 	case lexer.Dot:
-		return nil, p.errorAt(p.current(),
-			"Changing a property like this is not part of Glim yet.",
-			"For now, change the whole variable, or one entry with name[key] = value.")
+		// ali.Email = value, ali.rename "Zain", or ali.describe.
+		// Parse with = left out of expressions so the assignment
+		// = is not read as a comparison.
+		p.pos-- // back to the name
+		target, err := p.parseExpr(0, false)
+		if err != nil {
+			return nil, err
+		}
+		if p.current().Type == lexer.Assign {
+			p.advance() // =
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			return &FieldAssignStatement{Target: target, Value: value, Line: name.Line, Column: name.Column}, nil
+		}
+		return &ExprStatement{Value: target, Line: name.Line, Column: name.Column}, nil
 	default:
+		// A task call: greet "Zain", greet name, or a known task
+		// with no inputs on its own line. A name followed by a
+		// plain number (age 16) keeps the Phase 3 missing-= error
+		// unless age is a known task.
+		next := p.current()
+		isCall := p.knownTasks[name.Literal] ||
+			(isCapitalName(name.Literal) && next.Type == lexer.Ident && isCapitalName(next.Literal)) ||
+			next.Type == lexer.String || next.Type == lexer.Ident ||
+			next.Type == lexer.LBracket || next.Type == lexer.LParen ||
+			next.Type == lexer.Yes || next.Type == lexer.No ||
+			next.Type == lexer.Ask ||
+			(isTypeWord(name.Literal) && next.Type == lexer.From)
+		if isCall {
+			p.pos-- // back to the name, parse the call as an expression
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			return &ExprStatement{Value: value, Line: name.Line, Column: name.Column}, nil
+		}
 		return nil, p.errorAt(p.current(),
 			fmt.Sprintf("I expected = after the name %q.", name.Literal),
-			fmt.Sprintf("To create or change a variable write: %s = value", name.Literal))
+			fmt.Sprintf("To create or change a variable write: %s = value. To call a task write its name then its inputs, like: greet \"Zain\"", name.Literal))
 	}
 }
 
-func (p *parser) parseAssignment(start, name lexer.Token, keep bool, typeName string) (Statement, error) {
+func (p *parser) parseAssignment(start, name lexer.Token, keep bool, typeName string, typ *TypeRef) (Statement, error) {
 	if p.current().Type != lexer.Assign {
 		return nil, p.errorAt(p.current(),
 			fmt.Sprintf("I expected = after the name %q.", name.Literal),
@@ -577,21 +687,9 @@ func (p *parser) parseAssignment(start, name lexer.Token, keep bool, typeName st
 		return nil, err
 	}
 	return &AssignStatement{
-		Name: name.Literal, Keep: keep, TypeName: typeName, Value: value,
+		Name: name.Literal, Keep: keep, TypeName: typeName, Type: typ, Value: value,
 		Line: start.Line, Column: start.Column,
 	}, nil
-}
-
-// parseTypeName reads a written type word: number, decimal or text.
-func (p *parser) parseTypeName() (string, error) {
-	tok := p.current()
-	if tok.Type == lexer.Ident {
-		p.advance()
-		return tok.Literal, nil
-	}
-	return "", p.errorAt(tok,
-		"I expected a type name here.",
-		"Glim types are written as words: number, decimal or text, like: price as decimal = 19.99")
 }
 
 func (p *parser) parseIf() (Statement, error) {
@@ -817,40 +915,42 @@ func (p *parser) parseAddSubtractRemove() (Statement, error) {
 	}
 }
 
-// Operator precedence, lowest first: or, and, comparisons (including
-// is empty and contains), + -, * / mod.
+// Operator precedence, lowest first: or else (handled in parseExpr),
+// or, and, comparisons (including is empty and contains), + -,
+// * / mod. or else binds loosest of all, so
+// number from ask "Age? " or else 0 falls back for the conversion.
 func binaryPrecedence(tok lexer.Token, allowEquals bool) (string, int, bool) {
 	switch tok.Type {
 	case lexer.Or:
-		return "or", 1, true
+		return "or", 2, true
 	case lexer.And:
-		return "and", 2, true
+		return "and", 3, true
 	case lexer.Assign:
 		if allowEquals {
-			return "=", 3, true
+			return "=", 4, true
 		}
 	case lexer.NotEqual:
-		return "!=", 3, true
+		return "!=", 4, true
 	case lexer.Greater:
-		return ">", 3, true
+		return ">", 4, true
 	case lexer.Less:
-		return "<", 3, true
+		return "<", 4, true
 	case lexer.GreaterEq:
-		return ">=", 3, true
+		return ">=", 4, true
 	case lexer.LessEq:
-		return "<=", 3, true
+		return "<=", 4, true
 	case lexer.Contains:
-		return "contains", 3, true
+		return "contains", 4, true
 	case lexer.Plus:
-		return "+", 4, true
+		return "+", 5, true
 	case lexer.Minus:
-		return "-", 4, true
+		return "-", 5, true
 	case lexer.Star:
-		return "*", 5, true
+		return "*", 6, true
 	case lexer.Slash:
-		return "/", 5, true
+		return "/", 6, true
 	case lexer.Mod:
-		return "mod", 5, true
+		return "mod", 6, true
 	}
 	return "", 0, false
 }
@@ -868,7 +968,22 @@ func (p *parser) parseExpr(minPrec int, allowEquals bool) (Expression, error) {
 		return nil, err
 	}
 	for {
-		if p.current().Type == lexer.Is && 3 >= minPrec {
+		if p.current().Type == lexer.Or && p.peekAt(1).Type == lexer.Else {
+			if 1 < minPrec {
+				// Inside a call input or a fallback, or else
+				// belongs to the whole expression outside.
+				return left, nil
+			}
+			orTok := p.advance() // or
+			p.advance()          // else
+			fallback, err := p.parseExpr(2, allowEquals)
+			if err != nil {
+				return nil, err
+			}
+			left = &OrElse{Value: left, Fallback: fallback, Line: orTok.Line, Column: orTok.Column}
+			continue
+		}
+		if p.current().Type == lexer.Is && 4 >= minPrec {
 			isTok := p.advance()
 			negated := false
 			if p.current().Type == lexer.Not {
@@ -911,7 +1026,7 @@ func (p *parser) parseUnary() (Expression, error) {
 		p.advance()
 		// not binds looser than a comparison: not age = 16 means
 		// not (age = 16), but tighter than and/or.
-		value, err := p.parseExpr(3, true)
+		value, err := p.parseExpr(4, true)
 		if err != nil {
 			return nil, err
 		}
@@ -920,7 +1035,10 @@ func (p *parser) parseUnary() (Expression, error) {
 	return p.parsePostfix()
 }
 
-// parsePostfix parses a primary plus any [index] and .property parts.
+// parsePostfix parses a primary plus any [index], .field and
+// .method parts. A dot name followed by values is a method call
+// (ali.rename "Zain"); on its own it is a Property the checker
+// resolves as a field, a built-in property, or a no-input method.
 func (p *parser) parsePostfix() (Expression, error) {
 	expr, err := p.parsePrimary()
 	if err != nil {
@@ -946,11 +1064,26 @@ func (p *parser) parsePostfix() (Expression, error) {
 			name := p.current()
 			if name.Type != lexer.Ident {
 				return nil, p.errorAt(name,
-					"I expected a property name after the dot.",
-					"Built-in properties are length, first and last, like: tasks.length")
+					"I expected a field or method name after the dot.",
+					"Write it like: ali.Name, ali.describe, or tasks.length")
 			}
 			p.advance()
-			expr = &Property{Base: expr, Name: name.Literal, Line: dot.Line, Column: dot.Column}
+			// ali.Name - 1 is subtraction, and a no-input method
+			// followed by - or [ is arithmetic/indexing on its
+			// result, so [ and - only start method inputs for a
+			// method the file defines with inputs.
+			next := p.current()
+			if canStartArg(next) &&
+				(!p.knownMethods[name.Literal] && next.Type != lexer.LBracket && next.Type != lexer.Minus ||
+					p.methodHasInputs[name.Literal]) {
+				args, err := p.parseCallArgs()
+				if err != nil {
+					return nil, err
+				}
+				expr = &MethodCall{Base: expr, Name: name.Literal, Args: args, Line: dot.Line, Column: dot.Column}
+			} else {
+				expr = &Property{Base: expr, Name: name.Literal, Line: dot.Line, Column: dot.Column}
+			}
 		default:
 			return expr, nil
 		}
@@ -978,9 +1111,21 @@ func (p *parser) parsePrimary() (Expression, error) {
 	case lexer.Nothing:
 		p.advance()
 		return &NothingLiteral{Line: tok.Line, Column: tok.Column}, nil
-	case lexer.Ident:
+	case lexer.Ask:
 		p.advance()
-		return &Variable{Name: tok.Literal, Line: tok.Line, Column: tok.Column}, nil
+		if !canStartArg(p.current()) {
+			return nil, p.errorAt(p.current(),
+				"ask needs a prompt to show the person typing.",
+				"Write it like: user_name = ask \"What is your name? \"")
+		}
+		prompt, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &Ask{Prompt: prompt, Line: tok.Line, Column: tok.Column}, nil
+	case lexer.Ident:
+		return p.parseIdentPrimary()
+
 	case lexer.LParen:
 		p.advance()
 		value, err := p.parseExpression()
@@ -1007,6 +1152,61 @@ func (p *parser) parsePrimary() (Expression, error) {
 	}
 }
 
+// parseIdentPrimary parses a name in an expression: a conversion
+// (number from x), a module phrase (read file "x"), a group
+// construction (User Id 1), a task call (total_of 10, 25), or a
+// plain variable. A known task with no values after it is a call
+// with no inputs; an unknown name followed by values is also a
+// call, so the checker can suggest the closest task name.
+func (p *parser) parseIdentPrimary() (Expression, error) {
+	tok := p.current()
+	if isTypeWord(tok.Literal) && tok.Literal != "bool" && p.peekAt(1).Type == lexer.From {
+		p.advance() // number / decimal / text
+		p.advance() // from
+		if !canStartArg(p.current()) {
+			return nil, p.errorAt(p.current(),
+				fmt.Sprintf("%s from needs a value to convert.", tok.Literal),
+				fmt.Sprintf("Write it like: %s from value", tok.Literal))
+		}
+		value, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &Conversion{To: tok.Literal, Value: value, Line: tok.Line, Column: tok.Column}, nil
+	}
+	if module, phrase, ok := p.modulePhraseAt(); ok {
+		return p.parseModulePhrase(module, phrase)
+	}
+	p.advance() // the name
+	if isCapitalName(tok.Literal) {
+		return p.parseGroupConstruct(tok)
+	}
+	// A name followed by [ is indexing (tasks[1]) and a name
+	// followed by - is subtraction (age - 1), so those only start
+	// call inputs for a task the file defines with inputs. A known
+	// no-input task is a call with no inputs, so say total - 1 and
+	// say names[1] keep working when total/names are tasks.
+	next := p.current()
+	if p.knownTasks[tok.Literal] {
+		if !p.taskHasInputs[tok.Literal] {
+			return &Call{Name: tok.Literal, Line: tok.Line, Column: tok.Column}, nil
+		}
+		args, err := p.parseCallArgs()
+		if err != nil {
+			return nil, err
+		}
+		return &Call{Name: tok.Literal, Args: args, Line: tok.Line, Column: tok.Column}, nil
+	}
+	if canStartArg(next) && next.Type != lexer.LBracket && next.Type != lexer.Minus {
+		args, err := p.parseCallArgs()
+		if err != nil {
+			return nil, err
+		}
+		return &Call{Name: tok.Literal, Args: args, Line: tok.Line, Column: tok.Column}, nil
+	}
+	return &Variable{Name: tok.Literal, Line: tok.Line, Column: tok.Column}, nil
+}
+
 // parseListOrMap parses [item, ...], [key = value, ...] and [] of type.
 func (p *parser) parseListOrMap() (Expression, error) {
 	open := p.advance() // [
@@ -1015,11 +1215,12 @@ func (p *parser) parseListOrMap() (Expression, error) {
 		list := &ListLiteral{Line: open.Line, Column: open.Column}
 		if p.current().Type == lexer.Of {
 			p.advance()
-			typeName, err := p.parseTypeName()
+			typ, err := p.parseTypeRef()
 			if err != nil {
 				return nil, err
 			}
-			list.ElemType = typeName
+			list.ElemType = typ.String()
+			list.ElemTypeRef = typ
 		}
 		return list, nil
 	}
@@ -1100,7 +1301,11 @@ func (p *parser) parseStringLiteral(tok lexer.Token) (Expression, error) {
 			literal.Parts = append(literal.Parts, StringPart{Text: part.Text})
 			continue
 		}
-		sub := &parser{file: p.file, source: p.source, tokens: part.Tokens}
+		sub := &parser{
+			file: p.file, source: p.source, tokens: part.Tokens,
+			knownTasks: p.knownTasks, knownGroups: p.knownGroups, knownMethods: p.knownMethods,
+			taskHasInputs: p.taskHasInputs, methodHasInputs: p.methodHasInputs,
+		}
 		value, err := sub.parseExpression()
 		if err != nil {
 			return nil, err

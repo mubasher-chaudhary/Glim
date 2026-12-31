@@ -240,6 +240,20 @@ func posOf(expr parser.Expression) (int, int) {
 		return e.Line, e.Column
 	case *parser.Property:
 		return e.Line, e.Column
+	case *parser.Call:
+		return e.Line, e.Column
+	case *parser.MethodCall:
+		return e.Line, e.Column
+	case *parser.GroupConstruct:
+		return e.Line, e.Column
+	case *parser.Ask:
+		return e.Line, e.Column
+	case *parser.Conversion:
+		return e.Line, e.Column
+	case *parser.OrElse:
+		return e.Line, e.Column
+	case *parser.ModulePhrase:
+		return e.Line, e.Column
 	}
 	return 1, 1
 }
@@ -351,8 +365,35 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 		return c.checkAddSubtract(st, st.Value, st.Target, st.Line, st.Column, s, false)
 	case *parser.RemoveStatement:
 		return c.checkRemove(st, s)
+	case *parser.TaskDecl:
+		return c.notYet(st.Line, st.Column, "tasks")
+	case *parser.GroupDecl:
+		return c.notYet(st.Line, st.Column, "groups")
+	case *parser.GiveStatement:
+		return c.notYet(st.Line, st.Column, "give")
+	case *parser.FailStatement:
+		return c.notYet(st.Line, st.Column, "fail")
+	case *parser.TryStatement:
+		return c.notYet(st.Line, st.Column, "try and catch")
+	case *parser.UseStatement:
+		return c.notYet(st.Line, st.Column, "use lines")
+	case *parser.ExpectStatement:
+		return c.notYet(st.Line, st.Column, "expect")
+	case *parser.FieldAssignStatement:
+		return c.notYet(st.Line, st.Column, "changing a group field")
+	case *parser.ExprStatement:
+		return c.notYet(st.Line, st.Column, "calling a task")
 	}
 	return fmt.Errorf("glim bug: checker does not know statement type %T", stmt)
+}
+
+// notYet reports a Phase 4 construct the parser accepts but the
+// checker does not handle yet (Phase 4 Step 1). Step 2 replaces
+// these with real checking.
+func (c *checker) notYet(line, column int, what string) error {
+	return c.errorAt(line, column,
+		fmt.Sprintf("This line uses %s, which is part of Phase 4 and is not checked yet in this step.", what),
+		"This syntax is parsed and ready; type checking for it arrives in the next step.")
 }
 
 func (c *checker) checkLoopBody(body []parser.Statement, s *scope) error {
@@ -834,6 +875,27 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 		return c.checkIndex(e, s)
 	case *parser.Property:
 		return c.checkProperty(e, s)
+	case *parser.Call:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "calling a task")
+	case *parser.MethodCall:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "calling a method")
+	case *parser.GroupConstruct:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "building a group value")
+	case *parser.Ask:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "ask")
+	case *parser.Conversion:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "converting with from")
+	case *parser.OrElse:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "or else")
+	case *parser.ModulePhrase:
+		line, column := posOf(e)
+		return exprResult{}, c.notYet(line, column, "standard module phrases")
 	}
 	return exprResult{}, fmt.Errorf("glim bug: checker does not know expression type %T", expr)
 }

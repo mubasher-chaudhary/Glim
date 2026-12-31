@@ -1,10 +1,16 @@
 // Package lexer turns Glim source text into tokens.
 //
-// Phase 3 scope: identifiers, whole and decimal numbers, text with
-// [expression] interpolation, keywords for decisions and loops,
-// yes/no/nothing values, comparison and math symbols, brackets,
-// -- comments, newlines, and INDENT/DEDENT tokens from the
-// 4-space indentation that defines blocks (spec section 2).
+// Scope: identifiers, whole and decimal numbers, text with
+// [expression] interpolation, keywords for decisions, loops, tasks,
+// groups and failures (spec sections 3.2 and 3.7-3.9), yes/no/nothing
+// values, comparison and math symbols, brackets, -- comments,
+// newlines, and INDENT/DEDENT tokens from the 4-space indentation
+// that defines blocks (spec section 2).
+//
+// Some Phase 4 words stay ordinary names at this level because they
+// are also useful variable names: a, has, number, decimal and text
+// (as in "to divide a decimal"). The parser recognises them by
+// position, so "a User has" and "number from x" still work.
 package lexer
 
 import (
@@ -74,6 +80,16 @@ const (
 	RBracket  // ]
 	Comma     // ,
 	Dot       // .
+
+	// Phase 4: tasks, groups, failures, modules and input.
+	Give    // give
+	Fail    // fail
+	Try     // try
+	Catch   // catch
+	Use     // use
+	Ask     // ask
+	Expect  // expect
+	Returns // returns
 )
 
 // String returns a short human name for the token type, for errors.
@@ -141,7 +157,8 @@ func (t Type) String() string {
 }
 
 // keywords maps words to token types. Later phases add entries here
-// (give, use, ...) as those features are built.
+// as those features are built. Built-in keywords cannot be task or
+// variable names (spec 3.7).
 var keywords = map[string]Type{
 	"say": Say, "yes": Yes, "no": No, "true": Yes, "false": No,
 	"if": If, "else": Else, "then": Then, "check": Check, "when": When,
@@ -150,6 +167,8 @@ var keywords = map[string]Type{
 	"remove": Remove, "from": From, "keep": Keep, "as": As, "of": Of,
 	"and": And, "or": Or, "not": Not, "is": Is, "empty": Empty,
 	"contains": Contains, "mod": Mod, "nothing": Nothing,
+	"give": Give, "fail": Fail, "try": Try, "catch": Catch,
+	"use": Use, "ask": Ask, "expect": Expect, "returns": Returns,
 }
 
 // keywordNames is the reverse of keywords, for error messages.
