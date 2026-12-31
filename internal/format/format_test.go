@@ -1,0 +1,123 @@
+package format
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mubasher-chaudhary/Glim/internal/checker"
+	"github.com/mubasher-chaudhary/Glim/internal/codegen"
+	"github.com/mubasher-chaudhary/Glim/internal/parser"
+)
+
+func TestFormatMessy(t *testing.T) {
+	messy := "--  a comment   kept as-is   \n" +
+		"name=\"Mubashir\"   \n" +
+		"age=16\n" +
+		"\n\n\n" +
+		"scores=[10,20 , 30]\n" +
+		"total=scores[1]+scores[ 2 ]*2- -1\n" +
+		"if age>=16\n" +
+		"    say \"Hi  [name] , total [total]\"  -- trailing\n" +
+		"else\n" +
+		"    say \"young\"\n" +
+		"say total"
+	want := "--  a comment   kept as-is\n" +
+		"name = \"Mubashir\"\n" +
+		"age = 16\n" +
+		"\n" +
+		"scores = [10, 20, 30]\n" +
+		"total = scores[1] + scores[2] * 2 - -1\n" +
+		"if age >= 16\n" +
+		"    say \"Hi  [name] , total [total]\"  -- trailing\n" +
+		"else\n" +
+		"    say \"young\"\n" +
+		"say total\n"
+	got, err := Source("main.glim", messy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("formatted:\n%s\nwant:\n%s", got, want)
+	}
+	again, err := Source("main.glim", got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != got {
+		t.Errorf("not idempotent:\n%s\nvs:\n%s", again, got)
+	}
+	// Semantics preserved: same generated Go before and after.
+	if gen(t, messy) != gen(t, got) {
+		t.Error("generated Go changed after formatting")
+	}
+}
+
+func gen(t *testing.T, source string) string {
+	t.Helper()
+	program, err := parser.Parse("main.glim", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checker.Check("main.glim", source, program); err != nil {
+		t.Fatal(err)
+	}
+	out, err := codegen.Generate("main.glim", source, program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestFormatRefusesUnparseable(t *testing.T) {
+	if _, err := Source("main.glim", "if age >\n    say \"x\"\n"); err == nil {
+		t.Fatal("expected error for unparseable source")
+	}
+	if _, err := Source("main.glim", "say \"unterminated\n"); err == nil {
+		t.Fatal("expected error for unterminated string")
+	}
+}
+
+// Every shipped example is already canonical: formatting it is a
+// no-op, which also proves formatting preserves its meaning.
+func TestExamplesAreCanonical(t *testing.T) {
+	root := filepath.Join("..", "..", "examples")
+	var files []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err == nil && strings.HasSuffix(path, ".glim") {
+			files = append(files, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no examples found")
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Source(file, string(data))
+		if err != nil {
+			t.Errorf("%s: %v", file, err)
+			continue
+		}
+		if got != string(data) {
+			t.Errorf("%s is not canonical; formatted form:\n%s", file, got)
+		}
+	}
+}
+
+func TestFormatCRLF(t *testing.T) {
+	got, err := Source("main.glim", "age=16\r\nsay age\r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "age = 16\nsay age\n" {
+		t.Errorf("got %q", got)
+	}
+}
