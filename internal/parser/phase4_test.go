@@ -250,9 +250,12 @@ func TestParseModulePhrases(t *testing.T) {
 	if phrase, ok := writeStmt.Value.(*ModulePhrase); !ok || phrase.Phrase != "write to file" || len(phrase.Args) != 2 {
 		t.Fatalf("write phrase = %#v", writeStmt.Value)
 	}
-	route := program.Statements[7].(*ExprStatement)
-	if phrase, ok := route.Value.(*ModulePhrase); !ok || phrase.Module != "web" || len(phrase.Body) != 1 {
-		t.Fatalf("route phrase = %#v", route.Value)
+	route, ok := program.Statements[7].(*RouteStatement)
+	if !ok || route.Method != "get" || route.Path != "/" || len(route.Body) != 1 {
+		t.Fatalf("route = %#v", program.Statements[7])
+	}
+	if _, ok := program.Statements[8].(*StartStatement); !ok {
+		t.Fatalf("start = %#v", program.Statements[8])
 	}
 }
 

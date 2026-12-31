@@ -21,7 +21,7 @@ package parser
 
 import (
 	"fmt"
-	"strings"
+	"strconv"
 	"unicode"
 
 	"github.com/mubasher-chaudhary/Glim/internal/lexer"
@@ -41,8 +41,8 @@ func (t *TypeRef) String() string {
 	if t == nil {
 		return ""
 	}
-	if t.Name == "list" && t.Elem != nil {
-		return "list of " + t.Elem.String()
+	if (t.Name == "list" || t.Name == "channel") && t.Elem != nil {
+		return t.Name + " of " + t.Elem.String()
 	}
 	return t.Name
 }
@@ -95,9 +95,13 @@ type GroupDecl struct {
 	Column int
 }
 
-// GiveStatement returns from a task: give <expression>, or bare give.
+// GiveStatement returns from a task: give <expression>, or bare
+// give. In a web route it answers the request instead, and Format
+// ("json" or "html") and Status (give item, status 201) may be set.
 type GiveStatement struct {
 	Value  Expression // nil for a bare give
+	Format string     // "", "json" or "html" (routes only)
+	Status int        // 0 when no status was written (routes only)
 	Line   int
 	Column int
 }
@@ -376,6 +380,12 @@ func (p *parser) parseCallArgs() ([]Expression, error) {
 		if p.current().Type != lexer.Comma {
 			return args, nil
 		}
+		// give make_item title, status 201: the , status tail
+		// belongs to the give, not to this call's inputs.
+		if next, after := p.peekAt(1), p.peekAt(2); next.Type == lexer.Ident &&
+			next.Literal == "status" && after.Type == lexer.Int {
+			return args, nil
+		}
 		p.advance() // ,
 		if !canStartArg(p.current()) {
 			return nil, p.errorAt(p.current(),
@@ -389,6 +399,14 @@ func (p *parser) parseCallArgs() ([]Expression, error) {
 // group name, or list of <type>.
 func (p *parser) parseTypeRef() (*TypeRef, error) {
 	tok := p.current()
+	// yes-no is the written form of the bool type in needs and
+	// channel types: channel of yes-no.
+	if tok.Type == lexer.Yes && p.peekAt(1).Type == lexer.Minus && p.peekAt(2).Type == lexer.No {
+		p.advance() // yes
+		p.advance() // -
+		p.advance() // no
+		return &TypeRef{Name: "bool", Line: tok.Line, Column: tok.Column}, nil
+	}
 	if tok.Type != lexer.Ident {
 		return nil, p.errorAt(tok,
 			"I expected a type name here.",
@@ -396,6 +414,19 @@ func (p *parser) parseTypeRef() (*TypeRef, error) {
 	}
 	p.advance()
 	ref := &TypeRef{Name: tok.Literal, Line: tok.Line, Column: tok.Column}
+	if tok.Literal == "channel" {
+		if p.current().Type != lexer.Of {
+			return nil, p.errorAt(p.current(),
+				"I expected the word of after channel.",
+				"Write the type like: channel of text")
+		}
+		p.advance() // of
+		elem, err := p.parseTypeRef()
+		if err != nil {
+			return nil, err
+		}
+		ref.Elem = elem
+	}
 	if tok.Literal == "list" {
 		if p.current().Type != lexer.Of {
 			return nil, p.errorAt(p.current(),
@@ -615,10 +646,35 @@ func (p *parser) parseUse() (Statement, error) {
 	return stmt, nil
 }
 
-// parseGive parses give <expression> or a bare give.
+// parseGive parses give <expression>, a bare give, and the route
+// forms give json value, give html "...", give value, status 201
+// and give status 204 (spec 4.1). The checker restricts the route
+// forms to routes.
 func (p *parser) parseGive() (Statement, error) {
 	start := p.advance() // give
 	stmt := &GiveStatement{Line: start.Line, Column: start.Column}
+	// give json value / give html "...": json and html are format
+	// words only when a value follows, so give json still gives a
+	// variable called json.
+	if tok := p.current(); tok.Type == lexer.Ident &&
+		(tok.Literal == "json" || tok.Literal == "html") && canStartArg(p.peekAt(1)) {
+		stmt.Format = tok.Literal
+		p.advance()
+	}
+	// give status 204: a bare give with a status.
+	if tok := p.current(); tok.Type == lexer.Ident && tok.Literal == "status" &&
+		p.peekAt(1).Type == lexer.Int {
+		p.advance() // status
+		number := p.advance()
+		status, err := strconv.Atoi(number.Literal)
+		if err != nil {
+			return nil, p.errorAt(number,
+				"That status number is too large to be an HTTP status.",
+				"Write it like: give status 204")
+		}
+		stmt.Status = status
+		return stmt, nil
+	}
 	switch p.current().Type {
 	case lexer.Newline, lexer.Dedent, lexer.EOF:
 		return stmt, nil
@@ -628,6 +684,11 @@ func (p *parser) parseGive() (Statement, error) {
 		return nil, err
 	}
 	stmt.Value = value
+	status, err := p.parseStatusTail()
+	if err != nil {
+		return nil, err
+	}
+	stmt.Status = status
 	return stmt, nil
 }
 
@@ -1044,59 +1105,4 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 		// No inputs: the phrase is the value itself.
 	}
 	return node, nil
-}
-
-// webRouteAt recognises a use web route or start line, so the
-// checker can ask for use web (routes themselves are a later phase).
-func (p *parser) webRouteAt() bool {
-	name := p.current()
-	if name.Type != lexer.Ident {
-		return false
-	}
-	switch name.Literal {
-	case "get", "post", "put", "patch", "delete":
-		return p.peekAt(1).Type == lexer.String
-	case "start":
-		next := p.peekAt(1)
-		return next.Type == lexer.Int || next.Type == lexer.Ident
-	}
-	return false
-}
-
-// parseWebRoute parses get "/path" with its block, or start 8080,
-// into a ModulePhrase for the checker to report on.
-func (p *parser) parseWebRoute() (Statement, error) {
-	start := p.advance()
-	node := &ModulePhrase{
-		Module: "web", Phrase: start.Literal,
-		Line: start.Line, Column: start.Column,
-	}
-	if start.Literal == "start" {
-		port, err := p.parseUnary()
-		if err != nil {
-			return nil, err
-		}
-		node.Args = append(node.Args, port)
-		return &ExprStatement{Value: node, Line: start.Line, Column: start.Column}, nil
-	}
-	path, err := p.parseUnary()
-	if err != nil {
-		return nil, err
-	}
-	node.Args = append(node.Args, path)
-	// needs name, age number — read and keep the words for later.
-	if tok := p.current(); tok.Type == lexer.Ident && tok.Literal == "needs" {
-		p.advance()
-		var needs []string
-		for p.current().Type == lexer.Ident || p.current().Type == lexer.Comma {
-			needs = append(needs, p.advance().Literal)
-		}
-		node.Extra = "needs " + strings.Join(needs, " ")
-	}
-	body, err := p.parseBlock(start)
-	if err != nil {
-		return nil, err
-	}
-	node.Body = body
-	return &ExprStatement{Value: node, Line: start.Line, Column: start.Column}, nil
 }

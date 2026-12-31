@@ -205,6 +205,22 @@ func StatementPos(stmt Statement) (line, column int) {
 		return st.Line, st.Column
 	case *ExprStatement:
 		return st.Line, st.Column
+	case *RouteStatement:
+		return st.Line, st.Column
+	case *StartStatement:
+		return st.Line, st.Column
+	case *ServeStatement:
+		return st.Line, st.Column
+	case *BeforeStatement:
+		return st.Line, st.Column
+	case *RedirectStatement:
+		return st.Line, st.Column
+	case *BackgroundStatement:
+		return st.Line, st.Column
+	case *TogetherStatement:
+		return st.Line, st.Column
+	case *SendStatement:
+		return st.Line, st.Column
 	}
 	return 1, 1
 }

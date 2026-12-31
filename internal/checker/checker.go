@@ -399,6 +399,12 @@ func posOf(expr parser.Expression) (int, int) {
 		return e.Line, e.Column
 	case *parser.ModulePhrase:
 		return e.Line, e.Column
+	case *parser.ChannelExpr:
+		return e.Line, e.Column
+	case *parser.ReceiveExpr:
+		return e.Line, e.Column
+	case *parser.WebHelperExpr:
+		return e.Line, e.Column
 	}
 	return 1, 1
 }
@@ -1147,6 +1153,8 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 		return c.checkConversion(e, s)
 	case *parser.OrElse:
 		return c.checkOrElse(e, s)
+	case *parser.ChannelExpr, *parser.ReceiveExpr, *parser.WebHelperExpr:
+		return c.checkPhase5Expr(e, s)
 	case *parser.ModulePhrase:
 		return c.checkModulePhrase(e, s)
 	}

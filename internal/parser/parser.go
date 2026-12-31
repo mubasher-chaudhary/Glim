@@ -627,8 +627,8 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 		p.peekAt(2).Type == lexer.Ident && p.peekAt(2).Literal == "has" {
 		return p.parseGroupDecl()
 	}
-	if p.webRouteAt() {
-		return p.parseWebRoute()
+	if kind := p.phase5StatementAt(); kind != "" {
+		return p.parsePhase5Statement(kind)
 	}
 	if module, phrase, ok := p.modulePhraseAt(); ok {
 		start := p.current()
@@ -1225,6 +1225,9 @@ func (p *parser) parseIdentPrimary() (Expression, error) {
 			return nil, err
 		}
 		return &Conversion{To: tok.Literal, Value: value, Line: tok.Line, Column: tok.Column}, nil
+	}
+	if kind := p.phase5ExprAt(); kind != "" {
+		return p.parsePhase5Expr(kind)
 	}
 	if module, phrase, ok := p.modulePhraseAt(); ok {
 		return p.parseModulePhrase(module, phrase)

@@ -690,6 +690,9 @@ func rootVariable(expr parser.Expression) *parser.Variable {
 // phase4Statement handles the Phase 4 statement forms. It reports
 // false for Phase 3 statements, which statement() generates.
 func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, level int) (bool, error) {
+	if handled, err := g.phase5Statement(b, stmt, level); handled {
+		return true, err
+	}
 	switch s := stmt.(type) {
 	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
 		// Declarations: generated at package level, or (use)
@@ -939,6 +942,8 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		return g.conversionExpr(e)
 	case *parser.OrElse:
 		return g.orElseExpr(e)
+	case *parser.ChannelExpr, *parser.ReceiveExpr, *parser.WebHelperExpr:
+		return compiled{}, fmt.Errorf("glim: this web and concurrency form is recognised but not implemented yet")
 	case *parser.ModulePhrase:
 		return g.modulePhrase(e)
 	}

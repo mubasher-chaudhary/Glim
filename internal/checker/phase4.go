@@ -1178,6 +1178,9 @@ func (c *checker) enforceFailure(expr parser.Expression, what string) error {
 // checkPhase4Statement handles the Phase 4 statements. It returns
 // handled=false for statements the Phase 3 switch owns.
 func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, error) {
+	if handled, err := c.checkPhase5Statement(stmt, s); handled {
+		return true, err
+	}
 	switch st := stmt.(type) {
 	case *parser.TaskDecl:
 		return true, c.errorAt(st.Line, st.Column,
@@ -1222,6 +1225,9 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 }
 
 func (c *checker) checkGive(st *parser.GiveStatement, s *scope) error {
+	if err := c.checkGiveForm(st); err != nil {
+		return err
+	}
 	if c.currentTask == nil {
 		return c.errorAt(st.Line, st.Column,
 			"give only works inside a task, where it hands a value back to the caller.",
