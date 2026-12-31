@@ -175,15 +175,18 @@ func (c *checker) run() (*presetState, bool, error) {
 // collectDeclarations gathers top-level use lines, groups and task
 // names, checking placement and duplicates.
 func (c *checker) collectDeclarations() error {
-	seenOther := false
+	// use lines belong at the top of their own file, so what
+	// counts as "something else came first" is tracked per file.
+	seenOther := map[string]bool{}
 	for _, stmt := range c.program.Statements {
+		c.setFile(stmt)
 		switch st := stmt.(type) {
 		case *parser.UseStatement:
-			if err := c.checkUse(st, seenOther); err != nil {
+			if err := c.checkUse(st, seenOther[c.file]); err != nil {
 				return err
 			}
 		case *parser.GroupDecl:
-			seenOther = true
+			seenOther[c.file] = true
 			if !isCapitalName(st.Name) {
 				return c.errorAt(st.Line, st.Column,
 					fmt.Sprintf("Group names start with a capital letter, but %q starts small.", st.Name),
@@ -192,17 +195,18 @@ func (c *checker) collectDeclarations() error {
 			if _, exists := c.groups[st.Name]; exists {
 				return c.errorAt(st.Line, st.Column,
 					fmt.Sprintf("There are two groups called %q.", st.Name),
-					"Rename one of them; every group name must be different.")
+					fmt.Sprintf("Rename one of them; every group name must be different. The first %s is in %s.", st.Name, c.declFiles["group:"+st.Name]))
 			}
+			c.declFiles["group:"+st.Name] = c.file
 			c.groups[st.Name] = &GroupInfo{Name: st.Name, Decl: st}
 			c.groupOrder = append(c.groupOrder, st.Name)
 		case *parser.TaskDecl:
-			seenOther = true
+			seenOther[c.file] = true
 			if err := c.collectTaskName(st); err != nil {
 				return err
 			}
 		default:
-			seenOther = true
+			seenOther[c.file] = true
 		}
 	}
 	// Input names must not hide a task or group name: the parser
@@ -254,16 +258,18 @@ func (c *checker) collectTaskName(st *parser.TaskDecl) error {
 		if _, exists := c.methods[st.Group][st.Name]; exists {
 			return c.errorAt(st.Line, st.Column,
 				fmt.Sprintf("The group %s already has a method called %q.", st.Group, st.Name),
-				"Rename one of them; every method name in a group must be different.")
+				fmt.Sprintf("Rename one of them; every method name in a group must be different. The first one is in %s.", c.declFiles["method:"+st.Group+"."+st.Name]))
 		}
+		c.declFiles["method:"+st.Group+"."+st.Name] = c.file
 		c.methods[st.Group][st.Name] = &taskSig{pub: &TaskSig{Name: st.Name, Group: st.Group, Decl: st}}
 		return nil
 	}
 	if _, exists := c.tasks[st.Name]; exists {
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("There are two tasks called %q.", st.Name),
-			"Rename one of them; every task name must be different.")
+			fmt.Sprintf("Rename one of them; every task name must be different. The first %s is in %s.", st.Name, c.declFiles["task:"+st.Name]))
 	}
+	c.declFiles["task:"+st.Name] = c.file
 	c.tasks[st.Name] = &taskSig{pub: &TaskSig{Name: st.Name, Decl: st}}
 	return nil
 }
@@ -288,10 +294,10 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 			fmt.Sprintf("use %s must come at the top of the file, before everything else.", st.Module),
 			fmt.Sprintf("Move the use %s line to the very top.", st.Module))
 	}
-	if c.uses[st.Module] {
+	if c.fileUses[c.file][st.Module] {
 		return c.errorAt(st.Line, st.Column,
-			fmt.Sprintf("use %s is written twice.", st.Module),
-			"Keep one use line for each module.")
+			fmt.Sprintf("use %s is written twice in %s.", st.Module, c.file),
+			"Keep one use line for each module in a file. Another file may use the same module with its own use line.")
 	}
 	if st.Module == "go" && st.Path == "" {
 		return c.errorAt(st.Line, st.Column,
@@ -308,8 +314,14 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 			"use go is recognised, but the Go escape hatch is not implemented yet; it arrives in a later phase.",
 			"Remove this use line for now. The built-in modules are: files, json, http, time, math, env, text.")
 	}
-	c.uses[st.Module] = true
-	c.info.Uses = append(c.info.Uses, st.Module)
+	if c.fileUses[c.file] == nil {
+		c.fileUses[c.file] = map[string]bool{}
+	}
+	c.fileUses[c.file][st.Module] = true
+	if !c.uses[st.Module] {
+		c.uses[st.Module] = true
+		c.info.Uses = append(c.info.Uses, st.Module)
+	}
 	return nil
 }
 
@@ -380,6 +392,7 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 func (c *checker) resolveGroups() error {
 	for _, name := range c.groupOrder {
 		group := c.groups[name]
+		c.setFile(group.Decl)
 		seen := map[string]bool{}
 		for _, field := range group.Decl.Fields {
 			if !isCapitalName(field.Name) {
@@ -430,6 +443,7 @@ func (c *checker) resolveGroups() error {
 	for _, name := range c.groupOrder {
 		if cycle := c.groupCycle(name, map[string]bool{}); cycle != "" {
 			group := c.groups[name]
+			c.setFile(group.Decl)
 			return c.errorAt(group.Decl.Line, group.Decl.Column,
 				fmt.Sprintf("The group %s holds itself through %s, which would be endless.", name, cycle),
 				"Hold a list of the group instead, like: Friends list of User")
@@ -439,6 +453,7 @@ func (c *checker) resolveGroups() error {
 	for _, groupName := range sortedKeys(c.methods) {
 		if _, ok := c.groups[groupName]; !ok {
 			for _, sig := range c.methods[groupName] {
+				c.setFile(sig.pub.Decl)
 				fix := "Define the group first, like: a " + groupName + " has, with its fields indented under it."
 				if suggestion := closestName(groupName, c.groupOrder); suggestion != "" {
 					fix = fmt.Sprintf("Did you mean the group %q? Check the spelling.", suggestion)
@@ -659,6 +674,7 @@ func (c *checker) checkMain() error {
 		case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
 			continue
 		}
+		c.setFile(stmt)
 		c.inMainTop = true
 		err := c.checkStatement(stmt, c.globalScope)
 		c.inMainTop = false
@@ -826,6 +842,7 @@ func (c *checker) changedFromPreset() bool {
 // checkTaskBody checks one task or method body with its inputs,
 // receiver fields (for a method), and top-level variables in scope.
 func (c *checker) checkTaskBody(decl *parser.TaskDecl) error {
+	c.setFile(decl)
 	var sig *taskSig
 	if decl.Group != "" {
 		sig = c.methods[decl.Group][decl.Name]
@@ -1181,6 +1198,7 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 	case *parser.TryStatement:
 		return true, c.checkTry(st, s)
 	case *parser.ExpectStatement:
+		c.info.ExpectFiles[st] = c.file
 		value, err := c.checkExpr(st.Value, s)
 		if err != nil {
 			return true, err

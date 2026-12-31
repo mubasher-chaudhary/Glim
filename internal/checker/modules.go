@@ -43,10 +43,10 @@ func modulePhraseGivesNothing(e *parser.ModulePhrase) bool {
 // checkModulePhrase checks one standard-library phrase: the use
 // line, its inputs' types, its result type, and the failure rule.
 func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResult, error) {
-	if !c.uses[e.Module] {
+	if !c.fileUses[c.file][e.Module] {
 		return exprResult{}, c.errorAt(e.Line, e.Column,
-			fmt.Sprintf("%s needs the %s module, which this file does not use yet.", e.Phrase, e.Module),
-			fmt.Sprintf("Add use %s at the very top of the file.", e.Module))
+			fmt.Sprintf("%s needs the %s module, which %s does not use yet.", e.Phrase, e.Module, c.file),
+			fmt.Sprintf("Add use %s at the very top of %s. Each file that uses a module needs its own use line.", e.Module, c.file))
 	}
 	// A phrase that gives nothing may only stand as a whole line
 	// (or as the value side of or else on its own line), exactly

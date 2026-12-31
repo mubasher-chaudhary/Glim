@@ -44,12 +44,38 @@ import (
 	"github.com/mubasher-chaudhary/Glim/internal/lexer"
 )
 
-// Program is a whole .glim file. SourceFile names the file the
-// statements came from, so a later step can join several files
-// into one program and still point errors at the right file.
+// SourceFile is one .glim file of a program: its display name
+// (the path the user wrote) and its full source, for errors.
+type SourceFile struct {
+	Name   string
+	Source string
+}
+
+// Program is one Glim program: an entry file plus, for a
+// multi-file program, its sibling declaration files (see
+// JoinPrograms). SourceFile names the entry file. Files lists
+// every file the statements came from, and FileOf says which
+// file a top-level statement belongs to, so errors and expect
+// failures point at the right file.
 type Program struct {
 	SourceFile string
+	Files      []SourceFile
 	Statements []Statement
+	stmtFiles  map[Statement]int
+}
+
+// FileOf returns the file a top-level statement came from.
+func (p *Program) FileOf(stmt Statement) SourceFile {
+	if p == nil {
+		return SourceFile{}
+	}
+	if index, ok := p.stmtFiles[stmt]; ok && index >= 0 && index < len(p.Files) {
+		return p.Files[index]
+	}
+	if len(p.Files) > 0 {
+		return p.Files[len(p.Files)-1]
+	}
+	return SourceFile{Name: p.SourceFile}
 }
 
 // Statement is one instruction (possibly with a block) in Glim.
@@ -434,7 +460,11 @@ func (p *parser) expectLineEnd() error {
 }
 
 func (p *parser) parseProgram() (*Program, error) {
-	program := &Program{SourceFile: p.file}
+	program := &Program{
+		SourceFile: p.file,
+		Files:      []SourceFile{{Name: p.file, Source: p.source}},
+		stmtFiles:  map[Statement]int{},
+	}
 	p.skipNewlines()
 	for p.current().Type != lexer.EOF {
 		stmt, err := p.parseStatement()
@@ -442,6 +472,7 @@ func (p *parser) parseProgram() (*Program, error) {
 			return nil, err
 		}
 		program.Statements = append(program.Statements, stmt)
+		program.stmtFiles[stmt] = 0
 		if err := p.expectLineEnd(); err != nil {
 			return nil, err
 		}

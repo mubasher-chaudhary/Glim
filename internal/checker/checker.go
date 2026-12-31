@@ -181,6 +181,10 @@ type Info struct {
 	// CatchUsesProblem marks try statements whose catch reads the
 	// problem name.
 	CatchUsesProblem map[*parser.TryStatement]bool
+	// ExpectFiles names the file each expect statement came from,
+	// so a failed expectation points at the right file in a
+	// multi-file program.
+	ExpectFiles map[*parser.ExpectStatement]string
 	// HoistedGlobals names top-level variables a task or method
 	// reads or changes; codegen lifts those to package level.
 	HoistedGlobals map[string]bool
@@ -256,6 +260,8 @@ type checker struct {
 	tasks         map[string]*taskSig
 	methods       map[string]map[string]*taskSig
 	uses          map[string]bool
+	fileUses      map[string]map[string]bool // use lines per file
+	declFiles     map[string]string          // declaration name -> file, for duplicates
 	globalScope   *scope
 	currentTask   *taskSig // the task/method being checked; nil in main
 	receiverGroup string   // group of the method being checked
@@ -289,13 +295,16 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 			AssignFields:     map[*parser.AssignStatement]string{},
 			FieldAssignTypes: map[*parser.FieldAssignStatement]Type{},
 			CatchUsesProblem: map[*parser.TryStatement]bool{},
+			ExpectFiles:      map[*parser.ExpectStatement]string{},
 			HoistedGlobals:   map[string]bool{},
 			GlobalTypes:      map[string]Type{},
 		},
-		groups:  map[string]*GroupInfo{},
-		tasks:   map[string]*taskSig{},
-		methods: map[string]map[string]*taskSig{},
-		uses:    map[string]bool{},
+		groups:    map[string]*GroupInfo{},
+		tasks:     map[string]*taskSig{},
+		methods:   map[string]map[string]*taskSig{},
+		uses:      map[string]bool{},
+		fileUses:  map[string]map[string]bool{},
+		declFiles: map[string]string{},
 	}
 }
 
@@ -335,6 +344,19 @@ func (c *checker) errorAt(line, column int, what, fix string) error {
 func (c *checker) errorExpr(expr parser.Expression, what, fix string) error {
 	line, column := posOf(expr)
 	return c.errorAt(line, column, what, fix)
+}
+
+// setFile points error reporting at the file a top-level
+// statement came from. Everything inside the statement (a task
+// body, a group default) is in that same file.
+func (c *checker) setFile(stmt parser.Statement) {
+	file := c.program.FileOf(stmt)
+	if file.Name != "" {
+		c.file = file.Name
+	}
+	if file.Source != "" {
+		c.source = file.Source
+	}
 }
 
 func posOf(expr parser.Expression) (int, int) {

@@ -1,10 +1,13 @@
-// Package runner transpiles a .glim file to Go, compiles it with the
-// Go toolchain, caches the compiled program, and runs it.
+// Package runner transpiles a Glim program to Go, compiles it with
+// the Go toolchain, caches the compiled program, and runs it. A
+// program is one .glim file or a project folder of files
+// (project.go).
 //
-// The cache key is a hash of the Glim version and the exact source,
-// so running an unchanged program again reuses the compiled binary
-// instead of recompiling. Go's own build cache is kept in a stable
-// folder too, which makes first runs of changed programs faster.
+// The cache key is a hash of the Glim version and the exact source
+// of every file in the program, so running an unchanged program
+// again reuses the compiled binary instead of recompiling. Go's
+// own build cache is kept in a stable folder too, which makes
+// first runs of changed programs faster.
 package runner
 
 import (
@@ -20,16 +23,13 @@ import (
 	"time"
 
 	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/codegen"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
-	"github.com/mubasher-chaudhary/Glim/internal/version"
 )
 
 // Options controls one glim run. The zero value is usable: it reads
 // the real cache folder, finds Go automatically, and uses the
 // process's standard streams.
 type Options struct {
-	File      string    // the .glim file to run
+	File      string    // the .glim file or project folder to run
 	Args      []string  // arguments passed to the program
 	Stdin     io.Reader // defaults to os.Stdin
 	Stdout    io.Writer // defaults to os.Stdout
@@ -37,6 +37,7 @@ type Options struct {
 	CacheRoot string    // defaults to <user cache>/Glim; tests override it
 	GoPath    string    // defaults to FindGo(); tests override it
 	Timing    bool      // print elapsed time and cached/fresh to Stderr
+	WorkDir   string    // folder the program runs in; defaults to the caller's
 }
 
 // CacheKey identifies one compiled program: the Glim version plus the
@@ -144,10 +145,21 @@ func isExecutableFile(path string) bool {
 	return info.Mode()&0o111 != 0
 }
 
-// Run executes one .glim file and returns the program's exit code.
-// A non-nil error means Glim itself could not run the program
-// (missing file, Glim error in the source, no Go, compile failure).
+// Run executes a Glim program (one file or a project folder) and
+// returns the program's exit code. A non-nil error means Glim
+// itself could not run the program (missing file, Glim error in
+// the source, no Go, compile failure).
 func Run(opts Options) (int, error) {
+	proj, err := loadProject(opts.File)
+	if err != nil {
+		return 1, err
+	}
+	return runProject(proj, opts)
+}
+
+// runProject compiles (or reuses the cached compile of) a loaded
+// program and runs it.
+func runProject(proj *project, opts Options) (int, error) {
 	start := time.Now()
 	if opts.Stdin == nil {
 		opts.Stdin = os.Stdin
@@ -159,35 +171,34 @@ func Run(opts Options) (int, error) {
 		opts.Stderr = os.Stderr
 	}
 
-	source, err := readSource(opts.File)
-	if err != nil {
-		return 1, err
-	}
-
-	program, err := parser.Parse(opts.File, string(source))
-	if err != nil {
-		return 1, err
-	}
 	// Generate runs the strict type checker first, so a type
 	// mistake stops the run with the friendly Glim error.
-	goSource, err := codegen.Generate(opts.File, string(source), program)
+	goSource, err := proj.generate()
 	if err != nil {
 		return 1, err
 	}
 
-	cacheRoot := opts.CacheRoot
-	if cacheRoot == "" {
-		cacheRoot, err = DefaultCacheRoot()
-		if err != nil {
-			return 1, err
-		}
+	cacheRoot, err := resolveCacheRoot(opts.CacheRoot)
+	if err != nil {
+		return 1, err
 	}
-	key := CacheKey(version.Version, source)
-	exePath := ProgramPath(cacheRoot, key)
+	exePath := ProgramPath(cacheRoot, proj.cacheKey())
 
 	cached := isExecutableFile(exePath)
 	if !cached {
-		if err := compile(opts, cacheRoot, exePath, goSource); err != nil {
+		goPath, err := resolveGoPath(opts.GoPath)
+		if err != nil {
+			return 1, err
+		}
+		dir := filepath.Dir(exePath)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return 1, fmt.Errorf("could not create the Glim cache folder %q: %w", dir, err)
+		}
+		goFile := filepath.Join(dir, "main.go")
+		if err := os.WriteFile(goFile, []byte(goSource), 0o644); err != nil {
+			return 1, fmt.Errorf("could not write the generated Go code: %w", err)
+		}
+		if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath); err != nil {
 			return 1, err
 		}
 	}
@@ -196,6 +207,7 @@ func Run(opts Options) (int, error) {
 	cmd.Stdin = opts.Stdin
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
+	cmd.Dir = opts.WorkDir
 	runErr := cmd.Run()
 
 	if opts.Timing {
@@ -215,29 +227,27 @@ func Run(opts Options) (int, error) {
 	return 0, nil
 }
 
-// compile writes the generated Go next to the cached executable and
-// builds it with a persistent Go build cache.
-func compile(opts Options, cacheRoot, exePath, goSource string) error {
-	goPath := opts.GoPath
-	if goPath == "" {
-		var err error
-		goPath, err = FindGo()
-		if err != nil {
-			return err
-		}
+// resolveGoPath is the configured Go path, or FindGo's answer.
+func resolveGoPath(configured string) (string, error) {
+	if configured != "" {
+		return configured, nil
 	}
+	return FindGo()
+}
 
-	dir := filepath.Dir(exePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("could not create the Glim cache folder %q: %w", dir, err)
+// resolveCacheRoot is the configured cache root, or the default.
+func resolveCacheRoot(configured string) (string, error) {
+	if configured != "" {
+		return configured, nil
 	}
-	goFile := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(goFile, []byte(goSource), 0o644); err != nil {
-		return fmt.Errorf("could not write the generated Go code: %w", err)
-	}
+	return DefaultCacheRoot()
+}
 
-	// Build to a temporary name, then rename, so an interrupted build
-	// never leaves a half-written program in the cache.
+// compileGoFile builds one generated Go file to exePath with a
+// persistent Go build cache. It builds to a temporary name, then
+// renames, so an interrupted build never leaves a half-written
+// program behind.
+func compileGoFile(goPath, cacheRoot, goFile, exePath, label string) error {
 	tmpExe := fmt.Sprintf("%s.tmp-%d", exePath, os.Getpid())
 	build := exec.Command(goPath, "build", "-o", tmpExe, goFile)
 	build.Env = append(os.Environ(),
@@ -252,14 +262,14 @@ func compile(opts Options, cacheRoot, exePath, goSource string) error {
 		os.Remove(tmpExe)
 		return fmt.Errorf("Oops — Go could not compile the code Glim generated from %s.\n%s\n"+
 			"If your Glim program looks correct, this is a Glim bug — please report it with your .glim file. "+
-			"The generated Go is at %s.", opts.File, strings.TrimSpace(buildOutput.String()), goFile)
+			"The generated Go is at %s.", label, strings.TrimSpace(buildOutput.String()), goFile)
 	}
 	if err := os.Rename(tmpExe, exePath); err != nil {
 		os.Remove(tmpExe)
 		if isExecutableFile(exePath) {
 			return nil // another glim run compiled it first
 		}
-		return fmt.Errorf("could not save the compiled program to the cache: %w", err)
+		return fmt.Errorf("could not save the compiled program to %q: %w", exePath, err)
 	}
 	return nil
 }
@@ -276,31 +286,33 @@ func readSource(file string) ([]byte, error) {
 	return source, nil
 }
 
-// CheckFile parses and type-checks a .glim file without running it
-// (glim check). A nil error means the program is good to run.
+// CheckFile parses and type-checks a program (one file or a
+// project folder) without running it (glim check). A nil error
+// means the program is good to run.
 func CheckFile(file string) error {
-	source, err := readSource(file)
-	if err != nil {
-		return err
-	}
-	program, err := parser.Parse(file, string(source))
-	if err != nil {
-		return err
-	}
-	_, err = checker.Check(file, string(source), program)
+	_, err := CheckTarget(file)
 	return err
 }
 
-// ShowGo returns the Go code a .glim file transpiles to
+// CheckTarget is CheckFile that also returns the entry file it
+// checked, for the success message.
+func CheckTarget(target string) (string, error) {
+	proj, err := loadProject(target)
+	if err != nil {
+		return "", err
+	}
+	if _, err := checker.Check(proj.entryPath, string(proj.entrySource()), proj.program); err != nil {
+		return proj.entryPath, err
+	}
+	return proj.entryPath, nil
+}
+
+// ShowGo returns the Go code a program transpiles to
 // (glim show-go), after the same checks glim run does.
 func ShowGo(file string) (string, error) {
-	source, err := readSource(file)
+	proj, err := loadProject(file)
 	if err != nil {
 		return "", err
 	}
-	program, err := parser.Parse(file, string(source))
-	if err != nil {
-		return "", err
-	}
-	return codegen.Generate(file, string(source), program)
+	return proj.generate()
 }

@@ -765,7 +765,11 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			return true, err
 		}
 		g.emitPrelude(b, level, value.prelude)
-		message := fmt.Sprintf("expectation failed in %s on line %d", g.info.File, s.Line)
+		expectFile := g.info.ExpectFiles[s]
+		if expectFile == "" {
+			expectFile = g.info.File
+		}
+		message := fmt.Sprintf("expectation failed in %s on line %d", expectFile, s.Line)
 		// expect is a test assertion, not a failure to catch: it
 		// stops the program with where it failed, even inside
 		// try. glim test will build on this.
