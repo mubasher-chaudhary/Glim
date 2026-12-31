@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glim — Write it like you say it</title>
+<meta name="description" content="Glim is a human-first programming language that transpiles to Go. Simple English in, fast native programs out.">
+<meta property="og:title" content="Glim — Write it like you say it">
+<meta property="og:description" content="Simple English in, fast native programs out. No braces, no semicolons, no boilerplate.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.ico">
+<style>
+  :root {
+    --bg: #0a0a0a; --panel: #141414; --panel2: #1c1c1c;
+    --text: #f2f2f2; --muted: #b8b8b8; --line: #2c2c2c;
+    --accent: #ffffff; --code: #101010;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+  }
+  a { color: var(--accent); text-decoration-color: #666; }
+  a:hover { text-decoration-color: var(--accent); }
+  header.hero {
+    text-align: center; padding: 4.5rem 1.25rem 3rem;
+    background: radial-gradient(ellipse at 50% -10%, #262626 0%, var(--bg) 60%);
+    border-bottom: 1px solid var(--line);
+  }
+  header.hero img.logo { width: min(420px, 82vw); height: auto; }
+  header.hero p.tagline { font-size: 1.35rem; font-weight: 600; margin: 1.2rem 0 0.4rem; }
+  header.hero p.sub { color: var(--muted); max-width: 640px; margin: 0 auto 1.8rem; }
+  .buttons { display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 0.65rem 1.4rem; border-radius: 999px;
+    background: var(--accent); color: #000; font-weight: 700; text-decoration: none;
+  }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid #555; }
+  nav.toc {
+    position: sticky; top: 0; z-index: 10; background: rgba(10,10,10,0.92);
+    border-bottom: 1px solid var(--line); padding: 0.6rem 1rem;
+    display: flex; gap: 1.1rem; justify-content: center; flex-wrap: wrap;
+    font-size: 0.95rem;
+  }
+  nav.toc a { color: var(--muted); text-decoration: none; }
+  nav.toc a:hover { color: var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 1rem 1.25rem 4rem; }
+  section { padding-top: 2.6rem; }
+  h2 { font-size: 1.7rem; border-bottom: 1px solid var(--line); padding-bottom: 0.4rem; }
+  h3 { font-size: 1.15rem; margin-top: 1.8rem; }
+  p, li { color: #e4e4e4; }
+  .muted { color: var(--muted); }
+  pre {
+    background: var(--code); border: 1px solid var(--line); border-radius: 12px;
+    padding: 1rem 1.1rem; overflow-x: auto; font-size: 0.95rem; line-height: 1.55;
+  }
+  code { font-family: Consolas, "Cascadia Mono", Menlo, monospace; }
+  p code, li code, td code {
+    background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 0.05rem 0.35rem; font-size: 0.92em;
+  }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; }
+  .card h3 { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .note {
+    background: var(--panel); border-left: 4px solid var(--accent);
+    border-radius: 0 12px 12px 0; padding: 0.9rem 1.1rem; margin: 1.2rem 0;
+  }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 1.1rem; margin: 0.7rem 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  footer {
+    border-top: 1px solid var(--line); text-align: center; color: var(--muted);
+    padding: 2.4rem 1.25rem 3rem;
+  }
+  footer img { width: 54px; height: 54px; border-radius: 14px; }
+  @media (max-width: 600px) {
+    header.hero { padding-top: 3rem; }
+    h2 { font-size: 1.4rem; }
+    pre { font-size: 0.88rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <img class="logo" src="logo-dark.png" alt="Glim">
+  <p class="tagline">Write it like you say it.</p>
+  <p class="sub">Glim is a human-first programming language that transpiles to Go.
+  Simple English in, fast native programs out. No braces, no semicolons, no boilerplate.</p>
+  <div class="buttons">
+    <a class="btn" href="https://github.com/mubasher-chaudhary/Glim/releases">Download Glim</a>
+    <a class="btn ghost" href="#tour">Take the tour</a>
+    <a class="btn ghost" href="https://github.com/mubasher-chaudhary/Glim">GitHub</a>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#install">Install</a>
+  <a href="#first">First program</a>
+  <a href="#tour">Language tour</a>
+  <a href="#web">Web</a>
+  <a href="#cli">CLI</a>
+  <a href="#editor">Editor</a>
+  <a href="#faq">FAQ</a>
+</nav>
+
+<main>
+
+<section id="install">
+  <h2>Install</h2>
+  <h3>Windows</h3>
+  <ol>
+    <li>Download <code>glim-setup-&lt;version&gt;-windows-amd64.exe</code> from the
+      <a href="https://github.com/mubasher-chaudhary/Glim/releases">latest release</a>.</li>
+    <li>Run it. Glim installs per-user (no admin needed) and adds itself to your PATH.</li>
+    <li>The installer checks for Go: if Go is already installed it is left alone,
+      otherwise the installer downloads Go for you, because <code>glim run</code>
+      compiles your program with Go under the hood.</li>
+    <li>Open a <strong>new</strong> terminal and check:</li>
+  </ol>
+  <pre><code>glim -v
+glim doctor</code></pre>
+  <div class="note">
+    <strong>SmartScreen warning?</strong> Glim's installer is not code-signed yet,
+    so Windows may say "Windows protected your PC". Click <em>More info</em>, then
+    <em>Run anyway</em> — if you downloaded it from the official releases page above.
+    See the <a href="#faq">FAQ</a> for why, and <code>glim doctor</code> any time
+    something feels off.
+  </div>
+  <h3>From source (any system with Go 1.22+)</h3>
+  <pre><code>git clone https://github.com/mubasher-chaudhary/Glim
+cd Glim
+go test ./...
+go build -o glim ./cmd/glim</code></pre>
+  <h3>Upgrade and uninstall</h3>
+  <pre><code>glim upgrade --check   # is a newer Glim out?
+glim upgrade           # download and start the newest installer</code></pre>
+  <p>Uninstall from Windows Settings like any app. The uninstaller removes Glim
+  from your PATH and asks whether to also remove its cache folder; a Go you
+  installed yourself is never touched.</p>
+</section>
+
+<section id="first">
+  <h2>Your first program</h2>
+  <pre><code>glim new my-app
+cd my-app
+glim run</code></pre>
+  <p>Or save this as <code>main.glim</code> and run <code>glim run main.glim</code>:</p>
+  <pre><code>name = "Mubashir"
+age = 16
+say "Hello [name], next year you will be [age + 1]"</code></pre>
+  <pre><code>Hello Mubashir, next year you will be 17</code></pre>
+  <p>The first run compiles your program with Go and caches it. Running the same
+  unchanged program again reuses the compiled program, so repeat runs are fast.
+  <code>[name]</code> inside text inserts a value; indentation (4 spaces) makes blocks.</p>
+</section>
+
+<section id="tour">
+  <h2>Language tour</h2>
+
+  <h3>Variables and strict types</h3>
+  <p>A variable keeps the type it was first given. Mistakes are reported with the
+  line and a fix, before the program runs:</p>
+  <pre><code>age = 16
+age = "sixteen"   -- error: age is number, so it cannot be given text</code></pre>
+  <pre><code>glim check main.glim     # check types without running
+glim show-go main.glim   # print the Go code Glim generates</code></pre>
+  <p><code>keep</code> makes a constant that cannot change. Types are
+  <code>number</code>, <code>decimal</code>, <code>text</code>, <code>yes-no</code>,
+  lists and maps. Division always gives a decimal: <code>7 / 2</code> is <code>3.5</code>.</p>
+
+  <h3>Decisions and loops</h3>
+  <pre><code>score = 80
+if score &gt;= 50
+    say "Pass with [score]"
+else
+    say "Keep practicing"
+
+for n in 1 to 5
+    if n mod 2 = 1 then say "Odd number [n]"
+
+count = 0
+while count &lt; 3
+    add 1 to count
+say "Counted to [count]"</code></pre>
+  <p><code>check</code>/<code>when</code> picks between values, <code>repeat</code>
+  runs a block a set number of times, and <code>stop</code> / <code>skip</code>
+  leave or skip a loop turn.</p>
+
+  <h3>Lists and maps</h3>
+  <pre><code>tasks = ["Buy milk", "Write docs"]
+add "Ship Glim" to tasks
+for task in tasks
+    say "Task: [task]"
+say "First task: [tasks[1]]"   -- lists are 1-based
+
+capitals = ["Pakistan" = "Islamabad", "France" = "Paris"]
+say capitals["Pakistan"]</code></pre>
+
+  <h3>Tasks and groups</h3>
+  <pre><code>a User has
+    Name text
+    Email text
+    IsAdmin = no
+
+to User.describe
+    give "[Name] ([Email])"
+
+to total_of first number, second number returns number
+    give first + second
+
+ali = User Name "Ali", Email "ali@example.com"
+say ali.describe
+say total_of 10, 25</code></pre>
+
+  <h3>Failures you must handle</h3>
+  <pre><code>to divide a decimal, b decimal
+    if b = 0 then fail "Cannot divide by zero"
+    give a / b
+
+try
+    say divide 10.0, 0.0
+catch problem
+    say "Caught: [problem]"
+
+safe = divide 10.0, 2.0 or else 0.0</code></pre>
+  <p>A call that can fail must be handled — inside <code>try</code>, with
+  <code>or else</code>, or inside a task, which passes the failure to its caller.</p>
+
+  <h3>Standard modules</h3>
+  <p>Modules are opt-in with one <code>use</code> line per file:
+  <code>files</code>, <code>json</code>, <code>http</code>, <code>time</code>,
+  <code>math</code>, <code>env</code>, <code>text</code> and <code>web</code>.</p>
+  <pre><code>use files
+use json
+use env
+use text
+
+port = get setting "PORT" or else "8080"
+content = read file "config.txt" or else ""
+say uppercase of content
+name = ask "What is your name? "</code></pre>
+
+  <h3>Projects, build and test</h3>
+  <pre><code>glim new my-app     # starter folder: main.glim + glim.info
+glim run            # run the project in this folder
+glim build          # standalone program in build/
+glim test           # run every *_test.glim file</code></pre>
+  <p>A program is an entry file (<code>main.glim</code>, or the entry named in
+  <code>glim.info</code>) plus sibling <code>.glim</code> files with tasks, groups
+  and constants. Test files end in <code>_test.glim</code> and hold
+  <code>expect</code> checks.</p>
+</section>
+
+<section id="web">
+  <h2>Web servers and concurrency</h2>
+  <pre><code>use web
+
+get "/"
+    give "Hello from Glim!"
+
+get "/hello/[name]"
+    name = param "name"
+    give "Hello [name]!"
+
+start 8080</code></pre>
+  <p>Routes are <code>get</code>, <code>post</code>, <code>put</code>,
+  <code>patch</code> and <code>delete</code>. Inside a route, <code>give</code>
+  answers: text as plain text, anything else as json,
+  <code>give item, status 201</code> sets the status, and
+  <code>fail 404 "Not found"</code> answers with that status and a json error.
+  <code>needs</code> declares required inputs; a missing one answers 400 before
+  your route runs:</p>
+  <pre><code>post "/todos" needs title
+    give ["title" = title], status 201</code></pre>
+  <p>Requests run at the same time, so Glim guards top-level values that routes
+  share with a lock in the generated Go — concurrent posts cannot lose data or
+  reuse an id. Concurrency in plain programs:</p>
+  <pre><code>inbox = channel of text
+
+background
+    send "ready" to inbox
+
+say receive from inbox
+
+total = 0
+together
+    add 1 to total
+    add 2 to total
+say total</code></pre>
+</section>
+
+<section id="cli">
+  <h2>CLI reference</h2>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>glim new &lt;name&gt;</code></td><td>Create a starter project (main.glim + glim.info)</td></tr>
+    <tr><td><code>glim run [target]</code></td><td>Run a .glim file or project folder (default: current folder)</td></tr>
+    <tr><td><code>glim check [target]</code></td><td>Check types without running</td></tr>
+    <tr><td><code>glim show-go [target]</code></td><td>Print the Go code Glim generates</td></tr>
+    <tr><td><code>glim build [target]</code></td><td>Compile a standalone program into build/</td></tr>
+    <tr><td><code>glim test [folder]</code></td><td>Run every *_test.glim file</td></tr>
+    <tr><td><code>glim format [target]</code></td><td>Format .glim files in place (<code>--check</code> only reports)</td></tr>
+    <tr><td><code>glim lsp</code></td><td>Run the language server (for editors)</td></tr>
+    <tr><td><code>glim upgrade [--check]</code></td><td>Check for / install the newest Glim</td></tr>
+    <tr><td><code>glim doctor</code></td><td>Check your install: version, Go, PATH, cache</td></tr>
+    <tr><td><code>glim -v</code> / <code>glim --version</code></td><td>Print the Glim version</td></tr>
+    <tr><td><code>glim --help</code></td><td>Show help</td></tr>
+  </table>
+</section>
+
+<section id="editor">
+  <h2>Editor setup</h2>
+  <p>Errors appear while you type. <code>glim lsp</code> is a language server
+  speaking the same checker as <code>glim check</code>: diagnostics with friendly
+  What/Fix messages, completion, hover, formatting and quick fixes. The VS Code
+  extension wires it up with no npm dependencies.</p>
+  <pre><code>code --install-extension glim-vscode-0.1.0.vsix</code></pre>
+  <p>Then open a <code>.glim</code> file and make a type mistake — it is underlined
+  before you save. If <code>glim</code> is not on your PATH, set
+  <code>glim.path</code> in VS Code settings to the full path of
+  <code>glim.exe</code>. Format any file with Shift+Alt+F or
+  <code>glim format</code>.</p>
+</section>
+
+<section id="faq">
+  <h2>FAQ and troubleshooting</h2>
+
+  <details>
+    <summary>Windows says "Windows protected your PC" (SmartScreen)</summary>
+    <p>Glim's installer is not code-signed yet, so SmartScreen warns about it.
+    Download only from the
+    <a href="https://github.com/mubasher-chaudhary/Glim/releases">official releases</a>,
+    then click <em>More info</em> → <em>Run anyway</em>. Signing is prepared in the
+    release pipeline and will switch on once a certificate is in place.</p>
+  </details>
+
+  <details>
+    <summary>Why does Glim need Go?</summary>
+    <p>Glim transpiles your program to Go and compiles it, so you get a fast
+    native program. The installer checks for Go and downloads it only if it is
+    missing; a Go you already have is left alone. Run <code>glim doctor</code>
+    to see which Go Glim found.</p>
+  </details>
+
+  <details>
+    <summary>"glim" is not recognized as a command</summary>
+    <p>Open a <strong>new</strong> terminal — PATH changes only reach new terminals.
+    If it still fails, run the installer again; it adds Glim to your user PATH.
+    <code>glim doctor</code> reports whether glim is on PATH.</p>
+  </details>
+
+  <details>
+    <summary>My web server says the port is in use</summary>
+    <p>Another program (or an earlier Glim server) is already listening there.
+    Stop it, or start on a different port: change <code>start 8080</code>, or set
+    the <code>PORT</code> setting if your program reads it with
+    <code>get setting "PORT"</code>.</p>
+  </details>
+
+  <details>
+    <summary>The first run is slow, later runs are fast</summary>
+    <p>The first run compiles your program with Go. Unchanged programs reuse the
+    cached compiled program, so repeat runs feel instant. The installer also
+    warms the cache once so your very first run is quicker.</p>
+  </details>
+
+  <details>
+    <summary>How do I update Glim?</summary>
+    <p><code>glim upgrade --check</code> tells you if a newer release exists;
+    <code>glim upgrade</code> downloads and starts its installer. Your projects
+    and settings are untouched.</p>
+  </details>
+
+  <details>
+    <summary>Where is the full language design?</summary>
+    <p>The <a href="spec-v1.1.md">v1.1 language spec</a> is the source of truth,
+    including implementation notes for every phase. Examples live in the
+    <a href="https://github.com/mubasher-chaudhary/Glim/tree/main/examples">examples folder</a>.</p>
+  </details>
+</section>
+
+<div class="cards">
+  <div class="card">
+    <h3>Simple English</h3>
+    <p><code>say</code>, <code>to greet name</code>, <code>get "/"</code> —
+    code reads like the sentence you would say out loud.</p>
+  </div>
+  <div class="card">
+    <h3>Go speed</h3>
+    <p>Glim transpiles to real Go and compiles to a native program.
+    <code>glim show-go</code> shows you exactly what was generated.</p>
+  </div>
+  <div class="card">
+    <h3>Friendly errors</h3>
+    <p>Strict types with Where / What / Fix messages, in the terminal and
+    live in your editor while you type.</p>
+  </div>
+</div>
+
+</main>
+
+<footer>
+  <img src="icon-dark.png" alt="Glim fox">
+  <p><strong>Glim</strong> — Write it like you say it.</p>
+  <p>
+    <a href="https://github.com/mubasher-chaudhary/Glim">GitHub</a> ·
+    <a href="https://github.com/mubasher-chaudhary/Glim/releases">Releases</a> ·
+    <a href="spec-v1.1.md">Language spec</a> ·
+    <a href="https://github.com/mubasher-chaudhary/Glim/issues">Issues</a>
+  </p>
+  <p class="muted">Apache-2.0. Built phase by phase, tested on real Windows.</p>
+</footer>
+
+</body>
+</html>
