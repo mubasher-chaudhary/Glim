@@ -7,8 +7,19 @@
 // matches the types the checker proved.
 //
 // Types: number (Go int), decimal (float64), text (string),
-// yes/no (bool), list of T, map K to V, nothing, and "anything"
-// for map values that mix types (Go any).
+// yes/no (bool), list of T, map K to V, a group such as User
+// (Go struct), nothing, and "anything" for map values that mix
+// types (Go any).
+//
+// Phase 4 (phase4.go) adds task and method signatures, group
+// fields, failure handling rules (spec 3.11: a call that can fail
+// must be in try, have or else, or be inside a task), conversions,
+// ask, and use-module validation. Input and return types written
+// in the program are used as-is; missing ones are inferred from
+// how the task body and its callers use them, by checking the
+// program again with what the first pass learned until the
+// signatures stop changing. An input nothing else pins down is
+// text, which is what say and interpolation suggest.
 package checker
 
 import (
@@ -32,15 +43,17 @@ const (
 	List
 	Map
 	Nothing
-	Any // a map value that mixes types
+	Any   // a map value that mixes types
+	Group // a group value; Name holds the group name, e.g. User
 )
 
 // Type is one Glim type. Elem is the list element type or the map
-// value type; Key is the map key type.
+// value type; Key is the map key type; Name is the group name.
 type Type struct {
 	Kind Kind
 	Elem *Type
 	Key  *Type
+	Name string
 }
 
 func simple(kind Kind) Type { return Type{Kind: kind} }
@@ -48,6 +61,8 @@ func simple(kind Kind) Type { return Type{Kind: kind} }
 func listOf(elem Type) Type { return Type{Kind: List, Elem: &elem} }
 
 func mapOf(key, value Type) Type { return Type{Kind: Map, Key: &key, Elem: &value} }
+
+func groupType(name string) Type { return Type{Kind: Group, Name: name} }
 
 // String names the type the way Glim writes it, for error messages.
 func (t Type) String() string {
@@ -68,6 +83,8 @@ func (t Type) String() string {
 		return "nothing"
 	case Any:
 		return "anything"
+	case Group:
+		return t.Name
 	}
 	return "unknown"
 }
@@ -87,6 +104,8 @@ func (t Type) GoType() string {
 		return "[]" + t.Elem.GoType()
 	case Map:
 		return "map[" + t.Key.GoType() + "]" + t.Elem.GoType()
+	case Group:
+		return t.Name
 	case Any, Nothing:
 		return "any"
 	}
@@ -96,7 +115,7 @@ func (t Type) GoType() string {
 func (t Type) isNumeric() bool { return t.Kind == Number || t.Kind == Decimal }
 
 func equalTypes(a, b Type) bool {
-	if a.Kind != b.Kind {
+	if a.Kind != b.Kind || a.Name != b.Name {
 		return false
 	}
 	if (a.Elem == nil) != (b.Elem == nil) || (a.Key == nil) != (b.Key == nil) {
@@ -113,6 +132,8 @@ func equalTypes(a, b Type) bool {
 
 // Info is what the checker learned, for the code generator.
 type Info struct {
+	// File is the .glim file name, for runtime messages.
+	File string
 	// ExprTypes is the type of every expression in the program.
 	ExprTypes map[parser.Expression]Type
 	// Declares marks assignments that create a new variable (as
@@ -125,6 +146,41 @@ type Info struct {
 	// TargetTypes is the variable type each add/subtract/remove
 	// statement acts on.
 	TargetTypes map[parser.Statement]Type
+
+	// Phase 4: tasks, groups and failures.
+	// Tasks and Methods hold every signature, with inferred types
+	// resolved. Methods is keyed by group name, then method name.
+	Tasks   map[string]*TaskSig
+	Methods map[string]map[string]*TaskSig
+	// Groups holds every group definition with resolved fields.
+	Groups map[string]*GroupInfo
+	// Uses lists the modules named by use lines, in order.
+	Uses []string
+	// CallSigs resolves each Call to its task or bare method.
+	CallSigs map[*parser.Call]*TaskSig
+	// MethodSigs resolves each MethodCall to its method.
+	MethodSigs map[*parser.MethodCall]*TaskSig
+	// Properties resolves each dot access: field, method or built-in.
+	Properties map[*parser.Property]*PropertyInfo
+	// CanFail marks expressions that can fail and so must be
+	// handled (try, or else, or inside a task): calls to tasks
+	// that can fail and conversions from text.
+	CanFail map[parser.Expression]bool
+	// BareFields resolves a bare field name inside a method, which
+	// parses as a no-field group construction: give "[Name]".
+	BareFields map[*parser.GroupConstruct]string
+	// AssignFields marks assignments to a bare field in a method.
+	AssignFields map[*parser.AssignStatement]string
+	// FieldAssignTypes is the field type of each field assignment.
+	FieldAssignTypes map[*parser.FieldAssignStatement]Type
+	// CatchUsesProblem marks try statements whose catch reads the
+	// problem name.
+	CatchUsesProblem map[*parser.TryStatement]bool
+	// HoistedGlobals names top-level variables a task or method
+	// reads or changes; codegen lifts those to package level.
+	HoistedGlobals map[string]bool
+	// GlobalTypes is the type of each top-level variable.
+	GlobalTypes map[string]Type
 }
 
 // symbol is one variable in a scope.
@@ -132,10 +188,18 @@ type symbol struct {
 	name    string
 	typ     Type
 	keep    bool
-	loopVar bool
+	loopVar bool // loop variables may go unused
 	read    bool
 	line    int
 	column  int
+
+	// Phase 4 additions.
+	exemptUnused       bool       // inputs and catch problem may go unused
+	field              string     // bare receiver field name, inside a method
+	infer              *inferSlot // set while the type is still being inferred
+	global             bool       // a top-level variable
+	declared           bool       // global: its declaring line has been checked
+	referencedFromTask bool       // global: a task/method reads or changes it
 }
 
 // scope is one block's variables, linked to the enclosing block.
@@ -176,33 +240,87 @@ func (s *scope) visibleNames() []string {
 type checker struct {
 	file      string
 	source    string
+	program   *parser.Program
 	info      *Info
 	loopDepth int
+
+	// Phase 4 state, rebuilt on every inference pass.
+	preset        *presetState
+	groups        map[string]*GroupInfo
+	groupOrder    []string
+	tasks         map[string]*taskSig
+	methods       map[string]map[string]*taskSig
+	uses          map[string]bool
+	globalScope   *scope
+	currentTask   *taskSig // the task/method being checked; nil in main
+	receiverGroup string   // group of the method being checked
+	tryDepth      int      // inside a try block (failures are caught)
+	orElseDepth   int      // inside the value side of or else
+	inMainTop     bool     // checking a top-level main statement
+	allowVoidTop  bool     // the next call may give nothing (a statement)
+}
+
+func newChecker(file, source string, program *parser.Program, preset *presetState) *checker {
+	return &checker{
+		file:    file,
+		source:  source,
+		program: program,
+		preset:  preset,
+		info: &Info{
+			File:             file,
+			ExprTypes:        map[parser.Expression]Type{},
+			Declares:         map[*parser.AssignStatement]bool{},
+			AssignTypes:      map[*parser.AssignStatement]Type{},
+			KeepConst:        map[*parser.AssignStatement]bool{},
+			TargetTypes:      map[parser.Statement]Type{},
+			Tasks:            map[string]*TaskSig{},
+			Methods:          map[string]map[string]*TaskSig{},
+			Groups:           map[string]*GroupInfo{},
+			CallSigs:         map[*parser.Call]*TaskSig{},
+			MethodSigs:       map[*parser.MethodCall]*TaskSig{},
+			Properties:       map[*parser.Property]*PropertyInfo{},
+			CanFail:          map[parser.Expression]bool{},
+			BareFields:       map[*parser.GroupConstruct]string{},
+			AssignFields:     map[*parser.AssignStatement]string{},
+			FieldAssignTypes: map[*parser.FieldAssignStatement]Type{},
+			CatchUsesProblem: map[*parser.TryStatement]bool{},
+			HoistedGlobals:   map[string]bool{},
+			GlobalTypes:      map[string]Type{},
+		},
+		groups:  map[string]*GroupInfo{},
+		tasks:   map[string]*taskSig{},
+		methods: map[string]map[string]*taskSig{},
+		uses:    map[string]bool{},
+	}
 }
 
 // Check type-checks program. On success it returns the Info the code
 // generator needs; on failure a friendly *diag.Error at the line of
 // the mistake, with a fix.
+//
+// Missing input/return types are inferred: the program is checked,
+// what was learned about signatures and top-level variables is fed
+// back in, and it is checked again until nothing changes. The last
+// pass is strict, with every type resolved.
 func Check(file, source string, program *parser.Program) (*Info, error) {
-	c := &checker{
-		file:   file,
-		source: source,
-		info: &Info{
-			ExprTypes:   map[parser.Expression]Type{},
-			Declares:    map[*parser.AssignStatement]bool{},
-			AssignTypes: map[*parser.AssignStatement]Type{},
-			KeepConst:   map[*parser.AssignStatement]bool{},
-			TargetTypes: map[parser.Statement]Type{},
-		},
+	var preset *presetState
+	var lastErr error
+	for pass := 0; pass < 6; pass++ {
+		c := newChecker(file, source, program, preset)
+		collected, changed, err := c.run()
+		if err == nil && !changed {
+			return c.info, nil
+		}
+		lastErr = err
+		if !changed {
+			break
+		}
+		preset = collected
+		if err == nil && pass == 5 {
+			return c.info, nil
+		}
 	}
-	top := newScope(nil)
-	if err := c.checkStatements(program.Statements, top); err != nil {
-		return nil, err
-	}
-	if err := c.checkUnused(top); err != nil {
-		return nil, err
-	}
-	return c.info, nil
+	return nil, lastErr
 }
 
 func (c *checker) errorAt(line, column int, what, fix string) error {
@@ -262,7 +380,11 @@ func posOf(expr parser.Expression) (int, int) {
 // variables created in that block but never read (spec 3.1).
 func (c *checker) checkBlock(statements []parser.Statement, parent *scope) error {
 	child := newScope(parent)
-	if err := c.checkStatements(statements, child); err != nil {
+	saved := c.inMainTop
+	c.inMainTop = false
+	err := c.checkStatements(statements, child)
+	c.inMainTop = saved
+	if err != nil {
 		return err
 	}
 	return c.checkUnused(child)
@@ -270,7 +392,7 @@ func (c *checker) checkBlock(statements []parser.Statement, parent *scope) error
 
 func (c *checker) checkUnused(s *scope) error {
 	for _, sym := range s.order {
-		if !sym.read && !sym.loopVar {
+		if !sym.read && !sym.loopVar && !sym.exemptUnused {
 			return c.errorAt(sym.line, sym.column,
 				fmt.Sprintf("The variable %q is created but never used.", sym.name),
 				fmt.Sprintf("Use it, like say %s, or remove this line. This check catches spelling mistakes.", sym.name))
@@ -289,6 +411,9 @@ func (c *checker) checkStatements(statements []parser.Statement, s *scope) error
 }
 
 func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
+	if handled, err := c.checkPhase4Statement(stmt, s); handled {
+		return err
+	}
 	switch st := stmt.(type) {
 	case *parser.SayStatement:
 		_, err := c.checkExpr(st.Value, s)
@@ -317,7 +442,9 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 		if err != nil {
 			return err
 		}
-		if count.typ.Kind != Number {
+		if count.typ.Kind == Unknown {
+			count.slot.suggest(simple(Number))
+		} else if count.typ.Kind != Number {
 			return c.errorExpr(st.Count,
 				fmt.Sprintf("repeat needs a whole number of times, but this is %s.", count.typ),
 				"Write it like: repeat 3")
@@ -329,7 +456,9 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 			if err != nil {
 				return err
 			}
-			if b.typ.Kind != Number {
+			if b.typ.Kind == Unknown {
+				b.slot.suggest(simple(Number))
+			} else if b.typ.Kind != Number {
 				return c.errorExpr(bound,
 					fmt.Sprintf("A counting loop needs whole numbers, but this is %s.", b.typ),
 					"Write it like: for n in 1 to 5")
@@ -365,35 +494,8 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 		return c.checkAddSubtract(st, st.Value, st.Target, st.Line, st.Column, s, false)
 	case *parser.RemoveStatement:
 		return c.checkRemove(st, s)
-	case *parser.TaskDecl:
-		return c.notYet(st.Line, st.Column, "tasks")
-	case *parser.GroupDecl:
-		return c.notYet(st.Line, st.Column, "groups")
-	case *parser.GiveStatement:
-		return c.notYet(st.Line, st.Column, "give")
-	case *parser.FailStatement:
-		return c.notYet(st.Line, st.Column, "fail")
-	case *parser.TryStatement:
-		return c.notYet(st.Line, st.Column, "try and catch")
-	case *parser.UseStatement:
-		return c.notYet(st.Line, st.Column, "use lines")
-	case *parser.ExpectStatement:
-		return c.notYet(st.Line, st.Column, "expect")
-	case *parser.FieldAssignStatement:
-		return c.notYet(st.Line, st.Column, "changing a group field")
-	case *parser.ExprStatement:
-		return c.notYet(st.Line, st.Column, "calling a task")
 	}
 	return fmt.Errorf("glim bug: checker does not know statement type %T", stmt)
-}
-
-// notYet reports a Phase 4 construct the parser accepts but the
-// checker does not handle yet (Phase 4 Step 1). Step 2 replaces
-// these with real checking.
-func (c *checker) notYet(line, column int, what string) error {
-	return c.errorAt(line, column,
-		fmt.Sprintf("This line uses %s, which is part of Phase 4 and is not checked yet in this step.", what),
-		"This syntax is parsed and ready; type checking for it arrives in the next step.")
 }
 
 func (c *checker) checkLoopBody(body []parser.Statement, s *scope) error {
@@ -402,7 +504,10 @@ func (c *checker) checkLoopBody(body []parser.Statement, s *scope) error {
 
 func (c *checker) checkLoopBodyIn(body []parser.Statement, loopScope *scope) error {
 	c.loopDepth++
+	saved := c.inMainTop
+	c.inMainTop = false
 	err := c.checkStatements(body, loopScope)
+	c.inMainTop = saved
 	c.loopDepth--
 	if err != nil {
 		return err
@@ -421,6 +526,10 @@ func (c *checker) checkCondition(cond parser.Expression, s *scope, word string) 
 	if err != nil {
 		return err
 	}
+	if result.typ.Kind == Unknown {
+		result.slot.suggest(simple(Bool))
+		return nil
+	}
 	if result.typ.Kind != Bool {
 		return c.errorExpr(cond,
 			fmt.Sprintf("The %s condition must be yes or no, but this is %s.", word, result.typ),
@@ -435,7 +544,7 @@ func (c *checker) checkCheck(st *parser.CheckStatement, s *scope) error {
 		return err
 	}
 	switch subject.typ.Kind {
-	case Number, Decimal, Text, Bool:
+	case Number, Decimal, Text, Bool, Unknown:
 	default:
 		return c.errorExpr(st.Subject,
 			fmt.Sprintf("check works on a number, decimal, text or yes/no value, but this is %s.", subject.typ),
@@ -466,6 +575,11 @@ func (c *checker) checkForEach(st *parser.ForEachStatement, s *scope) error {
 	}
 	loopScope := newScope(s)
 	switch iterable.typ.Kind {
+	case Unknown:
+		c.declareLoopVar(loopScope, st.Name, simple(Unknown), st.Line, st.Column)
+		if st.SecondName != "" {
+			c.declareLoopVar(loopScope, st.SecondName, simple(Unknown), st.Line, st.Column)
+		}
 	case List:
 		if st.SecondName != "" {
 			return c.errorAt(st.Line, st.Column,
@@ -498,17 +612,7 @@ func exprName(expr parser.Expression) string {
 
 // typeFromName resolves a written type word.
 func (c *checker) typeFromName(name string, line, column int) (Type, error) {
-	switch name {
-	case "number":
-		return simple(Number), nil
-	case "decimal":
-		return simple(Decimal), nil
-	case "text":
-		return simple(Text), nil
-	}
-	return Type{}, c.errorAt(line, column,
-		fmt.Sprintf("I don't know a type called %q.", name),
-		"Glim types are written as words: number, decimal or text.")
+	return c.resolveTypeRef(&parser.TypeRef{Name: name, Line: line, Column: column})
 }
 
 // assignable reports whether a value of the given result can be
@@ -521,19 +625,59 @@ func assignable(target Type, value exprResult) bool {
 	if target.Kind == Decimal && value.typ.Kind == Number && value.plainNumber {
 		return true
 	}
-	if target.Kind == Any {
+	if target.Kind == Any || target.Kind == Unknown || value.typ.Kind == Unknown {
 		return true
 	}
 	return false
 }
 
 func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
+	// A bare field assignment inside a method: Name = new_name.
+	if isCapitalName(st.Name) && c.receiverGroup != "" {
+		if group := c.groups[c.receiverGroup]; group != nil {
+			if field := group.Field(st.Name); field != nil {
+				value, err := c.checkExpr(st.Value, s)
+				if err != nil {
+					return err
+				}
+				if !assignable(field.Type, value) {
+					return c.errorExpr(st.Value,
+						fmt.Sprintf("The field %s is %s, but this value is %s.", field.Name, field.Type, value.typ),
+						fmt.Sprintf("Give %s a %s value.", field.Name, field.Type))
+				}
+				if sym := s.lookup(st.Name); sym != nil {
+					sym.read = true
+				}
+				c.info.Declares[st] = false
+				c.info.AssignTypes[st] = field.Type
+				c.info.AssignFields[st] = field.Name
+				return nil
+			}
+		}
+	}
+	if isCapitalName(st.Name) {
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("Variable names start with a small letter, but %q starts with a capital. Capitals are for groups and their fields.", st.Name),
+			fmt.Sprintf("Write it like: %s = value, or build a group value like: item = %s ...", strings.ToLower(st.Name[:1])+st.Name[1:], st.Name))
+	}
+	if _, isTask := c.tasks[st.Name]; isTask {
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("%q is already the name of a task, so it cannot also be a variable.", st.Name),
+			"Rename the variable or the task.")
+	}
+
 	value, err := c.checkExpr(st.Value, s)
 	if err != nil {
 		return err
 	}
 	var annotated *Type
-	if st.TypeName != "" {
+	if st.Type != nil {
+		t, err := c.resolveTypeRef(st.Type)
+		if err != nil {
+			return err
+		}
+		annotated = &t
+	} else if st.TypeName != "" {
 		t, err := c.typeFromName(st.TypeName, st.Line, st.Column)
 		if err != nil {
 			return err
@@ -542,27 +686,64 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 	}
 
 	existing := s.lookup(st.Name)
+	// A top-level variable first assigned here is being declared,
+	// even though tasks could already see its name. Inside a block
+	// in main, an undeclared top-level name is a new local instead,
+	// exactly as in Phase 3.
+	if existing != nil && existing.global && !existing.declared && c.currentTask == nil && !c.inMainTop {
+		existing = nil
+	}
 	if existing != nil {
-		// Assigning to a name from an outer block changes it.
-		c.info.Declares[st] = false
-		c.info.AssignTypes[st] = existing.typ
-		if existing.keep || st.Keep {
+		declaringGlobal := existing.global && !existing.declared && c.currentTask == nil && c.inMainTop
+		c.info.Declares[st] = declaringGlobal
+		varType := existing.typ
+		if varType.Kind == Unknown {
+			// Still being inferred: an earlier hint or this
+			// assignment pins it down.
+			switch {
+			case annotated != nil:
+				varType = *annotated
+			case existing.infer != nil && existing.infer.hint != nil:
+				varType = *existing.infer.hint
+			default:
+				varType = value.typ
+			}
+			existing.infer.suggest(varType)
+		}
+		c.info.AssignTypes[st] = varType
+		if declaringGlobal {
+			existing.declared = true
+			existing.line, existing.column = st.Line, st.Column
+			if st.Keep && isConstantExpr(st.Value) {
+				c.info.KeepConst[st] = true
+			}
+		} else if existing.keep || st.Keep {
 			return c.errorAt(st.Line, st.Column,
 				fmt.Sprintf("%q is a keep value, so it cannot be changed.", st.Name),
 				"Use a different name for the new value, or remove keep from its first line.")
 		}
-		if annotated != nil && !equalTypes(*annotated, existing.typ) {
+		if annotated != nil && existing.typ.Kind != Unknown && !equalTypes(*annotated, existing.typ) {
 			return c.errorAt(st.Line, st.Column,
 				fmt.Sprintf("%q is already %s, so it cannot become %s.", st.Name, existing.typ, *annotated),
 				"A variable keeps the type it was first given. Use a new name for a different type.")
 		}
 		if value.typ.Kind == Nothing {
+			if declaringGlobal && annotated != nil {
+				return nil
+			}
 			return c.errorExpr(st.Value,
-				fmt.Sprintf("%q is %s, so it cannot be set to nothing.", st.Name, existing.typ),
+				fmt.Sprintf("%q is %s, so it cannot be set to nothing.", st.Name, varType),
 				"Give it a real default value instead, like 0 or \"\".")
 		}
-		if !assignable(existing.typ, value) {
-			return c.typeChangeError(st, existing.typ, value.typ)
+		if !assignable(varType, value) {
+			return c.typeChangeError(st, varType, value.typ)
+		}
+		if value.slot != nil {
+			value.slot.suggest(varType)
+		}
+		if existing.global && c.currentTask != nil {
+			existing.referencedFromTask = true
+			existing.read = true
 		}
 		return nil
 	}
@@ -581,8 +762,17 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 				fmt.Sprintf("This value is %s, but %q was declared as %s.", value.typ, st.Name, varType),
 				fmt.Sprintf("Give %q a %s value, or change the type word.", st.Name, varType))
 		}
+		if value.slot != nil {
+			value.slot.suggest(varType)
+		}
 	}
 	sym := &symbol{name: st.Name, typ: varType, keep: st.Keep, line: st.Line, column: st.Column}
+	if varType.Kind == Unknown {
+		sym.infer = value.slot
+		if sym.infer == nil {
+			sym.infer = &inferSlot{}
+		}
+	}
 	s.vars[st.Name] = sym
 	s.order = append(s.order, sym)
 	c.info.Declares[st] = true
@@ -634,7 +824,13 @@ func (c *checker) lookupTarget(name string, line, column int, s *scope) (*symbol
 	if sym == nil {
 		return nil, c.unknownVariable(name, line, column, s)
 	}
+	if sym.global && !sym.declared && c.currentTask == nil {
+		return nil, c.unknownVariable(name, line, column, s)
+	}
 	sym.read = true
+	if sym.global && c.currentTask != nil {
+		sym.referencedFromTask = true
+	}
 	if sym.keep {
 		return nil, c.errorAt(line, column,
 			fmt.Sprintf("%q is a keep value, so it cannot be changed.", name),
@@ -673,6 +869,9 @@ func (c *checker) checkIndexAssign(st *parser.IndexAssignStatement, s *scope) er
 		return err
 	}
 	switch sym.typ.Kind {
+	case Unknown:
+		c.info.ExprTypes[st.Target] = simple(Unknown)
+		return nil
 	case List:
 		if err := c.checkListIndex(st.Target, index); err != nil {
 			return err
@@ -704,6 +903,10 @@ func (c *checker) checkIndexAssign(st *parser.IndexAssignStatement, s *scope) er
 }
 
 func (c *checker) checkListIndex(indexExpr *parser.Index, index exprResult) error {
+	if index.typ.Kind == Unknown {
+		index.slot.suggest(simple(Number))
+		return nil
+	}
 	if index.typ.Kind != Number {
 		return c.errorExpr(indexExpr.Index,
 			fmt.Sprintf("A list position must be a whole number, but this is %s.", index.typ),
@@ -732,7 +935,20 @@ func (c *checker) checkAddSubtract(stmt parser.Statement, valueExpr parser.Expre
 		return err
 	}
 	switch sym.typ.Kind {
+	case Unknown:
+		if isAdd && value.typ.Kind == Text {
+			sym.infer.suggest(simple(Text))
+		} else if value.typ.isNumeric() {
+			sym.infer.suggest(value.typ)
+		} else if value.typ.Kind != Unknown {
+			sym.infer.suggest(listOf(value.typ))
+		}
+		return nil
 	case Number, Decimal:
+		if value.typ.Kind == Unknown {
+			value.slot.suggest(sym.typ)
+			return nil
+		}
 		if !value.typ.isNumeric() {
 			return c.errorExpr(valueExpr,
 				fmt.Sprintf("%q is %s, so %s needs a number, but this is %s.", target, sym.typ, verb, value.typ),
@@ -765,6 +981,10 @@ func (c *checker) checkAddSubtract(stmt parser.Statement, valueExpr parser.Expre
 				"subtract does not work on text.",
 				"Only numbers can be subtracted from. To join text, use add with more text.")
 		}
+		if value.typ.Kind == Unknown {
+			value.slot.suggest(simple(Text))
+			return nil
+		}
 		if value.typ.Kind != Text {
 			return c.errorExpr(valueExpr,
 				fmt.Sprintf("%q is text, so add needs more text, but this is %s.", target, value.typ),
@@ -789,6 +1009,8 @@ func (c *checker) checkRemove(st *parser.RemoveStatement, s *scope) error {
 		return err
 	}
 	switch sym.typ.Kind {
+	case Unknown:
+		return nil
 	case List:
 		if !assignable(*sym.typ.Elem, value) {
 			return c.errorExpr(st.Value,
@@ -816,9 +1038,14 @@ func (c *checker) checkRemove(st *parser.RemoveStatement, s *scope) error {
 type exprResult struct {
 	typ         Type
 	plainNumber bool
+	slot        *inferSlot // set when typ is Unknown and still inferring
+	void        bool       // a call that gives nothing
 }
 
 func (c *checker) record(expr parser.Expression, result exprResult) exprResult {
+	if result.typ.Kind == Unknown && result.slot != nil && result.slot.hint != nil {
+		result.typ = *result.slot.hint
+	}
 	c.info.ExprTypes[expr] = result.typ
 	return result
 }
@@ -845,11 +1072,14 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 		return c.record(expr, exprResult{typ: simple(Nothing)}), nil
 	case *parser.Variable:
 		sym := s.lookup(e.Name)
-		if sym == nil {
+		if sym == nil || (sym.global && !sym.declared && c.currentTask == nil) {
 			return exprResult{}, c.unknownVariable(e.Name, e.Line, e.Column, s)
 		}
 		sym.read = true
-		return c.record(expr, exprResult{typ: sym.typ}), nil
+		if sym.global && c.currentTask != nil {
+			sym.referencedFromTask = true
+		}
+		return c.record(expr, exprResult{typ: sym.typ, slot: sym.infer}), nil
 	case *parser.Unary:
 		return c.checkUnary(e, s)
 	case *parser.Binary:
@@ -860,6 +1090,9 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 			return exprResult{}, err
 		}
 		switch value.typ.Kind {
+		case Unknown:
+			value.slot.suggest(simple(Text))
+			return c.record(expr, exprResult{typ: simple(Bool)}), nil
 		case Text, List, Map, Any:
 			return c.record(expr, exprResult{typ: simple(Bool)}), nil
 		default:
@@ -876,26 +1109,19 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 	case *parser.Property:
 		return c.checkProperty(e, s)
 	case *parser.Call:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "calling a task")
+		return c.checkCall(e, s)
 	case *parser.MethodCall:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "calling a method")
+		return c.checkMethodCall(e, s)
 	case *parser.GroupConstruct:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "building a group value")
+		return c.checkGroupConstruct(e, s)
 	case *parser.Ask:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "ask")
+		return c.checkAsk(e, s)
 	case *parser.Conversion:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "converting with from")
+		return c.checkConversion(e, s)
 	case *parser.OrElse:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "or else")
+		return c.checkOrElse(e, s)
 	case *parser.ModulePhrase:
-		line, column := posOf(e)
-		return exprResult{}, c.notYet(line, column, "standard module phrases")
+		return c.checkModulePhrase(e, s)
 	}
 	return exprResult{}, fmt.Errorf("glim bug: checker does not know expression type %T", expr)
 }
@@ -906,12 +1132,20 @@ func (c *checker) checkUnary(e *parser.Unary, s *scope) (exprResult, error) {
 		return exprResult{}, err
 	}
 	if e.Op == "not" {
+		if value.typ.Kind == Unknown {
+			value.slot.suggest(simple(Bool))
+			return c.record(e, exprResult{typ: simple(Bool)}), nil
+		}
 		if value.typ.Kind != Bool {
 			return exprResult{}, c.errorExpr(e.Value,
 				fmt.Sprintf("not needs a yes or no value, but this is %s.", value.typ),
 				"Compare it first, like: if not age >= 18")
 		}
 		return c.record(e, exprResult{typ: simple(Bool)}), nil
+	}
+	if value.typ.Kind == Unknown {
+		value.slot.suggest(simple(Number))
+		return c.record(e, exprResult{typ: simple(Number), plainNumber: value.plainNumber}), nil
 	}
 	if !value.typ.isNumeric() {
 		return exprResult{}, c.errorExpr(e.Value,
@@ -930,6 +1164,25 @@ func (c *checker) mixedNumberError(expr parser.Expression, a, b Type) error {
 // numericResult works out the type of a math operation, enforcing
 // the whole/decimal variable rule.
 func (c *checker) numericResult(op string, left, right exprResult, at parser.Expression) (exprResult, error) {
+	if left.typ.Kind == Unknown || right.typ.Kind == Unknown {
+		known := left
+		if known.typ.Kind == Unknown {
+			known = right
+		}
+		if known.typ.Kind == Unknown {
+			left.slot.suggest(simple(Number))
+			right.slot.suggest(simple(Number))
+			return exprResult{typ: simple(Number)}, nil
+		}
+		if !known.typ.isNumeric() {
+			return exprResult{}, c.errorExpr(at,
+				fmt.Sprintf("Math with %s needs numbers, but this combines %s with %s.", op, left.typ, right.typ),
+				"Use numbers on both sides. To put a value inside text, use [ ] inside the quotes.")
+		}
+		left.slot.suggest(known.typ)
+		right.slot.suggest(known.typ)
+		return exprResult{typ: known.typ}, nil
+	}
 	if !left.typ.isNumeric() || !right.typ.isNumeric() {
 		return exprResult{}, c.errorExpr(at,
 			fmt.Sprintf("Math with %s needs numbers, but this combines %s with %s.", op, left.typ, right.typ),
@@ -950,6 +1203,24 @@ func (c *checker) numericResult(op string, left, right exprResult, at parser.Exp
 func (c *checker) checkComparable(left, right exprResult, at parser.Expression) error {
 	if left.typ.Kind == Any || right.typ.Kind == Any {
 		return nil
+	}
+	if left.typ.Kind == Unknown || right.typ.Kind == Unknown {
+		left.slot.suggest(right.typ)
+		right.slot.suggest(left.typ)
+		return nil
+	}
+	if left.typ.Kind == Group || right.typ.Kind == Group {
+		if equalTypes(left.typ, right.typ) && c.groupComparable(left.typ.Name) {
+			return nil
+		}
+		if equalTypes(left.typ, right.typ) {
+			return c.errorExpr(at,
+				fmt.Sprintf("%s values hold lists or maps, so they cannot be compared with =.", left.typ),
+				"Compare one field at a time, like: ali.Name = \"Ali\"")
+		}
+		return c.errorExpr(at,
+			fmt.Sprintf("These cannot be compared: %s with %s.", left.typ, right.typ),
+			"Compare values of the same type, like text with text or a number with a number.")
 	}
 	if left.typ.isNumeric() && right.typ.isNumeric() {
 		if left.typ.Kind == right.typ.Kind {
@@ -980,7 +1251,14 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 
 	switch e.Op {
 	case "and", "or":
-		if left.typ.Kind != Bool || right.typ.Kind != Bool {
+		if left.typ.Kind == Unknown {
+			left.slot.suggest(simple(Bool))
+		}
+		if right.typ.Kind == Unknown {
+			right.slot.suggest(simple(Bool))
+		}
+		if (left.typ.Kind != Bool && left.typ.Kind != Unknown) ||
+			(right.typ.Kind != Bool && right.typ.Kind != Unknown) {
 			return exprResult{}, c.errorExpr(e,
 				fmt.Sprintf("%s joins yes/no values, but this combines %s with %s.", e.Op, left.typ, right.typ),
 				"Compare each side first, like: if age >= 18 and active")
@@ -992,7 +1270,7 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 		}
 		if e.Op != "=" && e.Op != "!=" {
 			switch left.typ.Kind {
-			case Number, Decimal, Text, Any:
+			case Number, Decimal, Text, Any, Unknown:
 			default:
 				return exprResult{}, c.errorExpr(e,
 					fmt.Sprintf("%s cannot order %s values.", e.Op, left.typ),
@@ -1003,6 +1281,12 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 	case "contains":
 		return c.checkContains(e, left, right)
 	case "+":
+		if (left.typ.Kind == Text && right.typ.Kind == Unknown) ||
+			(right.typ.Kind == Text && left.typ.Kind == Unknown) {
+			left.slot.suggest(simple(Text))
+			right.slot.suggest(simple(Text))
+			return c.record(e, exprResult{typ: simple(Text)}), nil
+		}
 		if left.typ.Kind == Text || right.typ.Kind == Text {
 			if left.typ.Kind == Text && right.typ.Kind == Text {
 				return c.record(e, exprResult{typ: simple(Text)}), nil
@@ -1027,7 +1311,14 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 		}
 		return c.record(e, result), nil
 	case "/":
-		if !left.typ.isNumeric() || !right.typ.isNumeric() {
+		if left.typ.Kind == Unknown {
+			left.slot.suggest(simple(Number))
+		}
+		if right.typ.Kind == Unknown {
+			right.slot.suggest(simple(Number))
+		}
+		if (!left.typ.isNumeric() && left.typ.Kind != Unknown) ||
+			(!right.typ.isNumeric() && right.typ.Kind != Unknown) {
 			return exprResult{}, c.errorExpr(e,
 				fmt.Sprintf("Division needs numbers, but this combines %s with %s.", left.typ, right.typ),
 				"Use numbers on both sides of /.")
@@ -1040,7 +1331,14 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 		// / always gives a decimal (spec 3.11).
 		return c.record(e, exprResult{typ: simple(Decimal), plainNumber: left.plainNumber && right.plainNumber}), nil
 	case "mod":
-		if left.typ.Kind != Number || right.typ.Kind != Number {
+		if left.typ.Kind == Unknown {
+			left.slot.suggest(simple(Number))
+		}
+		if right.typ.Kind == Unknown {
+			right.slot.suggest(simple(Number))
+		}
+		if (left.typ.Kind != Number && left.typ.Kind != Unknown) ||
+			(right.typ.Kind != Number && right.typ.Kind != Unknown) {
 			return exprResult{}, c.errorExpr(e,
 				fmt.Sprintf("mod needs whole numbers, but this combines %s with %s.", left.typ, right.typ),
 				"Write it like: 7 mod 2")
@@ -1057,13 +1355,29 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 
 func (c *checker) checkContains(e *parser.Binary, left, right exprResult) (exprResult, error) {
 	switch left.typ.Kind {
+	case Unknown:
+		if right.typ.Kind == Text {
+			left.slot.suggest(simple(Text))
+		} else if right.typ.Kind != Unknown {
+			left.slot.suggest(listOf(right.typ))
+		}
+		return c.record(e, exprResult{typ: simple(Bool)}), nil
 	case List:
+		if left.typ.Elem.Kind == Group && !c.groupComparable(left.typ.Elem.Name) {
+			return exprResult{}, c.errorExpr(e.Left,
+				fmt.Sprintf("This list holds %s values with lists or maps inside, so contains cannot compare them.", left.typ.Elem),
+				"Walk the list with for and compare one field at a time.")
+		}
 		if !assignable(*left.typ.Elem, right) {
 			return exprResult{}, c.errorExpr(e.Right,
 				fmt.Sprintf("This list holds %s values, so it cannot contain %s.", left.typ.Elem, right.typ),
 				fmt.Sprintf("Check for a %s value instead.", left.typ.Elem))
 		}
 	case Text:
+		if right.typ.Kind == Unknown {
+			right.slot.suggest(simple(Text))
+			break
+		}
 		if right.typ.Kind != Text {
 			return exprResult{}, c.errorExpr(e.Right,
 				fmt.Sprintf("Text can only contain more text, but this is %s.", right.typ),
@@ -1089,6 +1403,14 @@ func (c *checker) unifyItems(items []parser.Expression, results []exprResult, wh
 	current := results[0]
 	for i := 1; i < len(results); i++ {
 		next := results[i]
+		if current.typ.Kind == Unknown || next.typ.Kind == Unknown {
+			current.slot.suggest(next.typ)
+			next.slot.suggest(current.typ)
+			if current.typ.Kind == Unknown {
+				current = next
+			}
+			continue
+		}
 		if equalTypes(current.typ, next.typ) {
 			current.plainNumber = current.plainNumber && next.plainNumber
 			continue
@@ -1107,6 +1429,9 @@ func (c *checker) unifyItems(items []parser.Expression, results []exprResult, wh
 			fmt.Sprintf("This %s mixes %s with %s. Every item must be the same type.", what, current.typ, next.typ),
 			fmt.Sprintf("Make every item in the %s the same type, or use a map for mixed values.", what))
 	}
+	if current.typ.Kind == Unknown {
+		return simple(Text), nil
+	}
 	return current.typ, nil
 }
 
@@ -1117,7 +1442,13 @@ func (c *checker) checkListLiteral(e *parser.ListLiteral, s *scope) (exprResult,
 				"An empty list needs to say what it will hold.",
 				"Write it with a type, like: tasks = [] of text")
 		}
-		elem, err := c.typeFromName(e.ElemType, e.Line, e.Column)
+		var elem Type
+		var err error
+		if e.ElemTypeRef != nil {
+			elem, err = c.resolveTypeRef(e.ElemTypeRef)
+		} else {
+			elem, err = c.typeFromName(e.ElemType, e.Line, e.Column)
+		}
 		if err != nil {
 			return exprResult{}, err
 		}
@@ -1153,7 +1484,7 @@ func (c *checker) checkMapLiteral(e *parser.MapLiteral, s *scope) (exprResult, e
 			return exprResult{}, err
 		}
 		switch key.typ.Kind {
-		case Number, Decimal, Text, Bool:
+		case Number, Decimal, Text, Bool, Unknown:
 		default:
 			return exprResult{}, c.errorExpr(pair.Key,
 				fmt.Sprintf("Map keys must be a number, decimal, text or yes/no, but this is %s.", key.typ),
@@ -1200,6 +1531,11 @@ func (c *checker) checkIndex(e *parser.Index, s *scope) (exprResult, error) {
 		return exprResult{}, err
 	}
 	switch base.typ.Kind {
+	case Unknown:
+		if index.typ.Kind == Number {
+			base.slot.suggest(listOf(simple(Text)))
+		}
+		return c.record(e, exprResult{typ: simple(Unknown), slot: &inferSlot{}}), nil
 	case List:
 		if err := c.checkListIndex(e, index); err != nil {
 			return exprResult{}, err
@@ -1211,6 +1547,9 @@ func (c *checker) checkIndex(e *parser.Index, s *scope) (exprResult, error) {
 				fmt.Sprintf("This map's keys are %s, but this key is %s.", base.typ.Key, index.typ),
 				fmt.Sprintf("Use a %s key, like the other entries.", base.typ.Key))
 		}
+		if index.slot != nil {
+			index.slot.suggest(*base.typ.Key)
+		}
 		return c.record(e, exprResult{typ: *base.typ.Elem}), nil
 	case Any:
 		return c.record(e, exprResult{typ: simple(Any)}), nil
@@ -1221,15 +1560,59 @@ func (c *checker) checkIndex(e *parser.Index, s *scope) (exprResult, error) {
 	}
 }
 
+// checkProperty resolves a dot access: a built-in property
+// (length, first, last), a group field, or a no-input method.
 func (c *checker) checkProperty(e *parser.Property, s *scope) (exprResult, error) {
 	base, err := c.checkExpr(e.Base, s)
 	if err != nil {
 		return exprResult{}, err
 	}
+	if base.typ.Kind == Group {
+		group := c.groups[base.typ.Name]
+		if field := group.Field(e.Name); field != nil {
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyField, Group: base.typ.Name, Field: field.Name}
+			return c.record(e, exprResult{typ: field.Type}), nil
+		}
+		if internal, ok := c.methods[base.typ.Name][e.Name]; ok {
+			if len(internal.pub.Inputs) > 0 {
+				return exprResult{}, c.errorAt(e.Line, e.Column,
+					fmt.Sprintf("The method %s of %s takes inputs, so it needs values after it.", e.Name, base.typ.Name),
+					fmt.Sprintf("Call it like: value.%s", strings.TrimPrefix(internal.pub.Signature(), base.typ.Name+".")))
+			}
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyMethod, Group: base.typ.Name, Sig: internal.pub}
+			return c.callResult(internal.pub, e)
+		}
+		return exprResult{}, c.unknownField(e, group, e.Name)
+	}
+	if base.typ.Kind == Unknown {
+		if groupName := c.groupWithField(e.Name); groupName != "" {
+			base.slot.suggest(groupType(groupName))
+			group := c.groups[groupName]
+			if field := group.Field(e.Name); field != nil {
+				c.info.Properties[e] = &PropertyInfo{Kind: PropertyField, Group: groupName, Field: field.Name}
+				return c.record(e, exprResult{typ: field.Type}), nil
+			}
+			if internal, ok := c.methods[groupName][e.Name]; ok {
+				c.info.Properties[e] = &PropertyInfo{Kind: PropertyMethod, Group: groupName, Sig: internal.pub}
+				return c.callResult(internal.pub, e)
+			}
+		}
+		switch e.Name {
+		case "length":
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyBuiltin}
+			return c.record(e, exprResult{typ: simple(Number)}), nil
+		case "first", "last":
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyBuiltin}
+			return c.record(e, exprResult{typ: simple(Unknown), slot: &inferSlot{}}), nil
+		}
+		c.allowVoidTop = false
+		return c.record(e, exprResult{typ: simple(Unknown), slot: &inferSlot{}}), nil
+	}
 	switch e.Name {
 	case "length":
 		switch base.typ.Kind {
 		case List, Map, Text, Any:
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyBuiltin}
 			return c.record(e, exprResult{typ: simple(Number)}), nil
 		default:
 			return exprResult{}, c.errorExpr(e.Base,
@@ -1238,18 +1621,28 @@ func (c *checker) checkProperty(e *parser.Property, s *scope) (exprResult, error
 		}
 	case "first", "last":
 		if base.typ.Kind == List {
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyBuiltin}
 			return c.record(e, exprResult{typ: *base.typ.Elem}), nil
 		}
 		if base.typ.Kind == Any {
+			c.info.Properties[e] = &PropertyInfo{Kind: PropertyBuiltin}
 			return c.record(e, exprResult{typ: simple(Any)}), nil
 		}
 		return exprResult{}, c.errorExpr(e.Base,
 			fmt.Sprintf(".%s only works on a list, but this is %s.", e.Name, base.typ),
 			fmt.Sprintf("Use it on a list, like: tasks.%s", e.Name))
 	default:
+		if isCapitalName(e.Name) {
+			return exprResult{}, c.errorAt(e.Line, e.Column,
+				fmt.Sprintf("%s is %s, so it has no field called %q. Fields belong to group values.", exprName(e.Base), base.typ, e.Name),
+				"Build a group value first, then read its fields, like: ali.Name")
+		}
+		fix := "Built-in properties are length, first and last, like: tasks.length"
+		if suggestion := closestName(e.Name, []string{"length", "first", "last"}); suggestion != "" {
+			fix = fmt.Sprintf("Did you mean %q? %s", suggestion, fix)
+		}
 		return exprResult{}, c.errorAt(e.Line, e.Column,
-			fmt.Sprintf("I don't know a property called %q.", e.Name),
-			"Built-in properties are length, first and last, like: tasks.length")
+			fmt.Sprintf("I don't know a property called %q.", e.Name), fix)
 	}
 }
 
