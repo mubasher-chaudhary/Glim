@@ -55,12 +55,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "..\dist\glim.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\examples\hello.glim"; DestDir: "{app}\examples"; Flags: ignoreversion
 
-[Run]
-; Warm Glim's Go build cache once, so the user's first `glim run`
-; does not pay the cold-cache compile cost. Failure here is harmless:
-; the first real run would simply compile then instead.
-Filename: "{app}\glim.exe"; Parameters: "run ""{app}\examples\hello.glim"""; StatusMsg: "Warming up Glim (first compile)..."; Flags: runhidden waituntilterminated ignoreerrors
-
 [UninstallDelete]
 ; The Go copy this installer downloaded (if any). A pre-existing
 ; system Go lives outside {app} and is never touched.
@@ -270,6 +264,22 @@ end;
 
 { ---------- install / uninstall steps ---------- }
 
+procedure WarmUpBuildCache;
+var
+  ResultCode: Integer;
+begin
+  { Warm Glim's Go build cache once, so the user's first `glim run`
+    does not pay the cold-cache compile cost. Failure is harmless:
+    the first real run would simply compile then instead. }
+  WizardForm.StatusLabel.Caption := 'Warming up Glim (first compile)...';
+  if Exec(ExpandConstant('{app}\glim.exe'),
+       'run "' + ExpandConstant('{app}\examples\hello.glim') + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('Warm-up run finished with code ' + IntToStr(ResultCode))
+  else
+    Log('Warm-up run could not start; skipping');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
@@ -282,6 +292,7 @@ begin
         never runs. Fail loudly instead of leaving a broken Glim. }
       RaiseException('Glim needs Go to compile your programs, but Go was not found and could not be downloaded in this install mode.' + #13#10 + #13#10 +
         'Fix: install Go from https://go.dev/dl/, or run Glim setup again without silent mode.');
+    WarmUpBuildCache;
   end;
 end;
 
