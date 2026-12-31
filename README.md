@@ -26,7 +26,7 @@ the current one is tested on real Windows.
 | :--- | :--- | :--- |
 | 1. Install | Windows installer, PATH setup, Go check-or-download, `glim -v` | v0.0.1 |
 | 2. First run | Lexer, parser, Go generator for `say`, variables and math; `glim run` | v0.0.1 |
-| 3. Core language | Strict type checker, decisions, loops, lists, maps; `glim check`, `glim show-go` | Planned |
+| 3. Core language | Strict type checker, decisions, loops, lists, maps; `glim check`, `glim show-go` | v0.0.2 |
 | 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | Planned |
 | 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | Planned |
 | 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | Planned |
@@ -69,6 +69,35 @@ glim run main.glim
 The first run compiles your program with Go and caches it. Running
 the same unchanged program again reuses the compiled program, so
 repeat runs are fast.
+
+## Phase 3: decisions, loops, lists and maps
+
+```glim
+score = 80
+if score >= 50
+    say "Pass with [score]"
+else
+    say "Keep practicing"
+
+tasks = ["Buy milk", "Write docs"]
+add "Ship Glim" to tasks
+for task in tasks
+    say "Task: [task]"
+
+capitals = ["Pakistan" = "Islamabad"]
+say capitals["Pakistan"]
+```
+
+Lists are 1-based: `tasks[1]` is the first item. Types are strict —
+a variable keeps the type it was first given, and mistakes are
+reported with the line and a fix:
+
+```powershell
+glim check main.glim     # check types without running
+glim show-go main.glim   # print the Go code Glim generates
+```
+
+See [examples/phase3.glim](examples/phase3.glim) for a full tour.
 
 ## Build from source
 
