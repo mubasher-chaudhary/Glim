@@ -1,0 +1,114 @@
+package runner
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/mubasher-chaudhary/Glim/internal/version"
+)
+
+func TestCacheKey(t *testing.T) {
+	source := []byte("say \"hi\"\n")
+	key := CacheKey("0.0.1", source)
+	if key != CacheKey("0.0.1", source) {
+		t.Error("same version and source must give the same key")
+	}
+	if key == CacheKey("0.0.2", source) {
+		t.Error("a new Glim version must give a new key")
+	}
+	if key == CacheKey("0.0.1", []byte("say \"bye\"\n")) {
+		t.Error("changed source must give a new key")
+	}
+	if len(key) != 64 {
+		t.Errorf("key length = %d, want 64 hex characters", len(key))
+	}
+}
+
+func TestProgramPath(t *testing.T) {
+	path := ProgramPath(filepath.Join("cache", "Glim"), "abc123")
+	wantSuffix := filepath.Join("Glim", "abc123", "program")
+	if runtime.GOOS == "windows" {
+		wantSuffix += ".exe"
+	}
+	if !strings.HasSuffix(path, wantSuffix) {
+		t.Errorf("path = %q, want suffix %q", path, wantSuffix)
+	}
+}
+
+func TestFindGoFromEnv(t *testing.T) {
+	// Any executable file proves the env var is honoured first.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GLIM_GO", self)
+	found, err := FindGo()
+	if err != nil {
+		t.Fatalf("FindGo: %v", err)
+	}
+	if found != self {
+		t.Errorf("FindGo = %q, want GLIM_GO value %q", found, self)
+	}
+}
+
+func TestFindGoBadEnv(t *testing.T) {
+	t.Setenv("GLIM_GO", filepath.Join(t.TempDir(), "no-such-go"))
+	if _, err := FindGo(); err == nil || !strings.Contains(err.Error(), "GLIM_GO") {
+		t.Fatalf("err = %v, want GLIM_GO complaint", err)
+	}
+}
+
+// TestRunReusesCachedProgram proves an unchanged program is not
+// recompiled: a pre-placed executable in the cache runs even though
+// the configured Go path does not exist.
+func TestRunReusesCachedProgram(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cache-reuse fixture is a shell script")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "main.glim")
+	source := []byte("say \"hi\"\n")
+	if err := os.WriteFile(file, source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cacheRoot := filepath.Join(dir, "cache")
+	exePath := ProgramPath(cacheRoot, CacheKey(version.Version, source))
+	if err := os.MkdirAll(filepath.Dir(exePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\necho from-cache\n"
+	if err := os.WriteFile(exePath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code, err := Run(Options{
+		File:      file,
+		Stdout:    &stdout,
+		Stderr:    &stderr,
+		CacheRoot: cacheRoot,
+		GoPath:    filepath.Join(dir, "no-such-go"), // must not be needed
+		Timing:    true,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if code != 0 || stdout.String() != "from-cache\n" {
+		t.Errorf("code = %d, stdout = %q", code, stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "(cached)") {
+		t.Errorf("timing line = %q, want it to say cached", stderr.String())
+	}
+}
+
+func TestRunMissingFile(t *testing.T) {
+	_, err := Run(Options{File: filepath.Join(t.TempDir(), "nope.glim")})
+	if err == nil || !strings.Contains(err.Error(), "can't find") {
+		t.Fatalf("err = %v", err)
+	}
+}

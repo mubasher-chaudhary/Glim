@@ -1,0 +1,265 @@
+// Package runner transpiles a .glim file to Go, compiles it with the
+// Go toolchain, caches the compiled program, and runs it.
+//
+// The cache key is a hash of the Glim version and the exact source,
+// so running an unchanged program again reuses the compiled binary
+// instead of recompiling. Go's own build cache is kept in a stable
+// folder too, which makes first runs of changed programs faster.
+package runner
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/mubasher-chaudhary/Glim/internal/codegen"
+	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Glim/internal/version"
+)
+
+// Options controls one glim run. The zero value is usable: it reads
+// the real cache folder, finds Go automatically, and uses the
+// process's standard streams.
+type Options struct {
+	File      string    // the .glim file to run
+	Args      []string  // arguments passed to the program
+	Stdin     io.Reader // defaults to os.Stdin
+	Stdout    io.Writer // defaults to os.Stdout
+	Stderr    io.Writer // defaults to os.Stderr
+	CacheRoot string    // defaults to <user cache>/Glim; tests override it
+	GoPath    string    // defaults to FindGo(); tests override it
+	Timing    bool      // print elapsed time and cached/fresh to Stderr
+}
+
+// CacheKey identifies one compiled program: the Glim version plus the
+// exact source bytes. Any change to either means a fresh compile.
+func CacheKey(glimVersion string, source []byte) string {
+	hash := sha256.New()
+	hash.Write([]byte(glimVersion))
+	hash.Write([]byte{0})
+	hash.Write(source)
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// DefaultCacheRoot is where compiled programs and Go's build cache
+// live: os.UserCacheDir()/Glim (for example
+// %LOCALAPPDATA%\Glim on Windows, ~/.cache/Glim on Linux).
+func DefaultCacheRoot() (string, error) {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("could not find your cache folder: %w", err)
+	}
+	return filepath.Join(cacheDir, "Glim"), nil
+}
+
+// ProgramPath is the cached executable for a cache key.
+func ProgramPath(cacheRoot, key string) string {
+	name := "program"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(cacheRoot, key, name)
+}
+
+// goExeName is the Go compiler's file name on this system.
+func goExeName() string {
+	if runtime.GOOS == "windows" {
+		return "go.exe"
+	}
+	return "go"
+}
+
+// FindGo locates the Go toolchain, in this order:
+//
+//  1. the GLIM_GO environment variable
+//  2. go/bin/go next to the glim executable (installer-downloaded Go)
+//  3. go on the PATH
+//  4. common install locations
+func FindGo() (string, error) {
+	if fromEnv := os.Getenv("GLIM_GO"); fromEnv != "" {
+		if isExecutableFile(fromEnv) {
+			return fromEnv, nil
+		}
+		return "", fmt.Errorf("GLIM_GO is set to %q, but that is not a Go program I can run.\nFix: point GLIM_GO at your go binary, or unset it and let Glim find Go itself.", fromEnv)
+	}
+
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		bundled := filepath.Join(filepath.Dir(exe), "go", "bin", goExeName())
+		if isExecutableFile(bundled) {
+			return bundled, nil
+		}
+	}
+
+	if onPath, err := exec.LookPath("go"); err == nil {
+		return onPath, nil
+	}
+
+	for _, candidate := range commonGoLocations() {
+		if isExecutableFile(candidate) {
+			return candidate, nil
+		}
+	}
+
+	return "", fmt.Errorf("Glim needs Go to compile your program, but I could not find it.\n" +
+		"Fix: install Go from https://go.dev/dl/, or reinstall Glim and let the installer download Go for you.")
+}
+
+// commonGoLocations lists where Go usually lives when it is not on
+// the PATH.
+func commonGoLocations() []string {
+	var locations []string
+	if runtime.GOOS == "windows" {
+		locations = append(locations, `C:\Program Files\Go\bin\go.exe`)
+		if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+			locations = append(locations, filepath.Join(localAppData, "Programs", "Go", "bin", "go.exe"))
+		}
+		return locations
+	}
+	locations = append(locations, "/usr/local/go/bin/go")
+	if home, err := os.UserHomeDir(); err == nil {
+		locations = append(locations, filepath.Join(home, ".local", "go", "bin", "go"))
+	}
+	return locations
+}
+
+func isExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return info.Mode()&0o111 != 0
+}
+
+// Run executes one .glim file and returns the program's exit code.
+// A non-nil error means Glim itself could not run the program
+// (missing file, Glim error in the source, no Go, compile failure).
+func Run(opts Options) (int, error) {
+	start := time.Now()
+	if opts.Stdin == nil {
+		opts.Stdin = os.Stdin
+	}
+	if opts.Stdout == nil {
+		opts.Stdout = os.Stdout
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = os.Stderr
+	}
+
+	source, err := os.ReadFile(opts.File)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 1, fmt.Errorf("Oops — I can't find the file %q.\nFix: check the name and folder, then try again. Glim files end in .glim, like main.glim.", opts.File)
+		}
+		return 1, fmt.Errorf("Oops — I could not read %q: %w", opts.File, err)
+	}
+
+	program, err := parser.Parse(opts.File, string(source))
+	if err != nil {
+		return 1, err
+	}
+	goSource, err := codegen.Generate(opts.File, string(source), program)
+	if err != nil {
+		return 1, err
+	}
+
+	cacheRoot := opts.CacheRoot
+	if cacheRoot == "" {
+		cacheRoot, err = DefaultCacheRoot()
+		if err != nil {
+			return 1, err
+		}
+	}
+	key := CacheKey(version.Version, source)
+	exePath := ProgramPath(cacheRoot, key)
+
+	cached := isExecutableFile(exePath)
+	if !cached {
+		if err := compile(opts, cacheRoot, exePath, goSource); err != nil {
+			return 1, err
+		}
+	}
+
+	cmd := exec.Command(exePath, opts.Args...)
+	cmd.Stdin = opts.Stdin
+	cmd.Stdout = opts.Stdout
+	cmd.Stderr = opts.Stderr
+	runErr := cmd.Run()
+
+	if opts.Timing {
+		kind := "fresh compile"
+		if cached {
+			kind = "cached"
+		}
+		fmt.Fprintf(opts.Stderr, "glim: %s (%s)\n", time.Since(start).Round(time.Millisecond), kind)
+	}
+
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			return exitErr.ExitCode(), nil
+		}
+		return 1, fmt.Errorf("Oops — I could not start your program: %w", runErr)
+	}
+	return 0, nil
+}
+
+// compile writes the generated Go next to the cached executable and
+// builds it with a persistent Go build cache.
+func compile(opts Options, cacheRoot, exePath, goSource string) error {
+	goPath := opts.GoPath
+	if goPath == "" {
+		var err error
+		goPath, err = FindGo()
+		if err != nil {
+			return err
+		}
+	}
+
+	dir := filepath.Dir(exePath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("could not create the Glim cache folder %q: %w", dir, err)
+	}
+	goFile := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(goFile, []byte(goSource), 0o644); err != nil {
+		return fmt.Errorf("could not write the generated Go code: %w", err)
+	}
+
+	// Build to a temporary name, then rename, so an interrupted build
+	// never leaves a half-written program in the cache.
+	tmpExe := fmt.Sprintf("%s.tmp-%d", exePath, os.Getpid())
+	build := exec.Command(goPath, "build", "-o", tmpExe, goFile)
+	build.Env = append(os.Environ(),
+		"GOCACHE="+filepath.Join(cacheRoot, "go-build-cache"),
+		"CGO_ENABLED=0",
+		"GOTOOLCHAIN=local",
+	)
+	var buildOutput strings.Builder
+	build.Stdout = &buildOutput
+	build.Stderr = &buildOutput
+	if err := build.Run(); err != nil {
+		os.Remove(tmpExe)
+		return fmt.Errorf("Oops — Go could not compile the code Glim generated from %s.\n%s\n"+
+			"If your Glim program looks correct, this is a Glim bug — please report it with your .glim file. "+
+			"The generated Go is at %s.", opts.File, strings.TrimSpace(buildOutput.String()), goFile)
+	}
+	if err := os.Rename(tmpExe, exePath); err != nil {
+		os.Remove(tmpExe)
+		if isExecutableFile(exePath) {
+			return nil // another glim run compiled it first
+		}
+		return fmt.Errorf("could not save the compiled program to the cache: %w", err)
+	}
+	return nil
+}
