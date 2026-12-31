@@ -154,8 +154,15 @@ func (p *parser) errorAt(tok lexer.Token, what, fix string) error {
 }
 
 func (p *parser) skipNewlines() {
-	for p.current().Type == lexer.Newline {
-		p.advance()
+	// Indent/Dedent are skipped for now; block statements that use
+	// them arrive with the Phase 3 parser step.
+	for {
+		switch p.current().Type {
+		case lexer.Newline, lexer.Indent, lexer.Dedent:
+			p.advance()
+		default:
+			return
+		}
 	}
 }
 

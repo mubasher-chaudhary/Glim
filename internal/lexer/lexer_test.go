@@ -111,3 +111,83 @@ func TestLexUnknownCharacter(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func tokenTypes(tokens []Token) []Type {
+	types := make([]Type, len(tokens))
+	for i, tok := range tokens {
+		types[i] = tok.Type
+	}
+	return types
+}
+
+func TestLexIndentDedent(t *testing.T) {
+	source := "if ready\n    say \"go\"\n    if fast\n        say \"zoom\"\nelse\n    say \"wait\"\n"
+	tokens, err := Lex("main.glim", source)
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	want := []Type{If, Ident, Newline, Indent, Say, String, Newline, If, Ident, Newline,
+		Indent, Say, String, Newline, Dedent, Dedent, Else, Newline, Indent, Say, String, Newline, Dedent, EOF}
+	got := tokenTypes(tokens)
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("token %d: got %v, want %v (all: %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestLexKeywordsAndSymbols(t *testing.T) {
+	source := "for n in 1 to 5\n    if n mod 2 != 0 and n >= 1\n        skip\ntasks = [\"a\", \"b\"]\nsay tasks[1], tasks.length\n"
+	tokens, err := Lex("main.glim", source)
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	seen := map[Type]bool{}
+	for _, tok := range tokens {
+		seen[tok.Type] = true
+	}
+	for _, want := range []Type{For, In, To, Mod, NotEqual, And, GreaterEq, Skip, LBracket, RBracket, Comma, Dot, Indent, Dedent} {
+		if !seen[want] {
+			t.Errorf("missing token type %v in %v", want, tokenTypes(tokens))
+		}
+	}
+}
+
+func TestLexBadIndentation(t *testing.T) {
+	cases := map[string]string{
+		"if ready\n  say \"go\"\n":       "exactly 4 spaces",
+		"if ready\n        say \"go\"\n": "indented too far",
+		"    say \"go\"\n":               "first line is indented",
+		"if ready\n\tsay \"go\"\n":       "tab",
+		"say \"a\" == \"b\"\n":           "does not use ==",
+	}
+	for source, want := range cases {
+		_, err := Lex("main.glim", source)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("%q: err = %v, want it to mention %q and a Fix", source, err, want)
+		}
+	}
+}
+
+func TestLexBlankAndCommentLinesKeepBlock(t *testing.T) {
+	source := "if ready\n    say \"a\"\n\n    -- still inside\n    say \"b\"\nsay \"done\"\n"
+	tokens, err := Lex("main.glim", source)
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	indents, dedents := 0, 0
+	for _, tok := range tokens {
+		if tok.Type == Indent {
+			indents++
+		}
+		if tok.Type == Dedent {
+			dedents++
+		}
+	}
+	if indents != 1 || dedents != 1 {
+		t.Errorf("indents=%d dedents=%d, want 1 and 1 (%v)", indents, dedents, tokenTypes(tokens))
+	}
+}

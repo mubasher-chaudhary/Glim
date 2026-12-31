@@ -1,10 +1,10 @@
 // Package lexer turns Glim source text into tokens.
 //
-// Phase 2 scope: identifiers, whole and decimal numbers, text with
-// [expression] interpolation, the say keyword, yes/no values,
-// = + - * / ( ), -- comments, and newlines. Later phases add more
-// keywords and symbols to the tables below; the shape of Token does
-// not need to change.
+// Phase 3 scope: identifiers, whole and decimal numbers, text with
+// [expression] interpolation, keywords for decisions and loops,
+// yes/no/nothing values, comparison and math symbols, brackets,
+// -- comments, newlines, and INDENT/DEDENT tokens from the
+// 4-space indentation that defines blocks (spec section 2).
 package lexer
 
 import (
@@ -34,6 +34,46 @@ const (
 	Slash   // /
 	LParen  // (
 	RParen  // )
+
+	// Phase 3: blocks, decisions, loops, lists and maps.
+	Indent    // block starts (4 more spaces than the line above)
+	Dedent    // block ends
+	If        // if
+	Else      // else
+	Then      // then
+	Check     // check
+	When      // when
+	Repeat    // repeat
+	For       // for
+	In        // in
+	To        // to
+	While     // while
+	Stop      // stop
+	Skip      // skip
+	Add       // add
+	Subtract  // subtract
+	Remove    // remove
+	From      // from
+	Keep      // keep
+	As        // as
+	Of        // of
+	And       // and
+	Or        // or
+	Not       // not
+	Is        // is
+	Empty     // empty
+	Contains  // contains
+	Mod       // mod
+	Nothing   // nothing
+	NotEqual  // !=
+	Greater   // >
+	Less      // <
+	GreaterEq // >=
+	LessEq    // <=
+	LBracket  // [
+	RBracket  // ]
+	Comma     // ,
+	Dot       // .
 )
 
 // String returns a short human name for the token type, for errors.
@@ -71,19 +111,60 @@ func (t Type) String() string {
 		return "("
 	case RParen:
 		return ")"
+	case Indent:
+		return "an indented block"
+	case Dedent:
+		return "the end of a block"
+	case NotEqual:
+		return "!="
+	case Greater:
+		return ">"
+	case Less:
+		return "<"
+	case GreaterEq:
+		return ">="
+	case LessEq:
+		return "<="
+	case LBracket:
+		return "["
+	case RBracket:
+		return "]"
+	case Comma:
+		return ","
+	case Dot:
+		return "."
+	}
+	if name, ok := keywordNames[t]; ok {
+		return name
 	}
 	return "something unexpected"
 }
 
 // keywords maps words to token types. Later phases add entries here
-// (if, else, for, to, give, use, ...) as those features are built.
+// (give, use, ...) as those features are built.
 var keywords = map[string]Type{
-	"say":   Say,
-	"yes":   Yes,
-	"no":    No,
-	"true":  Yes,
-	"false": No,
+	"say": Say, "yes": Yes, "no": No, "true": Yes, "false": No,
+	"if": If, "else": Else, "then": Then, "check": Check, "when": When,
+	"repeat": Repeat, "for": For, "in": In, "to": To, "while": While,
+	"stop": Stop, "skip": Skip, "add": Add, "subtract": Subtract,
+	"remove": Remove, "from": From, "keep": Keep, "as": As, "of": Of,
+	"and": And, "or": Or, "not": Not, "is": Is, "empty": Empty,
+	"contains": Contains, "mod": Mod, "nothing": Nothing,
 }
+
+// keywordNames is the reverse of keywords, for error messages.
+var keywordNames = func() map[Type]string {
+	names := map[Type]string{}
+	for word, typ := range keywords {
+		if _, exists := names[typ]; !exists {
+			names[typ] = word
+		}
+	}
+	// Prefer the canonical spellings over the true/false aliases.
+	names[Yes] = "yes"
+	names[No] = "no"
+	return names
+}()
 
 // Part is one piece of a text literal: either plain text, or an
 // interpolated [expression] already lexed into tokens for the parser.
@@ -116,18 +197,106 @@ type lexer struct {
 // Lex scans source (from file, used in error messages) into tokens.
 // The result always ends with an EOF token. On failure it returns a
 // *diag.Error in the friendly Where/What/Fix format.
+//
+// Indentation defines blocks (spec section 2): each nesting level is
+// exactly 4 spaces. Lex emits an Indent token when a line is indented
+// one level deeper than the line above, and a Dedent token for each
+// level a line steps back. Blank lines and comment-only lines do not
+// affect indentation, but they still produce a Newline token.
 func Lex(file, source string) ([]Token, error) {
-	l := &lexer{file: file, source: source, runes: []rune(source), line: 1, column: 1}
 	var tokens []Token
-	for {
-		tok, err := l.next()
+	levels := []int{0} // stack of indentation widths, in spaces
+	seenCode := false
+
+	lines := strings.SplitAfter(source, "\n")
+	for i, raw := range lines {
+		lineNo := i + 1
+		hasNewline := strings.HasSuffix(raw, "\n")
+		line := strings.TrimSuffix(raw, "\n")
+		line = strings.TrimSuffix(line, "\r")
+		if i == len(lines)-1 && line == "" && !hasNewline {
+			break // nothing after the final newline
+		}
+
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+		if strings.HasPrefix(trimmed, "\t") {
+			return nil, diag.New(file, source, lineNo, indent+1,
+				"Glim does not use tab characters for indentation.",
+				"Replace the tab with 4 spaces for each level.")
+		}
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			// Blank or comment-only line: no indentation change.
+			if hasNewline {
+				tokens = append(tokens, Token{Type: Newline, Literal: "\n", Line: lineNo, Column: len([]rune(line)) + 1})
+			}
+			continue
+		}
+		if indent%4 != 0 {
+			return nil, diag.New(file, source, lineNo, 1,
+				fmt.Sprintf("This line starts with %d spaces, but Glim blocks use exactly 4 spaces per level.", indent),
+				"Indent with 4 spaces for one level, 8 for two, and so on — or remove the extra spaces.")
+		}
+		if !seenCode && indent > 0 {
+			return nil, diag.New(file, source, lineNo, 1,
+				"The first line is indented too far. A program starts at the left edge.",
+				"Remove the spaces at the start of this line.")
+		}
+		seenCode = true
+		switch current := levels[len(levels)-1]; {
+		case indent > current:
+			if indent != current+4 {
+				return nil, diag.New(file, source, lineNo, 1,
+					"This line is indented too far. A block goes one level (4 spaces) deeper than the line above it.",
+					fmt.Sprintf("Use %d spaces here, so this line sits one level inside the block above.", current+4))
+			}
+			levels = append(levels, indent)
+			tokens = append(tokens, Token{Type: Indent, Line: lineNo, Column: 1})
+		case indent < current:
+			for len(levels) > 1 && levels[len(levels)-1] > indent {
+				levels = levels[:len(levels)-1]
+				tokens = append(tokens, Token{Type: Dedent, Line: lineNo, Column: 1})
+			}
+			if levels[len(levels)-1] != indent {
+				return nil, diag.New(file, source, lineNo, 1,
+					"This line does not line up with any block above it.",
+					"Use 4 spaces per level, matching the block this line belongs to.")
+			}
+		}
+
+		lineTokens, err := lexLine(file, source, line, lineNo)
 		if err != nil {
 			return nil, err
 		}
-		tokens = append(tokens, tok)
+		tokens = append(tokens, lineTokens...)
+		if hasNewline {
+			tokens = append(tokens, Token{Type: Newline, Literal: "\n", Line: lineNo, Column: len([]rune(line)) + 1})
+		}
+	}
+
+	lastLine := len(lines)
+	for len(levels) > 1 {
+		levels = levels[:len(levels)-1]
+		tokens = append(tokens, Token{Type: Dedent, Line: lastLine, Column: 1})
+	}
+	tokens = append(tokens, Token{Type: EOF, Line: lastLine, Column: 1})
+	return tokens, nil
+}
+
+// lexLine scans one source line (without its newline) into tokens,
+// keeping true line/column positions. The EOF token is dropped.
+func lexLine(file, source, line string, lineNo int) ([]Token, error) {
+	sub := &lexer{file: file, source: source, runes: []rune(line), line: lineNo, column: 1}
+	var tokens []Token
+	for {
+		tok, err := sub.next()
+		if err != nil {
+			return nil, err
+		}
 		if tok.Type == EOF {
 			return tokens, nil
 		}
+		tokens = append(tokens, tok)
 	}
 }
 
@@ -204,10 +373,29 @@ scan:
 		return l.scanString(line, column)
 	}
 
+	// Two-character comparison symbols.
+	twoChar := map[string]Type{"!=": NotEqual, ">=": GreaterEq, "<=": LessEq}
+	if typ, ok := twoChar[string([]rune{r, l.peekAt(1)})]; ok {
+		l.advance()
+		l.advance()
+		return Token{Type: typ, Literal: string([]rune{r, l.runes[l.pos-1]}), Line: line, Column: column}, nil
+	}
+	if r == '=' && l.peekAt(1) == '=' {
+		return Token{}, l.errorAt(line, column,
+			"Glim does not use == to compare values.",
+			"Use a single = to compare, like: if age = 16")
+	}
+	if r == '!' {
+		return Token{}, l.errorAt(line, column,
+			"I don't understand ! on its own here.",
+			"Use != for \"not equal\", or the word not, like: if not ready")
+	}
+
 	// Single-character symbols.
 	symbols := map[rune]Type{
 		'=': Assign, '+': Plus, '-': Minus, '*': Star, '/': Slash,
-		'(': LParen, ')': RParen,
+		'(': LParen, ')': RParen, '>': Greater, '<': Less,
+		'[': LBracket, ']': RBracket, ',': Comma, '.': Dot,
 	}
 	if typ, ok := symbols[r]; ok {
 		l.advance()
@@ -216,7 +404,7 @@ scan:
 
 	return Token{}, l.errorAt(line, column,
 		fmt.Sprintf("I don't understand the character %q here.", string(r)),
-		"Glim uses words for actions and only = + - * / ( ) for math. Remove this character or check the spelling.")
+		"Glim uses words for actions and only = != > < >= <= + - * / ( ) [ ] , . as symbols. Remove this character or check the spelling.")
 }
 
 func (l *lexer) scanWord(line, column int) Token {
