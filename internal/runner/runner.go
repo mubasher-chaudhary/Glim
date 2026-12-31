@@ -38,6 +38,7 @@ type Options struct {
 	GoPath    string    // defaults to FindGo(); tests override it
 	Timing    bool      // print elapsed time and cached/fresh to Stderr
 	WorkDir   string    // folder the program runs in; defaults to the caller's
+	Race      bool      // build with Go's race detector (glim test)
 }
 
 // CacheKey identifies one compiled program: the Glim version plus the
@@ -182,7 +183,13 @@ func runProject(proj *project, opts Options) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	exePath := ProgramPath(cacheRoot, proj.cacheKey())
+	key := proj.cacheKey()
+	if opts.Race {
+		// A race-detector build is a different program from
+		// the plain one, so it caches separately.
+		key += "-race"
+	}
+	exePath := ProgramPath(cacheRoot, key)
 
 	cached := isExecutableFile(exePath)
 	if !cached {
@@ -198,7 +205,7 @@ func runProject(proj *project, opts Options) (int, error) {
 		if err := os.WriteFile(goFile, []byte(goSource), 0o644); err != nil {
 			return 1, fmt.Errorf("could not write the generated Go code: %w", err)
 		}
-		if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath); err != nil {
+		if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath, opts.Race); err != nil {
 			return 1, err
 		}
 	}
@@ -246,13 +253,24 @@ func resolveCacheRoot(configured string) (string, error) {
 // compileGoFile builds one generated Go file to exePath with a
 // persistent Go build cache. It builds to a temporary name, then
 // renames, so an interrupted build never leaves a half-written
-// program behind.
-func compileGoFile(goPath, cacheRoot, goFile, exePath, label string) error {
+// program behind. With race set it builds with Go's race
+// detector, which needs cgo and a C compiler; glim test probes
+// for that first and falls back gracefully without it.
+func compileGoFile(goPath, cacheRoot, goFile, exePath, label string, race bool) error {
 	tmpExe := fmt.Sprintf("%s.tmp-%d", exePath, os.Getpid())
-	build := exec.Command(goPath, "build", "-o", tmpExe, goFile)
+	args := []string{"build"}
+	if race {
+		args = append(args, "-race")
+	}
+	args = append(args, "-o", tmpExe, goFile)
+	build := exec.Command(goPath, args...)
+	cgo := "CGO_ENABLED=0"
+	if race {
+		cgo = "CGO_ENABLED=1"
+	}
 	build.Env = append(os.Environ(),
 		"GOCACHE="+filepath.Join(cacheRoot, "go-build-cache"),
-		"CGO_ENABLED=0",
+		cgo,
 		"GOTOOLCHAIN=local",
 	)
 	var buildOutput strings.Builder

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -464,7 +465,7 @@ func Build(target string, opts BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath); err != nil {
+	if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath, false); err != nil {
 		return "", err
 	}
 	return exePath, nil
@@ -476,6 +477,7 @@ type TestOptions struct {
 	CacheRoot string    // defaults to <user cache>/Glim; tests override it
 	Stdout    io.Writer // defaults to os.Stdout
 	Stderr    io.Writer // defaults to os.Stderr
+	race      bool      // race detector available; set by Test
 }
 
 // Test runs every *_test.glim file in a folder (glim test). Each
@@ -530,6 +532,18 @@ func Test(target string, opts TestOptions) (passed, failed int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	// Spec 6.4: glim test runs Go's race detector. It needs
+	// cgo and a C compiler, which a plain Windows install does
+	// not have, so probe once and fall back with a note rather
+	// than failing tests that are fine.
+	if goPath, goErr := resolveGoPath(opts.GoPath); goErr == nil {
+		if cacheRoot, cacheErr := resolveCacheRoot(opts.CacheRoot); cacheErr == nil {
+			opts.race = raceDetectorAvailable(goPath, cacheRoot)
+			if !opts.race {
+				fmt.Fprintln(opts.Stderr, "Note: Go's race detector is not available here (it needs a C compiler), so tests ran without it.")
+			}
+		}
+	}
 	for _, testFile := range testFiles {
 		ok, output := runOneTest(dir, testFile, info, opts)
 		if ok {
@@ -567,6 +581,7 @@ func runOneTest(dir, testFile string, info *ProjectInfo, opts TestOptions) (bool
 		Stderr:    &stderr,
 		CacheRoot: opts.CacheRoot,
 		GoPath:    opts.GoPath,
+		Race:      opts.race,
 	})
 	output := stdout.String() + stderr.String()
 	if err != nil {
@@ -577,4 +592,30 @@ func runOneTest(dir, testFile string, info *ProjectInfo, opts TestOptions) (bool
 		return false, output
 	}
 	return code == 0, output
+}
+
+// raceDetectorAvailable reports whether this Go toolchain can
+// build a program with -race here: it compiles a tiny probe
+// program into the cache folder. The persistent Go build cache
+// keeps repeat probes cheap.
+func raceDetectorAvailable(goPath, cacheRoot string) bool {
+	dir := filepath.Join(cacheRoot, "race-probe")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	probe := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(probe, []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		return false
+	}
+	exe := filepath.Join(dir, "probe")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	build := exec.Command(goPath, "build", "-race", "-o", exe, probe)
+	build.Env = append(os.Environ(),
+		"GOCACHE="+filepath.Join(cacheRoot, "go-build-cache"),
+		"CGO_ENABLED=1",
+		"GOTOOLCHAIN=local",
+	)
+	return build.Run() == nil
 }

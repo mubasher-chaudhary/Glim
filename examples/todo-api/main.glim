@@ -1,0 +1,44 @@
+-- The Todo API from the Glim spec (section 6.3), plus a root
+-- route and a get-one route. Run it with:
+--     glim run examples/todo-api
+-- Then, in another terminal:
+--     curl http://localhost:8080/
+--     curl -X POST "http://localhost:8080/todos?title=Buy+milk"
+--     curl http://localhost:8080/todos
+--     curl http://localhost:8080/todos/1
+-- Requests run at the same time, so Glim guards the shared
+-- todos and next_id values with a lock in the generated Go:
+-- concurrent posts cannot lose a todo or reuse an id.
+-- Set the PORT setting to listen somewhere other than 8080.
+use web
+use env
+
+a Todo has
+    Id number
+    Title text
+    Done = no
+
+todos = [] of Todo
+next_id = 1
+
+get "/"
+    give "Todo API is running. Try GET /todos, or POST /todos?title=Buy+milk"
+
+get "/todos"
+    give todos
+
+post "/todos" needs title
+    item = Todo Id next_id, Title title
+    add item to todos
+    add 1 to next_id
+    give item, status 201
+
+get "/todos/[id]"
+    id = number from param "id" or else 0
+    for todo in todos
+        if todo.Id = id then give todo
+    fail 404 "No todo with id [id]"
+
+port_text = get setting "PORT" or else "8080"
+port = number from port_text or else 8080
+start port
