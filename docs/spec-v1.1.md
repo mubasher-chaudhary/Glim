@@ -798,3 +798,56 @@ cache separately. The Todo API example
 suite: 200 concurrent posts mixed with 200 concurrent list
 reads against a race-detector build, asserting every post
 answers 201 with a unique id and the final list is complete.
+
+## 12. Phase 6 Implementation Notes (v0.0.5)
+
+Editor tools: `glim format`, `glim lsp`, and the VS Code
+extension in `editors/vscode`. Done when errors appear while
+typing in VS Code.
+
+**Formatter.** `glim format [file-or-folder]` formats in place
+(a folder means its `.glim` files); `--check` only reports and
+exits 1; `glim format -` formats standard input. The canonical
+style: 4-space indentation per block level, one space around
+operators and after commas, no space before commas, dots or
+index brackets, at most one blank line in a row, no trailing
+whitespace, a final newline, two spaces before a trailing
+comment. Comments and string contents (including
+`[interpolation]`) are preserved exactly. The formatter is
+line-based over the parsed block structure and refuses source
+that does not parse — every file is formatted in memory before
+any is written — so it cannot change a program's meaning.
+Formatting is idempotent, and every shipped example is already
+canonical (the test suite asserts formatting them is a no-op).
+
+**Language server.** `glim lsp` speaks JSON-RPC 2.0 over stdio
+with Content-Length framing and full document sync. Diagnostics
+come from the same lexer, parser and checker as `glim check`:
+the first error per project with its What and Fix in the
+message, shared-value warnings (section 6.4) at Warning
+severity, ranges in UTF-16 columns, Windows `file:///C:/...`
+URIs and CRLF documents handled. Checking is project-aware —
+opening or changing a file rechecks its whole project (entry
+plus siblings, open documents overlaying disk) and republishes
+diagnostics for every file, so cross-file errors appear and
+clear in both files. Completion offers keywords, snippets
+(route, group, task, loops, try/catch, web server), tasks,
+groups and variables with their signatures/types, and fields
+and methods after a dot; when the checker is failing mid-typing,
+names fall back to a declaration scan so completion keeps
+working in broken files. Hover shows task signatures (noting
+tasks that can fail), group fields, variable types and keyword
+help. Formatting reuses the `glim format` core. Quick fixes:
+add a missing `use <module>` line, and wrap an
+unhandled-failure line in try/catch.
+
+**VS Code extension.** `editors/vscode` has no npm
+dependencies: `extension.js` is a minimal LSP client spawning
+`glim lsp` (configurable via the `glim.path` setting) and
+wiring diagnostics, completion, hover, formatting and code
+actions into the VS Code API, alongside a TextMate grammar and
+language configuration (comments, brackets, indentation).
+`python editors/vscode/build-vsix.py` packages
+`glim-vscode-<version>.vsix` without npm; install it with
+`code --install-extension`. Marketplace publishing is Phase 7
+territory and out of scope here.

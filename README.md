@@ -29,7 +29,7 @@ the current one is tested on real Windows.
 | 3. Core language | Strict type checker, decisions, loops, lists, maps; `glim check`, `glim show-go` | v0.0.2 |
 | 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | v0.0.3 |
 | 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | v0.0.4 |
-| 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | Planned |
+| 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | v0.0.5 |
 | 7. Release | Upgrade and uninstall, code signing, docs | Planned |
 
 The full language design lives in [docs/spec-v1.1.md](docs/spec-v1.1.md).
@@ -283,6 +283,46 @@ explicit). `glim test` also builds test programs with Go's
 race detector when the machine supports it (it needs a C
 compiler); where it cannot, it prints a note and runs the
 tests without it, so a plain Windows install keeps working.
+
+## Phase 6: editor tools
+
+Errors now appear while you type.
+
+`glim format` rewrites `.glim` files in the canonical style —
+4-space indentation, consistent spacing, at most one blank line,
+comments and string contents untouched:
+
+```powershell
+glim format            # format the project folder in place
+glim format main.glim  # or one file
+glim format --check    # only report files that need formatting (exit 1)
+```
+
+It refuses files that do not parse, so formatting never changes
+what a program means, and formatting twice changes nothing the
+second time.
+
+`glim lsp` is a language server (JSON-RPC over stdio) speaking
+the same checker as `glim check`: diagnostics with the friendly
+What/Fix messages, completion (keywords, snippets, your tasks,
+groups, variables and fields after a dot), hover (task
+signatures, group fields, variable types), formatting, and
+quick fixes such as adding a missing `use web` line or wrapping
+an unhandled failure in try/catch. Any LSP editor can run it;
+the VS Code extension in
+[editors/vscode](editors/vscode) wires it up with no npm
+dependencies.
+
+Install the extension from the packaged `.vsix` (Glim itself
+must be installed first, the extension runs `glim lsp`):
+
+```powershell
+code --install-extension glim-vscode-0.0.5.vsix
+```
+
+Then open a `.glim` file and make a type mistake — it is
+underlined before you save. If `glim` is not on your PATH, set
+`glim.path` in VS Code settings to the full path of `glim.exe`.
 
 ## Build from source
 

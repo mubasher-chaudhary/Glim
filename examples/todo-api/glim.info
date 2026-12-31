@@ -1,4 +1,4 @@
 name "todo-api"
 version "0.1.0"
-glim "0.0.4"
+glim "0.0.5"
 entry "main.glim"
