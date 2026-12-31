@@ -594,3 +594,64 @@ To help the team ship v1 cleanly and quickly without scope creep:
 2. **Core Language Pass (Week 3–4):** Add variables, decisions, loops, lists, maps, `to` tasks, and `a ... has` groups with Go code generation.
 3. **Error Handling & Stdlib (Week 5–6):** Implement `try`/`catch`, `files`, `json`, `http`, `time`, `math`, `env`, `text`, and friendly error translation.
 4. **Concurrency & CLI Polish (Week 7–8):** Add `background`, channels, `glim format`, `glim show-go`, `glim lsp` with an editor extension, and publish the v1 docs site.
+
+---
+
+## 10. Phase 4 Implementation Notes (v0.0.3)
+
+Decisions made while building Phase 4 that the sections above do
+not spell out. They are part of the language as shipped in
+v0.0.3; `use web` (section 4.1) and the `use go` escape hatch are
+recognised but not implemented yet, and report that in plain
+words instead of running.
+
+**`expect`.** `expect <yes/no check>` is a test assertion, not a
+failure: when the check is no, the program stops and reports
+`expectation failed in <file> on line <n>`, even inside `try`.
+`glim test` builds on it.
+
+**Multiple files.** A program is an entry file plus the sibling
+`.glim` files in the same folder, excluding `*_test.glim`. The
+entry is `main.glim`, or the `entry` named in `glim.info` when a
+folder is given. Tasks, groups, methods and `keep` constants may
+live in any file; top-level statements that run belong in the
+entry file only, and one anywhere else is an error naming its
+file. Each file lists its own `use` lines. Running a named file
+that is neither `main.glim` nor the `glim.info` entry runs just
+that file, so standalone examples can share a folder.
+
+**CLI details.** `glim new <name>` creates `main.glim` and
+`glim.info`, and refuses a folder that already holds files.
+`glim run`, `check`, `show-go` and `build` accept a file or a
+folder, defaulting to the current folder. `glim build` compiles
+to `build/<name>.exe` on Windows and `build/<name>` elsewhere
+(name from `glim.info`, else the folder or file name), keeping
+the generated Go beside it as `build/<name>.go`. `glim test
+[folder]` runs each `*_test.glim` file as its own entry with the
+project's declaration files available and the program's entry
+file left out, prints pass/fail per file with a summary, and
+exits 1 when any test fails. The run cache key covers every
+file in the program; a single-file program keeps its original
+key.
+
+**Standard module semantics.** The phrases that can fail — and so
+must be handled under section 3.11 — are `read file`, `write` /
+`append` / `delete file`, `turn ... into json`, `read json`,
+`fetch`, `send ... to url`, and `get setting` (a missing or
+empty setting fails, so `or else` supplies the default). `file
+... exists` gives yes/no and never fails; writing does not
+create folders. JSON is written indented, with group fields in
+snake_case; `read json x as User` and `as list of User` are both
+supported, a field the json leaves out keeps its group default
+for a single group and the zero value inside a list. `fetch` is
+a GET and `send` is a POST (json text is labelled
+`application/json`, other text `text/plain`); both wait at most
+30 seconds, and a status of 400 or more fails with the status
+and the start of the reply. `now` and `today` (local midnight)
+are time values, written `2006-01-02 15:04:05` by `say` and
+interpolation; `format time <value> as "<layout>"` uses Go's
+reference-date layout. `wait` also accepts milliseconds,
+minutes and hours. `round` gives a whole number, `square root
+of` gives a decimal (a negative input gives NaN), and `random
+between A and B` includes both ends, giving a whole number for
+whole-number ends and a decimal otherwise.

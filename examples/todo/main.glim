@@ -1,0 +1,23 @@
+-- A scripted todo run: add todos, save them to todos.json, load
+-- them back, print them, mark the first one done, and save again.
+-- Run it with: glim run examples/todo
+-- Build it with: glim build examples/todo
+-- Test it with: glim test examples/todo
+todos = [] of Todo
+todos = add_todo todos, "Buy milk"
+todos = add_todo todos, "Write Glim docs"
+todos = add_todo todos, "Ship Phase 4"
+
+try
+    save_todos todos
+    loaded = load_todos
+    say "Loaded [loaded.length] todos from todos.json:"
+    for todo in loaded
+        say describe todo
+    loaded = mark_done loaded, 1
+    save_todos loaded
+    say "Marked the first todo done and saved again:"
+    for todo in loaded
+        say describe todo
+catch problem
+    say "Something went wrong: [problem]"

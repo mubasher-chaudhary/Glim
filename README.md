@@ -27,7 +27,7 @@ the current one is tested on real Windows.
 | 1. Install | Windows installer, PATH setup, Go check-or-download, `glim -v` | v0.0.1 |
 | 2. First run | Lexer, parser, Go generator for `say`, variables and math; `glim run` | v0.0.1 |
 | 3. Core language | Strict type checker, decisions, loops, lists, maps; `glim check`, `glim show-go` | v0.0.2 |
-| 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | Planned |
+| 4. Full programs | Tasks, groups, failures, multiple files, standard modules; `glim new`, `build`, `test` | v0.0.3 |
 | 5. Web and concurrency | `use web`, `needs`, `background`, `together`, channels | Planned |
 | 6. Editor tools | `glim format`, `glim lsp`, VS Code extension | Planned |
 | 7. Release | Upgrade and uninstall, code signing, docs | Planned |
@@ -98,6 +98,89 @@ glim show-go main.glim   # print the Go code Glim generates
 ```
 
 See [examples/phase3.glim](examples/phase3.glim) for a full tour.
+
+## Phase 4: full programs
+
+Tasks (`to`), groups (`a ... has`), methods, failures (`fail`,
+`try`/`catch`, `or else`), `ask`, conversions (`number from x`)
+and `expect` checks:
+
+```glim
+a User has
+    Name text
+    Email text
+    IsAdmin = no
+
+to User.describe
+    give "[Name] ([Email])"
+
+to divide a decimal, b decimal
+    if b = 0 then fail "Cannot divide by zero"
+    give a / b
+
+ali = User Name "Ali", Email "ali@example.com"
+say ali.describe
+safe = divide 10.0, 2.0 or else 0.0
+say safe
+```
+
+A call that can fail must be handled — inside `try`, with
+`or else`, or inside a task, which passes the failure to its
+caller. The checker reports an unhandled failure before the
+program runs.
+
+Standard modules are opt-in with one `use` line per file:
+`files`, `json`, `http`, `time`, `math`, `env` and `text`
+(`use web` arrives in Phase 5):
+
+```glim
+use files
+use json
+use env
+use text
+
+port = get setting "PORT" or else "8080"
+content = read file "config.txt" or else ""
+say uppercase of content
+```
+
+Each file lists the modules it uses. `now` and `today` are
+time values:
+`format time now as "2006-01-02"` writes one as text.
+
+### Projects: multiple files, new, build, test
+
+```powershell
+glim new my-app     # starter folder: main.glim + glim.info
+cd my-app
+glim run            # run the project in this folder
+glim build          # standalone program in build\ (build/my-app.exe on Windows)
+glim test           # run every *_test.glim file
+```
+
+A program is an entry file (`main.glim`, or the entry named in
+`glim.info`) plus the sibling `.glim` files in the same folder.
+Tasks, groups, methods and `keep` constants may live in any
+file; the statements that run belong in the entry file. Test
+files end in `_test.glim`, hold `expect` checks, and run with
+the project's declaration files available (the entry file itself
+is left out, so tests do not run the program).
+
+`glim run`, `check`, `show-go` and `build` accept a `.glim` file
+or a project folder. A named file that is not `main.glim` or the
+`glim.info` entry runs on its own, so standalone examples can
+share a folder.
+
+See [examples/todo](examples/todo) for a full program: a `Todo`
+group and tasks in `todos.glim`, the scripted run in
+`main.glim`, saving and loading `todos.json` with `use files`
+and `use json`, plus `todo_test.glim`:
+
+```powershell
+glim run examples/todo
+glim build examples/todo
+glim test examples/todo
+```
 
 ## Build from source
 
