@@ -138,9 +138,10 @@ type presetState struct {
 	globals map[string]Type
 }
 
-// knownModules are the use lines Glim recognises (spec 4.2). The
-// phrases themselves arrive in Step 4 (web in a later phase); the
-// use lines and missing-use errors are checked now.
+// knownModules are the use lines Glim recognises (spec 4.2).
+// files, json, http, time, math, env and text are implemented
+// (modules.go); web arrives in the web phase and use go is a
+// recognised escape hatch that is not implemented yet.
 var knownModules = []string{"web", "files", "json", "http", "time", "math", "env", "text", "go"}
 
 // run is one inference pass. It returns what it learned, whether
@@ -302,6 +303,11 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 			fmt.Sprintf("use %s does not take a path.", st.Module),
 			fmt.Sprintf("Write it on its own: use %s", st.Module))
 	}
+	if st.Module == "go" {
+		return c.errorAt(st.Line, st.Column,
+			"use go is recognised, but the Go escape hatch is not implemented yet; it arrives in a later phase.",
+			"Remove this use line for now. The built-in modules are: files, json, http, time, math, env, text.")
+	}
 	c.uses[st.Module] = true
 	c.info.Uses = append(c.info.Uses, st.Module)
 	return nil
@@ -343,6 +349,8 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 		return simple(Text), nil
 	case "bool":
 		return simple(Bool), nil
+	case "time":
+		return simple(Time), nil
 	case "list":
 		if ref.Elem == nil {
 			return Type{}, c.errorAt(ref.Line, ref.Column,
@@ -358,8 +366,8 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 	if _, ok := c.groups[ref.Name]; ok {
 		return groupType(ref.Name), nil
 	}
-	candidates := append([]string{"number", "decimal", "text", "bool"}, c.groupOrder...)
-	fix := "Glim types are written as words: number, decimal, text, bool, a group name like User, or list of text."
+	candidates := append([]string{"number", "decimal", "text", "bool", "time"}, c.groupOrder...)
+	fix := "Glim types are written as words: number, decimal, text, bool, time, a group name like User, or list of text."
 	if suggestion := closestName(ref.Name, candidates); suggestion != "" {
 		fix = fmt.Sprintf("Did you mean %q? %s", suggestion, fix)
 	}
@@ -1113,6 +1121,11 @@ func (c *checker) exprCanFail(expr parser.Expression, handled bool) bool {
 		}
 	case *parser.Ask:
 		return c.exprCanFail(e.Prompt, handled)
+	case *parser.ModulePhrase:
+		if c.argsCanFail(e.Args, handled) {
+			return true
+		}
+		return !handled && modulePhraseCanFail(e)
 	}
 	return false
 }
@@ -1339,6 +1352,9 @@ func (c *checker) checkExprStatement(st *parser.ExprStatement, s *scope) error {
 			return nil
 		}
 		if _, isMethod := value.Value.(*parser.MethodCall); isMethod {
+			return nil
+		}
+		if _, isPhrase := value.Value.(*parser.ModulePhrase); isPhrase {
 			return nil
 		}
 		return c.errorAt(st.Line, st.Column,
@@ -1850,8 +1866,10 @@ func (c *checker) containsFailure(expr parser.Expression) bool {
 		return true
 	}
 	switch e := expr.(type) {
-	case *parser.Index, *parser.ModulePhrase:
+	case *parser.Index:
 		return true
+	case *parser.ModulePhrase:
+		return modulePhraseCanFail(e) || c.argsContainFailure(e.Args)
 	case *parser.Property:
 		if e.Name == "first" || e.Name == "last" {
 			if info := c.info.Properties[e]; info == nil || info.Kind == PropertyBuiltin {
@@ -1911,28 +1929,6 @@ func (c *checker) argsContainFailure(args []parser.Expression) bool {
 		}
 	}
 	return false
-}
-
-// checkModulePhrase validates use lines now; the phrases
-// themselves are implemented in Step 4 (web in a later phase).
-func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResult, error) {
-	if !c.uses[e.Module] {
-		return exprResult{}, c.errorAt(e.Line, e.Column,
-			fmt.Sprintf("%s needs the %s module, which this file does not use yet.", e.Phrase, e.Module),
-			fmt.Sprintf("Add use %s at the very top of the file.", e.Module))
-	}
-	for _, arg := range e.Args {
-		if _, err := c.checkExpr(arg, s); err != nil {
-			return exprResult{}, err
-		}
-	}
-	when := "Step 4 of Phase 4"
-	if e.Module == "web" {
-		when = "the web phase"
-	}
-	return exprResult{}, c.errorAt(e.Line, e.Column,
-		fmt.Sprintf("%s is recognised, but the %s module is not implemented yet; it arrives in %s.", e.Phrase, e.Module, when),
-		"The use line is correct. For now, remove this line or keep it ready for that step.")
 }
 
 // groupComparable reports whether group values can be compared

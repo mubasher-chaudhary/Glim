@@ -355,6 +355,10 @@ type parser struct {
 	// say total - 1, say names[1].
 	taskHasInputs   map[string]bool
 	methodHasInputs map[string]bool
+	// Words that end a module-phrase input, set while parsing one:
+	// in turn ali into json, ali is a variable, not a call taking
+	// into as an input. See parseModulePhrase.
+	phraseStops map[string]bool
 }
 
 // Parse lexes and parses source from file into a Program.
@@ -601,6 +605,17 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A phrase on its own line may carry or else to absorb
+		// its failure: write "hi" to file "x.txt" or else ""
+		if p.current().Type == lexer.Or && p.peekAt(1).Type == lexer.Else {
+			orTok := p.advance()
+			p.advance() // else
+			fallback, err := p.parseExpr(2, true)
+			if err != nil {
+				return nil, err
+			}
+			value = &OrElse{Value: value, Fallback: fallback, Line: orTok.Line, Column: orTok.Column}
+		}
 		return &ExprStatement{Value: value, Line: start.Line, Column: start.Column}, nil
 	}
 
@@ -666,7 +681,7 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 			next.Type == lexer.LBracket || next.Type == lexer.LParen ||
 			next.Type == lexer.Yes || next.Type == lexer.No ||
 			next.Type == lexer.Ask ||
-			(isTypeWord(name.Literal) && next.Type == lexer.From)
+			(isTypeWord(name.Literal) && name.Literal != "time" && name.Literal != "bool" && next.Type == lexer.From)
 		if isCall {
 			p.pos-- // back to the name, parse the call as an expression
 			value, err := p.parseExpression()
@@ -1079,7 +1094,7 @@ func (p *parser) parsePostfix() (Expression, error) {
 			// result, so [ and - only start method inputs for a
 			// method the file defines with inputs.
 			next := p.current()
-			if canStartArg(next) &&
+			if canStartArg(next) && !p.phraseStops[next.Literal] &&
 				(!p.knownMethods[name.Literal] && next.Type != lexer.LBracket && next.Type != lexer.Minus ||
 					p.methodHasInputs[name.Literal]) {
 				args, err := p.parseCallArgs()
@@ -1166,7 +1181,7 @@ func (p *parser) parsePrimary() (Expression, error) {
 // call, so the checker can suggest the closest task name.
 func (p *parser) parseIdentPrimary() (Expression, error) {
 	tok := p.current()
-	if isTypeWord(tok.Literal) && tok.Literal != "bool" && p.peekAt(1).Type == lexer.From {
+	if isTypeWord(tok.Literal) && tok.Literal != "bool" && tok.Literal != "time" && p.peekAt(1).Type == lexer.From {
 		p.advance() // number / decimal / text
 		p.advance() // from
 		if !canStartArg(p.current()) {
@@ -1203,7 +1218,8 @@ func (p *parser) parseIdentPrimary() (Expression, error) {
 		}
 		return &Call{Name: tok.Literal, Args: args, Line: tok.Line, Column: tok.Column}, nil
 	}
-	if canStartArg(next) && next.Type != lexer.LBracket && next.Type != lexer.Minus {
+	if canStartArg(next) && next.Type != lexer.LBracket && next.Type != lexer.Minus &&
+		!p.phraseStops[next.Literal] {
 		args, err := p.parseCallArgs()
 		if err != nil {
 			return nil, err

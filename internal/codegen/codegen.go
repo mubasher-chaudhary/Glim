@@ -46,6 +46,13 @@ type generator struct {
 	needsErrors  bool
 	needsBufio   bool
 	needsStrconv bool
+	needsJSON    bool
+	needsHTTP    bool
+	needsTime    bool
+	needsMath    bool
+	needsRand    bool
+	needsIO      bool
+	needsBytes   bool
 	helpers      map[string]bool
 	repeatCount  int
 	tempCount    int
@@ -72,6 +79,7 @@ func Generate(file, source string, program *parser.Program) (string, error) {
 // GenerateChecked produces formatted Go for an already-checked program.
 func GenerateChecked(program *parser.Program, info *checker.Info) (string, error) {
 	g := &generator{info: info, helpers: map[string]bool{}, mutates: map[string]bool{}}
+	g.noteInfoTypes()
 	g.computeMutates(program)
 
 	// Declarations and hoisted top-level variables come first,
@@ -148,6 +156,27 @@ func (g *generator) imports() []string {
 	if g.needsStrconv {
 		imports = append(imports, "strconv")
 	}
+	if g.needsJSON {
+		imports = append(imports, "encoding/json")
+	}
+	if g.needsHTTP {
+		imports = append(imports, "net/http")
+	}
+	if g.needsTime {
+		imports = append(imports, "time")
+	}
+	if g.needsMath {
+		imports = append(imports, "math")
+	}
+	if g.needsRand {
+		imports = append(imports, "math/rand/v2")
+	}
+	if g.needsIO {
+		imports = append(imports, "io")
+	}
+	if g.needsBytes {
+		imports = append(imports, "bytes")
+	}
 	sort.Strings(imports)
 	return imports
 }
@@ -176,6 +205,32 @@ func (g *generator) useHelper(name string) {
 		g.needsFmt = true
 	case "glimYesNo":
 		// No imports needed.
+	case "glimReadFile", "glimWriteFile", "glimAppendFile",
+		"glimDeleteFile", "glimFileExists", "glimGetSetting":
+		g.needsOs = true
+		g.needsFmt = true
+	case "glimToJSON", "glimReadJSON":
+		g.needsJSON = true
+		g.needsFmt = true
+	case "glimFetch":
+		g.useHelper("glimHTTPResult")
+		g.needsHTTP = true
+		g.needsTime = true
+	case "glimSend":
+		g.useHelper("glimHTTPResult")
+		g.needsHTTP = true
+		g.needsTime = true
+		g.needsBytes = true
+		g.needsStrings = true
+	case "glimHTTPResult":
+		g.needsHTTP = true
+		g.needsIO = true
+		g.needsFmt = true
+		g.needsStrings = true
+	case "glimToday", "glimTimeText":
+		g.needsTime = true
+	case "glimRandomNumber", "glimRandomDecimal":
+		g.needsRand = true
 	default:
 		g.needsFmt = true
 		g.needsOs = true
@@ -201,14 +256,20 @@ func goName(name string) string {
 		"interface", "map", "package", "range", "return", "select",
 		"struct", "switch", "type", "var",
 		"fmt", "os", "strings", "utf8", "main", "errors", "bufio",
-		"strconv", "reflect",
+		"strconv", "reflect", "json", "http", "time", "math", "rand",
+		"io", "bytes",
 		"glimAt", "glimSetAt", "glimFirst", "glimLast", "glimMapAt",
 		"glimRemove", "glimContains", "glimHasKey", "glimIsEmpty",
 		"glimLength", "glimIndex", "glimAsk", "glimInput",
 		"glimNumberFromText", "glimDecimalFromText", "glimYesNo",
 		"glimAtErr", "glimFirstErr", "glimLastErr", "glimMapAtErr",
 		"glimIndexErr", "glimDivide", "glimMod", "glimTextFrom",
-		"glimNumberFromAny", "glimDecimalFromAny":
+		"glimNumberFromAny", "glimDecimalFromAny",
+		"glimReadFile", "glimWriteFile", "glimAppendFile",
+		"glimDeleteFile", "glimFileExists", "glimToJSON",
+		"glimReadJSON", "glimFetch", "glimSend", "glimHTTPResult",
+		"glimGetSetting", "glimToday", "glimTimeText",
+		"glimRandomNumber", "glimRandomDecimal":
 		return name + "_"
 	}
 	if strings.HasPrefix(name, "_glim") {
@@ -285,7 +346,12 @@ func (g *generator) statement(b *strings.Builder, stmt parser.Statement, level i
 		}
 		g.emitPrelude(b, level, value.prelude)
 		g.needsFmt = true
-		g.line(b, level, fmt.Sprintf("fmt.Println(%s)", value.code))
+		code := value.code
+		if g.info.ExprTypes[s.Value].Kind == checker.Time {
+			g.useHelper("glimTimeText")
+			code = fmt.Sprintf("glimTimeText(%s)", code)
+		}
+		g.line(b, level, fmt.Sprintf("fmt.Println(%s)", code))
 		return nil
 
 	case *parser.AssignStatement:

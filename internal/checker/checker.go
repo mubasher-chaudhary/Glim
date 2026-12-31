@@ -45,6 +45,7 @@ const (
 	Nothing
 	Any   // a map value that mixes types
 	Group // a group value; Name holds the group name, e.g. User
+	Time  // a moment in time (use time: now, today); Go time.Time
 )
 
 // Type is one Glim type. Elem is the list element type or the map
@@ -85,6 +86,8 @@ func (t Type) String() string {
 		return "anything"
 	case Group:
 		return t.Name
+	case Time:
+		return "time"
 	}
 	return "unknown"
 }
@@ -106,6 +109,8 @@ func (t Type) GoType() string {
 		return "map[" + t.Key.GoType() + "]" + t.Elem.GoType()
 	case Group:
 		return t.Name
+	case Time:
+		return "time.Time"
 	case Any, Nothing:
 		return "any"
 	}

@@ -70,7 +70,7 @@ func (g *generator) errTemp() string {
 
 // zeroCode is the Go zero value for a Glim type, used when a task
 // or closure returns a failure instead of a value.
-func zeroCode(typ checker.Type) string {
+func (g *generator) zeroCode(typ checker.Type) string {
 	switch typ.Kind {
 	case checker.Number, checker.Decimal:
 		return "0"
@@ -80,8 +80,61 @@ func zeroCode(typ checker.Type) string {
 		return "false"
 	case checker.Group:
 		return typ.Name + "{}"
+	case checker.Time:
+		g.needsTime = true
+		return "time.Time{}"
 	default:
 		return "nil"
+	}
+}
+
+// noteType records the imports a type needs wherever it appears
+// in generated code (a time value needs the time package).
+func (g *generator) noteType(typ checker.Type) {
+	if typ.Kind == checker.Time {
+		g.needsTime = true
+	}
+	if typ.Elem != nil {
+		g.noteType(*typ.Elem)
+	}
+	if typ.Key != nil {
+		g.noteType(*typ.Key)
+	}
+}
+
+// noteInfoTypes scans everything the checker resolved, so a type
+// that only appears in a signature or a field still imports what
+// it needs.
+func (g *generator) noteInfoTypes() {
+	for _, typ := range g.info.ExprTypes {
+		g.noteType(typ)
+	}
+	for _, typ := range g.info.AssignTypes {
+		g.noteType(typ)
+	}
+	for _, typ := range g.info.GlobalTypes {
+		g.noteType(typ)
+	}
+	for _, group := range g.info.Groups {
+		for _, field := range group.Fields {
+			g.noteType(field.Type)
+		}
+	}
+	noteSig := func(sig *checker.TaskSig) {
+		for _, input := range sig.Inputs {
+			g.noteType(input.Type)
+		}
+		if sig.ReturnType != nil {
+			g.noteType(*sig.ReturnType)
+		}
+	}
+	for _, sig := range g.info.Tasks {
+		noteSig(sig)
+	}
+	for _, methods := range g.info.Methods {
+		for _, sig := range methods {
+			noteSig(sig)
+		}
 	}
 }
 
@@ -104,7 +157,7 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 	case ctxCapture:
 		return []string{
 			fmt.Sprintf("if %s != nil {", errVar),
-			fmt.Sprintf("\treturn %s, %s", zeroCode(*ctx.returnType), errVar),
+			fmt.Sprintf("\treturn %s, %s", g.zeroCode(*ctx.returnType), errVar),
 			"}",
 		}
 	case ctxTask:
@@ -115,7 +168,7 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 			if ctx.sig.ReturnType != nil {
 				return []string{
 					fmt.Sprintf("if %s != nil {", errVar),
-					fmt.Sprintf("\treturn %s, %s", zeroCode(*ctx.sig.ReturnType), errVar),
+					fmt.Sprintf("\treturn %s, %s", g.zeroCode(*ctx.sig.ReturnType), errVar),
 					"}",
 				}
 			}
@@ -260,9 +313,9 @@ func (g *generator) taskFunc(b *strings.Builder, decl *parser.TaskDecl) error {
 	// to Go's own flow check.
 	if sig.ReturnType != nil && !bodyDefinitelyReturns(decl.Body) {
 		if sig.CanFail {
-			g.line(b, 1, fmt.Sprintf("return %s, nil", zeroCode(*sig.ReturnType)))
+			g.line(b, 1, fmt.Sprintf("return %s, nil", g.zeroCode(*sig.ReturnType)))
 		} else {
-			g.line(b, 1, fmt.Sprintf("return %s", zeroCode(*sig.ReturnType)))
+			g.line(b, 1, fmt.Sprintf("return %s", g.zeroCode(*sig.ReturnType)))
 		}
 	}
 	if sig.ReturnType == nil && sig.CanFail && !bodyDefinitelyReturns(decl.Body) {
@@ -685,11 +738,11 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			g.line(b, level, fmt.Sprintf("goto %s", ctx.catchLabel))
 		case ctxCapture:
 			g.needsErrors = true
-			g.line(b, level, fmt.Sprintf("return %s, %s", zeroCode(*ctx.returnType), errCode))
+			g.line(b, level, fmt.Sprintf("return %s, %s", g.zeroCode(*ctx.returnType), errCode))
 		case ctxTask:
 			g.needsErrors = true
 			if ctx.sig != nil && ctx.sig.ReturnType != nil {
-				g.line(b, level, fmt.Sprintf("return %s, %s", zeroCode(*ctx.sig.ReturnType), errCode))
+				g.line(b, level, fmt.Sprintf("return %s, %s", g.zeroCode(*ctx.sig.ReturnType), errCode))
 			} else {
 				g.line(b, level, fmt.Sprintf("return %s", errCode))
 			}
@@ -817,7 +870,7 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		if typ.Kind == checker.Nothing || typ.Kind == checker.Unknown {
 			return compiled{code: "nil"}, nil
 		}
-		return compiled{code: zeroCode(typ)}, nil
+		return compiled{code: g.zeroCode(typ)}, nil
 	case *parser.Variable:
 		if e.Name == "self" && g.receiverGroup != "" {
 			if g.mutates[g.receiverGroup+"."+g.currentMethodName()] {
@@ -883,9 +936,7 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 	case *parser.OrElse:
 		return g.orElseExpr(e)
 	case *parser.ModulePhrase:
-		// The checker reports module phrases as not implemented
-		// yet (Step 4), so this is only a safety net.
-		return compiled{}, fmt.Errorf("glim: the %s module phrase %q is recognised but not implemented yet", e.Module, e.Phrase)
+		return g.modulePhrase(e)
 	}
 	return compiled{}, fmt.Errorf("glim bug: unknown expression type %T", expr)
 }
@@ -1108,6 +1159,9 @@ func (g *generator) stringLiteral(e *parser.StringLiteral) (compiled, error) {
 		switch typ.Kind {
 		case checker.Text:
 			codes = append(codes, value.code)
+		case checker.Time:
+			g.useHelper("glimTimeText")
+			codes = append(codes, fmt.Sprintf("glimTimeText(%s)", value.code))
 		case checker.Bool:
 			g.needsFmt = true
 			codes = append(codes, fmt.Sprintf("fmt.Sprint(%s)", value.code))
@@ -1479,6 +1533,10 @@ func (g *generator) conversionExpr(e *parser.Conversion) (compiled, error) {
 			g.useHelper("glimYesNo")
 			value.code = fmt.Sprintf("glimYesNo(%s)", value.code)
 			return value, nil
+		case checker.Time:
+			g.useHelper("glimTimeText")
+			value.code = fmt.Sprintf("glimTimeText(%s)", value.code)
+			return value, nil
 		case checker.Any, checker.Unknown:
 			g.useHelper("glimTextFrom")
 			g.useHelper("glimYesNo")
@@ -1549,6 +1607,11 @@ func (g *generator) orElseExpr(e *parser.OrElse) (compiled, error) {
 		return compiled{}, err
 	}
 	valueCode := convert(value.code, g.info.ExprTypes[e.Value], resultType)
+	if valueCode == "" {
+		// A phrase or task that gives nothing, with or else
+		// absorbing its failure: the fallback is the value.
+		valueCode = g.zeroCode(resultType)
+	}
 	fallbackCode := convert(fallback.code, g.info.ExprTypes[e.Fallback], resultType)
 
 	var prelude []string

@@ -237,18 +237,20 @@ type OrElse struct {
 }
 
 // ModulePhrase is a standard-library phrase such as read file "x"
-// (use files) or fetch "https://..." (use http). The phrases are
-// recognised now so the checker can ask for the missing use line;
-// implementing them is Step 4 of Phase 4. Body is set only for web
-// routes, which arrive with use web in a later phase.
+// (use files) or fetch "https://..." (use http). The checker asks
+// for the missing use line when a file uses a phrase without it.
+// Extra holds the wait unit (seconds, ...) and, for read json, the
+// written type; ExtraType is that type parsed. Body is set only
+// for web routes, which arrive with use web in a later phase.
 type ModulePhrase struct {
-	Module string // the use line this phrase needs: files, http, ...
-	Phrase string // the phrase as written, e.g. "read file"
-	Args   []Expression
-	Extra  string // e.g. the group name in read json x as User
-	Body   []Statement
-	Line   int
-	Column int
+	Module    string // the use line this phrase needs: files, http, ...
+	Phrase    string // the phrase as written, e.g. "read file"
+	Args      []Expression
+	Extra     string
+	ExtraType *TypeRef // read json x as User / as list of User
+	Body      []Statement
+	Line      int
+	Column    int
 }
 
 func (*Call) expression()           {}
@@ -271,7 +273,7 @@ func isCapitalName(name string) bool {
 // isTypeWord reports whether a word names a built-in type.
 func isTypeWord(word string) bool {
 	switch word {
-	case "number", "decimal", "text", "bool":
+	case "number", "decimal", "text", "bool", "time":
 		return true
 	}
 	return false
@@ -756,7 +758,16 @@ func (p *parser) modulePhraseAt() (module, phrase string, ok bool) {
 			return "json", "turn into json", true
 		}
 	case "file":
-		if next.Type == lexer.String {
+		// file "config.txt" exists, file path exists, and
+		// file config.Path exists. A plain variable called file
+		// (file = "...", say file) is not a phrase.
+		if (next.Type == lexer.String || next.Type == lexer.Ident) &&
+			p.peekAt(2).Type == lexer.Ident && p.peekAt(2).Literal == "exists" {
+			return "files", "file exists", true
+		}
+		if next.Type == lexer.Ident && p.peekAt(2).Type == lexer.Dot &&
+			p.peekAt(3).Type == lexer.Ident &&
+			p.peekAt(4).Type == lexer.Ident && p.peekAt(4).Literal == "exists" {
 			return "files", "file exists", true
 		}
 	case "write", "append":
@@ -782,13 +793,50 @@ func (p *parser) modulePhraseAt() (module, phrase string, ok bool) {
 		if next.Type == lexer.Int || next.Type == lexer.Decimal || next.Type == lexer.Ident {
 			return "time", "wait", true
 		}
+	case "send":
+		// send "..." to url "..." — only when to url follows on
+		// the same line, so a task called send still works and
+		// the channel form (send x to inbox, a later phase) is
+		// not mistaken for http.
+		for i := 1; ; i++ {
+			tok := p.peekAt(i)
+			if tok.Type == lexer.Newline || tok.Type == lexer.EOF || tok.Type == lexer.Dedent {
+				break
+			}
+			if tok.Type == lexer.To {
+				after := p.peekAt(i + 1)
+				if after.Type == lexer.Ident && after.Literal == "url" {
+					return "http", "send to url", true
+				}
+			}
+		}
+	case "square":
+		if nextIs("root") {
+			return "math", "square root of", true
+		}
+	case "random":
+		if nextIs("between") {
+			return "math", "random between", true
+		}
+	case "format":
+		if nextIs("time") {
+			return "time", "format time", true
+		}
+	case "now", "today":
+		// now and today are the time module's values. An
+		// assignment (now = ...) or a task with that name is
+		// not a phrase.
+		if next.Type != lexer.Assign && !p.knownTasks[name.Literal] {
+			return "time", name.Literal, true
+		}
 	}
 	return "", "", false
 }
 
-// parseModulePhrase parses a recognised standard-library phrase.
-// The checker reports a missing use line now; Step 4 implements
-// the phrases themselves.
+// parseModulePhrase parses a recognised standard-library phrase
+// (spec 4.2). Each phrase takes plain values (parseUnary), so
+// uppercase of name + "!" adds to the result; write/append/send
+// and wait take a fuller expression before their closing words.
 func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 	start := p.advance() // the first word of the phrase
 	node := &ModulePhrase{Module: module, Phrase: phrase, Line: start.Line, Column: start.Column}
@@ -799,6 +847,19 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 		}
 		node.Args = append(node.Args, value)
 		return nil
+	}
+	// argStopping parses an input that ends at one of the
+	// phrase's own words, so turn ali into json and
+	// file path exists read ali/path as variables, not calls.
+	argStopping := func(words ...string) error {
+		saved := p.phraseStops
+		p.phraseStops = map[string]bool{}
+		for _, word := range words {
+			p.phraseStops[word] = true
+		}
+		err := arg()
+		p.phraseStops = saved
+		return err
 	}
 	word := func(want, example string) error {
 		tok := p.current()
@@ -828,6 +889,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 				return nil, err
 			}
 			node.Extra = typ.String()
+			node.ExtraType = typ
 		}
 	case "fetch", "round", "trim":
 		if err := arg(); err != nil {
@@ -839,7 +901,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			return nil, err
 		}
 	case "split":
-		if err := arg(); err != nil {
+		if err := argStopping("by"); err != nil {
 			return nil, err
 		}
 		if err := word("by", "split names by \",\""); err != nil {
@@ -849,7 +911,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			return nil, err
 		}
 	case "join":
-		if err := arg(); err != nil {
+		if err := argStopping("with"); err != nil {
 			return nil, err
 		}
 		if err := word("with", "join names with \", \""); err != nil {
@@ -864,7 +926,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			return nil, err
 		}
 	case "turn into json":
-		if err := arg(); err != nil {
+		if err := argStopping("into"); err != nil {
 			return nil, err
 		}
 		if err := word("into", "turn user into json"); err != nil {
@@ -874,7 +936,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			return nil, err
 		}
 	case "file exists":
-		if err := arg(); err != nil {
+		if err := argStopping("exists"); err != nil {
 			return nil, err
 		}
 		if err := word("exists", "file \"config.txt\" exists"); err != nil {
@@ -899,14 +961,87 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			return nil, err
 		}
 	case "wait":
-		if err := arg(); err != nil {
+		// wait delay + 1 seconds: the amount is an expression
+		// that stops at the unit word.
+		amount, err := p.parseExpr(2, true)
+		if err != nil {
 			return nil, err
 		}
+		node.Args = append(node.Args, amount)
 		unit := p.current()
 		if unit.Type == lexer.Ident {
 			node.Extra = unit.Literal
 			p.advance()
 		}
+	case "send to url":
+		value, err := p.parseExpr(2, true)
+		if err != nil {
+			return nil, err
+		}
+		node.Args = append(node.Args, value)
+		if p.current().Type != lexer.To {
+			return nil, p.errorAt(p.current(),
+				"I expected the words to url here.",
+				"Write it like: send \"hello\" to url \"https://example.com\"")
+		}
+		p.advance() // to
+		if err := word("url", "send \"hello\" to url \"https://example.com\""); err != nil {
+			return nil, err
+		}
+		if err := arg(); err != nil {
+			return nil, err
+		}
+	case "square root of":
+		if err := word("root", "square root of 16"); err != nil {
+			return nil, err
+		}
+		if p.current().Type != lexer.Of {
+			return nil, p.errorAt(p.current(),
+				"I expected the word of here.",
+				"Write it like: square root of 16")
+		}
+		p.advance() // of
+		if err := arg(); err != nil {
+			return nil, err
+		}
+	case "random between":
+		if err := word("between", "random between 1 and 10"); err != nil {
+			return nil, err
+		}
+		// The low end stops at the word and: parseExpr with a
+		// minimum precedence above and (3) leaves it for us.
+		low, err := p.parseExpr(4, true)
+		if err != nil {
+			return nil, err
+		}
+		node.Args = append(node.Args, low)
+		if p.current().Type != lexer.And {
+			return nil, p.errorAt(p.current(),
+				"I expected the word and here.",
+				"Write it like: random between 1 and 10")
+		}
+		p.advance() // and
+		if err := arg(); err != nil {
+			return nil, err
+		}
+	case "format time":
+		if err := word("time", "format time now as \"2006-01-02\""); err != nil {
+			return nil, err
+		}
+		if err := arg(); err != nil {
+			return nil, err
+		}
+		if p.current().Type != lexer.As {
+			return nil, p.errorAt(p.current(),
+				"I expected the word as here.",
+				"Write it like: format time now as \"2006-01-02\"")
+		}
+		p.advance() // as
+		if err := arg(); err != nil {
+			return nil, err
+		}
+	case "now", "today":
+		// No inputs: the phrase is the value itself.
 	}
 	return node, nil
 }
