@@ -33,6 +33,20 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
+AppContact={#MyAppURL}/issues
+AppComments=Write it like you say it. Simple English in, fast native programs out.
+AppReadmeFile={#MyAppURL}#readme
+LicenseFile=..\LICENSE
+SetupIconFile=..\assets\glim.ico
+WizardImageFile=..\assets\wizard.bmp
+WizardSmallImageFile=..\assets\wizard-small.bmp
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription=Glim installer - Write it like you say it.
+VersionInfoCopyright=Copyright (c) {#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\Glim
 DefaultGroupName=Glim
 DisableProgramGroupPage=yes
@@ -45,7 +59,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ChangesEnvironment=yes
-UninstallDisplayIcon={app}\glim.exe
+UninstallDisplayName={#MyAppName} {#MyAppVersion}
+UninstallDisplayIcon={app}\glim.ico
 SetupLogging=yes
 
 [Languages]
@@ -54,6 +69,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Files]
 Source: "..\dist\glim.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\examples\hello.glim"; DestDir: "{app}\examples"; Flags: ignoreversion
+Source: "..\assets\glim.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\icon-dark.png"; DestDir: "{app}"; Flags: ignoreversion
 
 [UninstallDelete]
 ; The Go copy this installer downloaded (if any). A pre-existing
