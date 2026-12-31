@@ -99,7 +99,12 @@ func TestTodoAPIUnderLoad(t *testing.T) {
 		server.Wait()
 	}()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConnsPerHost: 64,
+		},
+	}
 
 	// Wait for the server to answer.
 	deadline := time.Now().Add(15 * time.Second)
@@ -141,11 +146,17 @@ func TestTodoAPIUnderLoad(t *testing.T) {
 	const posts = 200
 	ids := make(chan int, posts)
 	errs := make(chan error, 2*posts)
+	// Cap simultaneous dials: 400 at once overflows the Windows
+	// accept backlog and the OS refuses connections even though
+	// the server is healthy. 64 in flight is still real load.
+	slots := make(chan struct{}, 64)
 	var wg sync.WaitGroup
 	for i := 0; i < posts; i++ {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			url := fmt.Sprintf("%s/todos?title=Todo+%d", base, i)
 			resp, err := client.Post(url, "text/plain", nil)
 			if err != nil {
@@ -166,6 +177,8 @@ func TestTodoAPIUnderLoad(t *testing.T) {
 		}(i)
 		go func(i int) {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			resp, err := client.Get(base + "/todos")
 			if err != nil {
 				errs <- fmt.Errorf("list %d: %w", i, err)
