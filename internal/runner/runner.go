@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mubasher-chaudhary/Glim/internal/checker"
 	"github.com/mubasher-chaudhary/Glim/internal/codegen"
 	"github.com/mubasher-chaudhary/Glim/internal/parser"
 	"github.com/mubasher-chaudhary/Glim/internal/version"
@@ -158,18 +159,17 @@ func Run(opts Options) (int, error) {
 		opts.Stderr = os.Stderr
 	}
 
-	source, err := os.ReadFile(opts.File)
+	source, err := readSource(opts.File)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return 1, fmt.Errorf("Oops — I can't find the file %q.\nFix: check the name and folder, then try again. Glim files end in .glim, like main.glim.", opts.File)
-		}
-		return 1, fmt.Errorf("Oops — I could not read %q: %w", opts.File, err)
+		return 1, err
 	}
 
 	program, err := parser.Parse(opts.File, string(source))
 	if err != nil {
 		return 1, err
 	}
+	// Generate runs the strict type checker first, so a type
+	// mistake stops the run with the friendly Glim error.
 	goSource, err := codegen.Generate(opts.File, string(source), program)
 	if err != nil {
 		return 1, err
@@ -262,4 +262,45 @@ func compile(opts Options, cacheRoot, exePath, goSource string) error {
 		return fmt.Errorf("could not save the compiled program to the cache: %w", err)
 	}
 	return nil
+}
+
+// readSource reads a .glim file with a friendly error when missing.
+func readSource(file string) ([]byte, error) {
+	source, err := os.ReadFile(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("Oops — I can't find the file %q.\nFix: check the name and folder, then try again. Glim files end in .glim, like main.glim.", file)
+		}
+		return nil, fmt.Errorf("Oops — I could not read %q: %w", file, err)
+	}
+	return source, nil
+}
+
+// CheckFile parses and type-checks a .glim file without running it
+// (glim check). A nil error means the program is good to run.
+func CheckFile(file string) error {
+	source, err := readSource(file)
+	if err != nil {
+		return err
+	}
+	program, err := parser.Parse(file, string(source))
+	if err != nil {
+		return err
+	}
+	_, err = checker.Check(file, string(source), program)
+	return err
+}
+
+// ShowGo returns the Go code a .glim file transpiles to
+// (glim show-go), after the same checks glim run does.
+func ShowGo(file string) (string, error) {
+	source, err := readSource(file)
+	if err != nil {
+		return "", err
+	}
+	program, err := parser.Parse(file, string(source))
+	if err != nil {
+		return "", err
+	}
+	return codegen.Generate(file, string(source), program)
 }

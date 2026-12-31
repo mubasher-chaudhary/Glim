@@ -2,6 +2,7 @@
 //
 // Phase 1: glim -v / glim --version and help.
 // Phase 2: glim run <file.glim>.
+// Phase 3: glim check [file.glim], glim show-go [file.glim].
 package main
 
 import (
@@ -31,6 +32,10 @@ func run(args []string) int {
 		return 0
 	case "run":
 		return runFile(args[1:])
+	case "check":
+		return checkFile(args[1:])
+	case "show-go":
+		return showGo(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "Oops — I don't know the command %q yet.\n", args[0])
 		fmt.Fprintln(os.Stderr, "Fix: run `glim --help` to see what Glim can do.")
@@ -57,11 +62,44 @@ func runFile(args []string) int {
 	return code
 }
 
+// fileArg picks the .glim file for check/show-go, defaulting to
+// main.glim like the project layout in the spec.
+func fileArg(args []string) string {
+	if len(args) == 0 {
+		return "main.glim"
+	}
+	return args[0]
+}
+
+// checkFile implements: glim check [file.glim]
+func checkFile(args []string) int {
+	file := fileArg(args)
+	if err := runner.CheckFile(file); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("All good — %s checks out. No type mistakes found.\n", file)
+	return 0
+}
+
+// showGo implements: glim show-go [file.glim]
+func showGo(args []string) int {
+	goSource, err := runner.ShowGo(fileArg(args))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Print(goSource)
+	return 0
+}
+
 func printHelp() {
 	fmt.Printf(`Glim %s — Write it like you say it.
 
 Usage:
   glim run <file.glim>   Run a Glim program
+  glim check [file.glim] Check types without running (default main.glim)
+  glim show-go [file]    Print the Go code Glim generates
   glim -v                Print the Glim version
   glim --version         Print the Glim version
   glim --help            Show this help
@@ -69,7 +107,7 @@ Usage:
 Example:
   glim run main.glim
 
-Coming in the next phases: glim check, glim show-go, glim new,
-glim build, glim test, glim format, glim lsp.
+Coming in the next phases: glim new, glim build, glim test,
+glim format, glim lsp.
 `, version.Version)
 }

@@ -122,6 +122,9 @@ type Info struct {
 	AssignTypes map[*parser.AssignStatement]Type
 	// KeepConst marks keep assignments Go can express as const.
 	KeepConst map[*parser.AssignStatement]bool
+	// TargetTypes is the variable type each add/subtract/remove
+	// statement acts on.
+	TargetTypes map[parser.Statement]Type
 }
 
 // symbol is one variable in a scope.
@@ -189,6 +192,7 @@ func Check(file, source string, program *parser.Program) (*Info, error) {
 			Declares:    map[*parser.AssignStatement]bool{},
 			AssignTypes: map[*parser.AssignStatement]Type{},
 			KeepConst:   map[*parser.AssignStatement]bool{},
+			TargetTypes: map[parser.Statement]Type{},
 		},
 	}
 	top := newScope(nil)
@@ -342,9 +346,9 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 		}
 		return nil
 	case *parser.AddStatement:
-		return c.checkAddSubtract(st.Value, st.Target, st.Line, st.Column, s, true)
+		return c.checkAddSubtract(st, st.Value, st.Target, st.Line, st.Column, s, true)
 	case *parser.SubtractStatement:
-		return c.checkAddSubtract(st.Value, st.Target, st.Line, st.Column, s, false)
+		return c.checkAddSubtract(st, st.Value, st.Target, st.Line, st.Column, s, false)
 	case *parser.RemoveStatement:
 		return c.checkRemove(st, s)
 	}
@@ -672,7 +676,7 @@ func (c *checker) checkListIndex(indexExpr *parser.Index, index exprResult) erro
 	return nil
 }
 
-func (c *checker) checkAddSubtract(valueExpr parser.Expression, target string, line, column int, s *scope, isAdd bool) error {
+func (c *checker) checkAddSubtract(stmt parser.Statement, valueExpr parser.Expression, target string, line, column int, s *scope, isAdd bool) error {
 	verb := "add"
 	if !isAdd {
 		verb = "subtract"
@@ -681,6 +685,7 @@ func (c *checker) checkAddSubtract(valueExpr parser.Expression, target string, l
 	if err != nil {
 		return err
 	}
+	c.info.TargetTypes[stmt] = sym.typ
 	value, err := c.checkExpr(valueExpr, s)
 	if err != nil {
 		return err
@@ -737,6 +742,7 @@ func (c *checker) checkRemove(st *parser.RemoveStatement, s *scope) error {
 	if err != nil {
 		return err
 	}
+	c.info.TargetTypes[st] = sym.typ
 	value, err := c.checkExpr(st.Value, s)
 	if err != nil {
 		return err
@@ -871,15 +877,10 @@ func (c *checker) numericResult(op string, left, right exprResult, at parser.Exp
 	if left.typ.Kind == right.typ.Kind {
 		return exprResult{typ: left.typ, plainNumber: plain}, nil
 	}
-	// One side is decimal, the other whole.
-	if left.plainNumber && right.plainNumber {
-		return exprResult{typ: simple(Decimal), plainNumber: true}, nil
-	}
-	if left.plainNumber && left.typ.Kind == Number {
-		return exprResult{typ: right.typ}, nil // plain whole number adapts up
-	}
-	if right.plainNumber && right.typ.Kind == Number {
-		return exprResult{typ: left.typ}, nil
+	// One side is decimal, the other whole. Plain number literals
+	// adapt either way; the result is decimal.
+	if left.plainNumber || right.plainNumber {
+		return exprResult{typ: simple(Decimal), plainNumber: left.plainNumber && right.plainNumber}, nil
 	}
 	return exprResult{}, c.mixedNumberError(at, left.typ, right.typ)
 }
@@ -892,11 +893,8 @@ func (c *checker) checkComparable(left, right exprResult, at parser.Expression) 
 		if left.typ.Kind == right.typ.Kind {
 			return nil
 		}
-		if (left.plainNumber && left.typ.Kind == Number) || (right.plainNumber && right.typ.Kind == Number) {
-			return nil
-		}
-		if left.plainNumber && right.plainNumber {
-			return nil
+		if left.plainNumber || right.plainNumber {
+			return nil // plain numbers adapt
 		}
 		return c.mixedNumberError(at, left.typ, right.typ)
 	}

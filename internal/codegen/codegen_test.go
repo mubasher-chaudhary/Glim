@@ -30,7 +30,7 @@ import "fmt"
 func main() {
 	name := "Mubashir"
 	age := 16
-	fmt.Println("Hello " + fmt.Sprint(name) + ", next year you will be " + fmt.Sprint((age + 1)))
+	fmt.Println("Hello " + name + ", next year you will be " + fmt.Sprint((age + 1)))
 }
 `
 	if got := generate(t, source); got != want {
@@ -94,5 +94,53 @@ func TestGenerateUnusedVariable(t *testing.T) {
 	_, err = Generate("main.glim", source, program)
 	if err == nil || !strings.Contains(err.Error(), "never used") {
 		t.Fatalf("err = %v, want never-used error", err)
+	}
+}
+
+func TestGeneratePhase3Program(t *testing.T) {
+	source := "score = 80\n" +
+		"if score >= 90\n    say \"A\"\nelse if score >= 75\n    say \"B\"\nelse\n    say \"C\"\n" +
+		"tasks = [\"Buy milk\", \"Write docs\"]\n" +
+		"add \"Ship it\" to tasks\n" +
+		"remove \"Buy milk\" from tasks\n" +
+		"for task in tasks\n    say task\n" +
+		"for n in 1 to 3\n    if n = 2\n        skip\n    say n\n" +
+		"capitals = [\"Pakistan\" = \"Islamabad\"]\n" +
+		"capitals[\"France\"] = \"Paris\"\n" +
+		"say capitals[\"Pakistan\"]\n" +
+		"say tasks[1]\n" +
+		"say tasks.length\n"
+	out := generate(t, source)
+	for _, want := range []string{
+		"if score >= 90 {",
+		"} else if score >= 75 {",
+		"} else {",
+		`tasks := []string{"Buy milk", "Write docs"}`,
+		`tasks = append(tasks, "Ship it")`,
+		`tasks = glimRemove(tasks, "Buy milk")`,
+		"for _, task := range tasks {",
+		"for n := 1; n <= 3; n++ {",
+		"continue",
+		`capitals := map[string]string{"Pakistan": "Islamabad"}`,
+		`capitals["France"] = "Paris"`,
+		`glimMapAt(capitals, "Pakistan")`,
+		"glimAt(tasks, 1)",
+		"len(tasks)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateCheckAndKeep(t *testing.T) {
+	source := "keep max_users = 100\nrole = \"admin\"\n" +
+		"check role\n    when \"admin\" then say \"Full\"\n    else say \"Unknown\"\n" +
+		"say max_users\n"
+	out := generate(t, source)
+	for _, want := range []string{"const max_users = 100", "switch role {", `case "admin":`, "default:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
 	}
 }
