@@ -284,6 +284,7 @@ func (p *parser) scanDeclarations() {
 	p.knownTasks = map[string]bool{}
 	p.knownGroups = map[string]bool{}
 	p.knownMethods = map[string]bool{}
+	p.groupFields = map[string]map[string]bool{}
 	p.taskHasInputs = map[string]bool{}
 	p.methodHasInputs = map[string]bool{}
 	// hasInputs reports whether the declaration line starting at
@@ -326,6 +327,21 @@ func (p *parser) scanDeclarations() {
 			at(1).Type == lexer.Ident && isCapitalName(at(1).Literal) &&
 			at(2).Type == lexer.Ident && at(2).Literal == "has":
 			p.knownGroups[at(1).Literal] = true
+			fields := map[string]bool{}
+			// Field lines are the indented block under the
+			// declaration; each starts with a Capital name.
+			for j := i + 3; j < len(p.tokens); j++ {
+				tok := p.tokens[j]
+				if tok.Type == lexer.Dedent || tok.Type == lexer.EOF {
+					break
+				}
+				lineStart := j == 0 || p.tokens[j-1].Type == lexer.Newline ||
+					p.tokens[j-1].Type == lexer.Indent
+				if lineStart && tok.Type == lexer.Ident && isCapitalName(tok.Literal) {
+					fields[tok.Literal] = true
+				}
+			}
+			p.groupFields[at(1).Literal] = fields
 		}
 	}
 }
@@ -659,16 +675,32 @@ func (p *parser) parseGroupConstruct(name lexer.Token) (Expression, error) {
 		if p.current().Type != lexer.Comma {
 			break
 		}
-		// A comma followed by another Capital field continues the
-		// construction; any other comma belongs to the caller
-		// (a list item, a call input, ...).
-		if next := p.peekAt(1); next.Type == lexer.Ident && isCapitalName(next.Literal) {
+		// A comma followed by another field of this group
+		// continues the construction; any other comma belongs to
+		// the caller (a list item, a call input, ...), which is
+		// what makes [User Name "Ali", User Name "Zain"] a list
+		// of two Users.
+		if next := p.peekAt(1); next.Type == lexer.Ident && isCapitalName(next.Literal) &&
+			p.continuesConstruction(name.Literal, next.Literal) {
 			p.advance() // ,
 			continue
 		}
 		break
 	}
 	return construct, nil
+}
+
+// continuesConstruction reports whether a comma plus Capital name
+// continues this construction. A known field does; so does an
+// unknown name, so the checker can suggest the closest field
+// (Emai -> Email). A known group name does not: it starts the
+// next list item or call input, as in
+// [User Name "Ali", User Name "Zain"].
+func (p *parser) continuesConstruction(group, next string) bool {
+	if p.groupFields[group][next] {
+		return true
+	}
+	return !p.knownGroups[next]
 }
 
 // modulePhraseAt recognises a standard-library phrase starting at

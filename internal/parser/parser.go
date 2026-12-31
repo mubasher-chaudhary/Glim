@@ -346,6 +346,10 @@ type parser struct {
 	knownTasks   map[string]bool
 	knownGroups  map[string]bool
 	knownMethods map[string]bool
+	// Field names per group, so a comma in a list of constructions
+	// ([User Name "Ali", User Name "Zain"]) ends the first
+	// construction instead of reading User as its next field.
+	groupFields map[string]map[string]bool
 	// Whether a known task/method takes inputs, so a no-input
 	// call followed by - or [ still reads as subtraction/indexing:
 	// say total - 1, say names[1].
@@ -612,24 +616,26 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 		}
 		return p.parseAssignment(name, name, false, typ.String(), typ)
 	case lexer.LBracket:
-		// name[index] = value
+		// name[index] = value, users[2].award 10, or
+		// users[1].Score = 7. Parse with = left out of
+		// expressions so an assignment = is not a comparison.
 		p.pos-- // back to the name, parse it as an expression
-		target, err := p.parsePostfix()
+		target, err := p.parseExpr(0, false)
 		if err != nil {
 			return nil, err
 		}
-		index, ok := target.(*Index)
-		if !ok || p.current().Type != lexer.Assign {
-			return nil, p.errorAt(p.current(),
-				fmt.Sprintf("I expected = after %s[...].", name.Literal),
-				fmt.Sprintf("To set an entry write: %s[\"key\"] = value", name.Literal))
+		if p.current().Type == lexer.Assign {
+			p.advance() // =
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			if index, ok := target.(*Index); ok {
+				return &IndexAssignStatement{Target: index, Value: value, Line: name.Line, Column: name.Column}, nil
+			}
+			return &FieldAssignStatement{Target: target, Value: value, Line: name.Line, Column: name.Column}, nil
 		}
-		p.advance() // =
-		value, err := p.parseExpression()
-		if err != nil {
-			return nil, err
-		}
-		return &IndexAssignStatement{Target: index, Value: value, Line: name.Line, Column: name.Column}, nil
+		return &ExprStatement{Value: target, Line: name.Line, Column: name.Column}, nil
 	case lexer.Dot:
 		// ali.Email = value, ali.rename "Zain", or ali.describe.
 		// Parse with = left out of expressions so the assignment
@@ -1304,6 +1310,7 @@ func (p *parser) parseStringLiteral(tok lexer.Token) (Expression, error) {
 		sub := &parser{
 			file: p.file, source: p.source, tokens: part.Tokens,
 			knownTasks: p.knownTasks, knownGroups: p.knownGroups, knownMethods: p.knownMethods,
+			groupFields:   p.groupFields,
 			taskHasInputs: p.taskHasInputs, methodHasInputs: p.methodHasInputs,
 		}
 		value, err := sub.parseExpression()
