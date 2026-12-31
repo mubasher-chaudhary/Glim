@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/mubasher-chaudhary/Glim/internal/lsp"
 	"github.com/mubasher-chaudhary/Glim/internal/runner"
 	"github.com/mubasher-chaudhary/Glim/internal/version"
 )
@@ -49,6 +50,8 @@ func run(args []string) int {
 		return testProject(args[1:])
 	case "format":
 		return formatProject(args[1:])
+	case "lsp":
+		return lsp.NewServer(os.Stdin, os.Stdout).Serve()
 	default:
 		fmt.Fprintf(os.Stderr, "Oops — I don't know the command %q yet.\n", args[0])
 		fmt.Fprintln(os.Stderr, "Fix: run `glim --help` to see what Glim can do.")
@@ -215,6 +218,7 @@ Usage:
   glim build [target]    Compile a standalone program into build/
   glim test [folder]     Run every *_test.glim file in a folder
   glim format [target]   Format .glim files in place (--check only reports)
+  glim lsp               Run the language server (for editors)
   glim -v                Print the Glim version
   glim --version         Print the Glim version
   glim --help            Show this help
@@ -229,7 +233,7 @@ glim.info) plus sibling .glim files with tasks, groups and keep
 constants. Test files end in _test.glim and use expect checks.
 
 Web servers and concurrency arrived in Phase 5 (use web,
-background, together, channels). glim format arrived in Phase 6;
-coming next: glim lsp and the VS Code extension.
+background, together, channels). Editor tools arrived in Phase 6: glim format, glim lsp and
+the VS Code extension, so errors appear while typing.
 `, version.Version)
 }
