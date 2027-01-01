@@ -1,3 +1,0 @@
-name = "Mubashir"
-age = 16
-say "Hello [name], next year you will be [age + 1]"
