@@ -15,3 +15,6 @@ VERSION text eol=lf
 *.ico binary
 *.bmp binary
 *.vsix binary
+*.mod text eol=lf
+*.sum text eol=lf
+libs/** text eol=lf
