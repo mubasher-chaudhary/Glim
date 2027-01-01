@@ -388,7 +388,9 @@ Tiki is the Tricks package manager. Install a library, then
 `use` it like a built-in module:
 
 ```text
+tricks tiki search greet
 tricks tiki install greet
+tricks tiki update
 tricks tiki list
 tricks tiki remove greet
 ```
@@ -401,8 +403,10 @@ say greet "Mubashir"
 
 Dependencies live as `needs` lines in `tricks.info`, exact
 versions and checksums are pinned in `tricks.lock`, and code
-installs into `tiki_libs/`. Design, sources (local, GitHub,
-cache, bundled), the library format and the registry roadmap:
+installs into `tiki_libs/`. Libraries install by name from
+the central registry (`registry/index.json`, curated by pull
+request), or directly from local folders and GitHub. Design,
+sources, the library format and the publish flow:
 [docs/tiki.md](docs/tiki.md). The first official library is
 [libs/greet](libs/greet); see `examples/tiki-demo`.
 

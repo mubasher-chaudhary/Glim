@@ -689,41 +689,52 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 
 ## 21. Tiki — libraries and the package manager
 
-Tiki installs pure-Tricks libraries into a project. Commands
-(the standalone `tiki` command is the same tool):
+Tiki installs pure-Tricks libraries into a project, by name
+from the central registry (pip-style). Commands (the
+standalone `tiki` command is the same tool):
 
 ```text
-tricks tiki install greet          bundled/cache/needs source
+tricks tiki search greet           search the registry
+tricks tiki install greet          by name: needs/lock/cache/bundled, then registry
 tricks tiki install greet@1.2.0    exact version (greet@^1.2 also works)
 tricks tiki install owner/greet    GitHub repo (optional @version = tag)
+tricks tiki install owner/repo/libs/greet   library in a repo subfolder
 tricks tiki install ../libs/greet  local folder
-tricks tiki install                reproduce from tricks.lock
+tricks tiki install                reproduce from tricks.lock (no registry needed)
 tricks tiki list
+tricks tiki update [greet]         newest stable registry version, prints old -> new
 tricks tiki remove greet
-tricks tiki info greet
+tricks tiki info greet             installed, or registry info when not installed
+tricks tiki check-lib [folder]     validate a library for publishing
 ```
 
-Using a library: `use greet` at the top of a file loads its
-tasks, groups, methods and keep constants into scope, like a
-sibling file. No namespace prefix: a name collision with the
-project is a compile error naming both files. Reserved
-built-in names (web, files, json, http, time, math, env, text,
-go) can never be libraries.
+`--refresh` forces a fresh registry index (cached 1 hour;
+stale cache is used offline with a note). Prereleases
+(`1.3.0-beta.1`) install only when named exactly, never via
+`^` ranges or update. Using a library: `use greet` at the top
+of a file loads its tasks, groups, methods and keep constants
+into scope, like a sibling file. No namespace prefix: a name
+collision with the project is a compile error naming both
+files. Reserved built-in names (web, files, json, http, time,
+math, env, text, go) can never be libraries.
 
 Project files: dependencies are `needs` lines in tricks.info
 (`needs greet "1.0.0"`, optionally `from "owner/greet"`);
 `tricks.lock` pins exact version, source and SHA-256 checksum;
 installed code lives in `tiki_libs/<name>/`. No silent
-upgrades: a locked version stays until an explicit version is
-asked for. A checksum mismatch is a hard error. If a used
-library is not installed, the error says to run
-`tricks tiki install <name>` — do that, never invent the
-library's API. A library folder holds tricks.info (name,
+upgrades: a locked version stays until an explicit version or
+`tiki update` moves it. A checksum mismatch (registry or
+lock) is a hard error. If a used library is not installed,
+the error says to run `tricks tiki install <name>` — do that,
+never invent the library's API; `tricks tiki search <word>`
+finds what exists. A library folder holds tricks.info (name,
 semver version, entry, description), its entry .trx with
 declarations only, README.md and docs/. Installing never runs
-code and rejects executables. There is no central registry yet
-and no native libraries yet: `use tui` / `use cli` still do not
-exist. Full design: docs/tiki.md.
+code and rejects executables. Publishing is a reviewed pull
+request adding an entry to registry/index.json (check-lib
+prints it); there is no upload server and no native libraries
+yet: `use tui` / `use cli` still do not exist. Full design:
+docs/tiki.md.
 
 ## 22. Links
 

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "libraries": [
+    {
+      "name": "greet",
+      "description": "Friendly greetings for CLI apps: greet a person by name, with a title and a mood.",
+      "repo": "mubasher-chaudhary/Tricks",
+      "path": "libs/greet",
+      "docs": "https://github.com/mubasher-chaudhary/Tricks/blob/main/libs/greet/docs/greet.md",
+      "keywords": ["greeting", "cli", "hello", "official"],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "ref": "main",
+          "checksum": "bc43b461090d49859932ca00fcacc2c23ccb4ea9d5c4a73587840250faafbd11"
+        }
+      ]
+    }
+  ]
+}

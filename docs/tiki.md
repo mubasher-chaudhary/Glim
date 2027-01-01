@@ -7,9 +7,10 @@ the core language stays small and strict, and everything else —
 web, TUI, CLI helpers, and libraries people write themselves —
 lives in libraries with their own documentation.
 
-Phase 1 (this document) covers **pure-Tricks libraries**:
-libraries written in Tricks itself. Phase 2 adds a central
-registry. Phase 3 adds native Go-backed libraries, which is how
+Phase 1 covers **pure-Tricks libraries**: libraries written in
+Tricks itself. Phase 2 (this document) adds the central
+registry, so libraries install by name, pip-style. Phase 3
+adds native Go-backed libraries, which is how
 `web`, `tui` and `cli` become separate official libraries
 instead of compiler built-ins.
 
@@ -62,11 +63,17 @@ are identical.
 
 | Command | What it does |
 | :--- | :--- |
-| `tricks tiki install <lib>` | Install one library (see sources below) |
-| `tricks tiki install` | Reproduce the project: install everything in `tricks.lock`, verified by checksum; with no lock, everything in the `needs` lines |
+| `tricks tiki install <lib>` | Install one library by name (see sources below) |
+| `tricks tiki install` | Reproduce the project: install everything in `tricks.lock`, verified by checksum; with no lock, everything in the `needs` lines. Never consults the registry when the lock and cache suffice |
+| `tricks tiki search <word>` | Search the registry by name, description and keywords |
 | `tricks tiki list` | List installed libraries with versions and sources |
+| `tricks tiki update [lib]` | Move installed libraries to the newest stable registry version; prints old -> new, or "already the latest" |
 | `tricks tiki remove <lib>` | Remove the library, its lock entry and its `needs` line |
-| `tricks tiki info <lib>` | Show a library's version, description, entry and lock state |
+| `tricks tiki info <lib>` | Show a library's version, description, entry and lock state; for a library that is not installed, what the registry knows (versions, source, docs) |
+| `tricks tiki check-lib [folder]` | Validate a library for publishing and print its registry entry |
+
+`--refresh` on install/search/info/update forces a fresh
+registry index instead of the cached one.
 
 Installing never runs code. A library is data — `.trx`
 declarations and docs — until a program uses it. Tiki rejects
@@ -75,21 +82,34 @@ libraries containing anything executable (`.exe`, `.dll`,
 `.scr`), links, or more than 500 files / 10 MiB total / 2 MiB
 per file.
 
-## Where libraries come from (Phase 1 sources)
+## Where libraries come from
+
+A bare name resolves in this order, first hit wins:
+
+1. the `needs` source recorded in `tricks.info`
+2. the lock (a locked version stays; reinstall is a no-op)
+3. the user cache
+4. a bundled official library
+5. the **registry** — the central index, fetched over https
 
 | You type | Meaning |
 | :--- | :--- |
-| `tricks tiki install greet` | The `needs` source if recorded, else the user cache, else a bundled official library |
+| `tricks tiki install greet` | Resolve `greet` by the order above; from the registry, the newest stable version |
 | `tricks tiki install greet@1.2.0` | Exactly version 1.2.0 |
-| `tricks tiki install greet@^1.2` | Newest cached/bundled version `>=1.2.0, <2.0.0` |
+| `tricks tiki install greet@^1.2` | Newest version `>=1.2.0, <2.0.0` |
+| `tricks tiki install greet@1.3.0-beta.1` | A prerelease — only ever installed when named exactly like this |
 | `tricks tiki install owner/greet` | GitHub repository `owner/greet`, default branch |
 | `tricks tiki install owner/greet@1.2.0` | GitHub repository at tag `v1.2.0` (or `1.2.0`) |
+| `tricks tiki install owner/repo/libs/greet` | A library in a subfolder of a repository; only that subfolder is extracted |
 | `tricks tiki install https://github.com/owner/greet` | Same, as a URL |
 | `tricks tiki install ../libs/greet` | A local folder |
 
 GitHub libraries are fetched as a zip of the repository at the
 requested ref, extracted with path-traversal protection, and
-validated before anything is written into the project.
+validated before anything is written into the project. A
+registry install records the repository (and subfolder, and a
+non-tag ref as `#ref`) as its lock source, so a locked project
+keeps reproducing even if the index later moves or vanishes.
 
 Bundled official libraries ship in a `libs/` folder beside the
 `tricks` program (or wherever `TRICKS_LIBS` points). In this
@@ -194,11 +214,36 @@ Rules:
 `libs/greet` in this repository is the reference example, and
 `examples/tiki-demo` is a project that uses it.
 
-## Registry index format (Phase 2, designed now)
+## The registry
 
-Phase 2 adds a central index so `tricks tiki install greet`
-resolves without a source. The index is one JSON document,
-additive to everything above:
+The registry is one JSON index, `registry/index.json` in the
+Tricks repository, fetched from
+`https://raw.githubusercontent.com/mubasher-chaudhary/Tricks/main/registry/index.json`.
+`TRICKS_REGISTRY` overrides the location — an https URL, or a
+local `index.json` path for offline mirrors and tests. Plain
+http is refused (loopback excepted, for local test servers).
+
+The fetched index is cached in the user cache for one hour.
+`--refresh` forces a fetch. Offline with a stale cached index,
+commands keep working and print a note saying the cached index
+is in use; offline with no cache is a friendly error naming
+the fix. A malformed or oversized index is rejected, never
+half-trusted.
+
+```text
+tricks tiki search greet
+greet 1.0.0 — Friendly greetings for CLI apps: greet a person by name, with a title and a mood.
+Install one with: tricks tiki install <name>
+```
+
+`tricks tiki update` checks the registry for a newer stable
+version of each installed library and moves the lock and the
+`needs` line, printing `Updated greet 1.0.0 -> 1.1.0` or
+`greet 1.1.0 is already the latest.` It is never silent, and
+it never crosses a caret `needs` range (`needs greet "^1.0"`
+stops before 2.0.0). Prereleases are never update targets.
+
+### Index format
 
 ```json
 {
@@ -207,26 +252,92 @@ additive to everything above:
     {
       "name": "greet",
       "description": "Friendly greetings for CLI apps.",
-      "repo": "mubashir/greet",
-      "versions": ["1.0.0", "1.1.0"]
+      "repo": "mubasher-chaudhary/Tricks",
+      "path": "libs/greet",
+      "docs": "https://github.com/mubasher-chaudhary/Tricks/blob/main/libs/greet/docs/greet.md",
+      "keywords": ["greeting", "cli", "official"],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "ref": "main",
+          "checksum": "bc43b461090d49859932ca00fcacc2c23ccb4ea9d5c4a73587840250faafbd11"
+        }
+      ]
     }
   ]
 }
 ```
 
-Resolution order stays: `needs` source, lock, cache, bundled,
-then registry. The lock file format does not change; a
-registry install records the repository as its source, so a
-locked project keeps reproducing even if the index moves.
+- `repo` is `owner/repo` on GitHub; `path` is the library's
+  subfolder inside it (omit for the repo root). Official
+  libraries live in subfolders of the Tricks repo itself.
+- A version may be a plain string (`"1.0.0"`, fetched at tag
+  `v1.0.0`) or an object with `ref` (the exact git ref to
+  fetch — `main` for an official library that ships with the
+  repo) and `checksum` (the SHA-256 the downloaded library
+  must match; a mismatch is a hard error and nothing installs).
+  Reviewed entries carry a checksum.
+- Names are unique, valid library names, and never a reserved
+  built-in name. The client validates all of this on every
+  load and rejects an index that breaks the rules.
+
+### Publishing a library
+
+There is no upload and no server: publishing is a reviewed
+pull request. That is the trust model, stated plainly below.
+
+1. Build the library folder (above): `tricks.info` with name,
+   version, entry and description; declarations-only `.trx`
+   files; `README.md`; `docs/` reference.
+2. Put it in a GitHub repository (root, or a subfolder) and
+   tag the release `v1.0.0`.
+3. Run the gate:
+
+   ```text
+   tricks tiki check-lib ../libs/greet --repo owner/greet
+   ```
+
+   It validates the info file, README and docs, rejects
+   banned files, parses and type-checks the library with the
+   real checker, and prints the exact index entry (with
+   checksum) to submit. `--path libs/greet` fills in a
+   subfolder.
+4. Fork the Tricks repository, add the entry to
+   `registry/index.json`, open a pull request. A maintainer
+   reviews the library — code, docs, name — before merging.
+   New versions are the same flow: tag, check-lib, PR adding
+   the version object.
+
+### Trust model
+
+Honestly: the registry is **curated by pull-request review**,
+not secured by cryptography. What protects you today:
+
+- the index is fetched over https only;
+- each reviewed version's checksum pins the exact bytes, and
+  a download that does not match is refused;
+- `tricks.lock` pins version, source and checksum again in
+  every project, and tampering is a hard error at load;
+- installing never runs code, and executable files are
+  rejected, so a bad library can only ever be Tricks
+  declarations your program chooses to `use`.
+
+What it does not do yet: sign the index, or verify who
+published a library beyond GitHub account and review. A
+signed index is future work, and until then the review gate
+is the security boundary — which is why entries are added by
+pull request and not by upload.
 
 ## Roadmap
 
 - **Phase 1 (done):** pure-Tricks libraries, local/GitHub/
   cache/bundled sources, `needs` + `tricks.lock`, checksums,
   `use <lib>`, official `libs/greet`.
-- **Phase 2:** central registry index, search, publish flow,
-  signed index.
+- **Phase 2 (done):** central registry index, install/search/
+  info/update by name, subfolder sources, prerelease rules,
+  `check-lib` publish gate, curated-PR trust model.
 - **Phase 3:** native Go-backed libraries behind an official
   bridge, so `web`, `tui` and `cli` ship as separate official
   libraries with their own docs and versions, and the compiler
-  core stays small and strict.
+  core stays small and strict. A signed registry index belongs
+  with this phase's hardening.

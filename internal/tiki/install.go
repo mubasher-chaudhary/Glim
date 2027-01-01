@@ -26,6 +26,14 @@ type Options struct {
 	// <base>/<owner>/<repo>/zip/<ref>. Tests point it at a local
 	// server; the default is https://codeload.github.com.
 	GitHubBaseURL string
+	// RegistryURL overrides the registry index location: an
+	// https URL or a local index.json path. Empty means
+	// TRICKS_REGISTRY, else the official registry.
+	RegistryURL string
+	// RegistryRefresh forces a fresh registry fetch instead of
+	// reusing the cached index (the --refresh flag).
+	RegistryRefresh bool
+	nowFunc         func() time.Time // tests override the clock
 }
 
 func (o *Options) projectDir() string {
@@ -72,15 +80,21 @@ type spec struct {
 	raw        string
 	name       string // library name, when known before fetching
 	constraint string // version constraint, may be ""
-	source     string // local path, owner/repo, or URL; "" = cache/bundled
+	source     string // local path, owner/repo[/path][#ref], or URL; "" = resolve by name
 	explicit   bool   // the user typed a version: changing the lock is allowed
+	ref        string // exact git ref to fetch (registry entries)
+	// expectedChecksum is the registry checksum the download
+	// must match; "" = no registry checksum to check.
+	expectedChecksum string
+	fromNeeds        bool // source came from a needs line, not the user
 }
 
 // parseSpec parses an install argument:
 //
-//	greet                    cache / bundled / the needs source
+//	greet                    needs source / lock / cache / bundled / registry
 //	greet@1.2.0  greet@^1.2  with a version constraint
 //	owner/greet[@1.2.0]      GitHub repository
+//	owner/repo/libs/greet    library in a subfolder of a repository
 //	https://github.com/owner/greet[@1.2.0]
 //	../libs/greet            local folder (any path that exists,
 //	                         or starts with . or a path separator)
@@ -101,8 +115,8 @@ func parseSpec(raw string) spec {
 		result.source = body
 	case isLocalPath(body):
 		result.source = body
-	case strings.Count(body, "/") == 1 && !strings.Contains(body, " "):
-		result.source = body // owner/repo
+	case strings.Count(body, "/") >= 1 && !strings.Contains(body, " "):
+		result.source = body // owner/repo or owner/repo/path
 	default:
 		result.name = body
 	}
@@ -209,6 +223,7 @@ func (in *installer) installOne(request spec) error {
 		for _, dep := range in.info.Dependencies {
 			if dep.Name == request.name && dep.Source != "" {
 				request.source = dep.Source
+				request.fromNeeds = true
 				if request.constraint == "" {
 					request.constraint = dep.Constraint
 				}
@@ -216,7 +231,10 @@ func (in *installer) installOne(request spec) error {
 		}
 	}
 
-	staged, source, err := in.fetch(request)
+	staged, source, expectedChecksum, err := in.fetch(request)
+	if expectedChecksum != "" {
+		request.expectedChecksum = expectedChecksum
+	}
 	if err != nil {
 		return err
 	}
@@ -238,6 +256,9 @@ func (in *installer) installOne(request spec) error {
 	checksum, err := ChecksumDir(staged)
 	if err != nil {
 		return err
+	}
+	if request.expectedChecksum != "" && request.expectedChecksum != checksum {
+		return fmt.Errorf("Oops — %s %s does not match the checksum in the registry index, so what was downloaded is not what the registry published. Nothing was installed.\nFix: try again later; if it keeps happening, do not install this library and tell the registry maintainers.", libInfo.Name, libInfo.Version)
 	}
 	// A locked checksum is law: same name and version with
 	// different contents is a hard error, never a silent update.
@@ -317,30 +338,50 @@ func upsertLock(lock []LockEntry, entry LockEntry) []LockEntry {
 }
 
 // fetch stages a library into a fresh temp folder and returns it
-// with the source string to record in the lock.
-func (in *installer) fetch(request spec) (staged, source string, err error) {
+// with the source string to record in the lock and, for
+// registry installs, the checksum the download must match.
+func (in *installer) fetch(request spec) (staged, source, expectedChecksum string, err error) {
 	if request.source != "" {
-		if isGitHubSource(request.source) {
-			return in.fetchGitHub(request)
+		// A caret range with only a needs-line source cannot be
+		// resolved by fetching one ref: the registry knows the
+		// versions. Fall back to the source when the registry
+		// does not list the library (a private repo, say).
+		if request.fromNeeds && strings.HasPrefix(request.constraint, "^") &&
+			request.name != "" && isGitHubSource(request.source) {
+			staged, source, expected, err := in.fetchRegistry(request)
+			if err == nil {
+				return staged, source, expected, nil
+			}
+			if !isNotInRegistry(err) {
+				return "", "", "", err
+			}
 		}
-		return in.fetchLocal(request)
+		if isGitHubSource(request.source) {
+			staged, source, err := in.fetchGitHub(request)
+			return staged, source, request.expectedChecksum, err
+		}
+		staged, source, err := in.fetchLocal(request)
+		return staged, source, request.expectedChecksum, err
 	}
 	// Bare name: user cache first, then bundled official libs.
 	if request.name == "" || !ValidLibName(request.name) {
-		return "", "", fmt.Errorf("Oops — %q is not a library name, a folder, or owner/repo.\nFix: write it like: tricks tiki install greet, tricks tiki install owner/greet, or tricks tiki install ../libs/greet", request.raw)
+		return "", "", "", fmt.Errorf("Oops — %q is not a library name, a folder, or owner/repo.\nFix: write it like: tricks tiki install greet, tricks tiki install owner/greet, or tricks tiki install ../libs/greet", request.raw)
 	}
 	if IsReserved(request.name) {
-		return "", "", fmt.Errorf("Oops — %s is a built-in Tricks module, so there is nothing to install.\nFix: write use %s at the top of your file.", request.name, request.name)
+		return "", "", "", fmt.Errorf("Oops — %s is a built-in Tricks module, so there is nothing to install.\nFix: write use %s at the top of your file.", request.name, request.name)
 	}
 	if cached, version, ok := in.findInCache(request.name, request.constraint); ok {
 		staged, err := stageCopy(cached)
-		return staged, "cache:" + request.name + "@" + version, err
+		return staged, "cache:" + request.name + "@" + version, "", err
 	}
 	if bundled := in.bundledLib(request.name); bundled != "" {
-		staged, err := stageCopy(bundled)
-		return staged, "bundled:" + request.name, err
+		if info, err := ValidateLib(bundled); err == nil &&
+			(request.constraint == "" || AllowsText(request.constraint, info.Version)) {
+			staged, err := stageCopy(bundled)
+			return staged, "bundled:" + request.name, "", err
+		}
 	}
-	return "", "", fmt.Errorf("Oops — I don't know a library called %q yet. There is no central registry in this phase.\nFix: install it from GitHub or a folder, like: tricks tiki install owner/%s or tricks tiki install ../libs/%s", request.name, request.name, request.name)
+	return in.fetchRegistry(request)
 }
 
 func stageCopy(src string) (string, error) {
@@ -371,58 +412,146 @@ func (in *installer) fetchLocal(request spec) (string, string, error) {
 	return staged, request.source, nil
 }
 
+// fetchRegistry resolves a bare name through the registry
+// index: pick the version, then fetch its repository (or the
+// subfolder inside it) at the entry's ref. The lock records
+// that repository source, so reproducing a locked project does
+// not need the registry.
+func (in *installer) fetchRegistry(request spec) (string, string, string, error) {
+	index, err := LoadRegistry(in.opts)
+	if err != nil {
+		return "", "", "", err
+	}
+	lib, ok := index.Find(request.name)
+	if !ok {
+		return "", "", "", &notInRegistryError{name: request.name}
+	}
+	selected, err := SelectVersion(lib, request.constraint)
+	if err != nil {
+		return "", "", "", err
+	}
+	staged, source, err := in.fetchGitHub(spec{
+		raw: request.raw, name: request.name,
+		constraint: selected.Version, source: lib.Source(),
+		explicit: request.explicit, ref: selected.Ref,
+		expectedChecksum: selected.Checksum,
+	})
+	return staged, source, selected.Checksum, err
+}
+
+// notInRegistryError is the registry-has-no-such-library error,
+// typed so a needs-line source can fall back to direct fetch.
+type notInRegistryError struct{ name string }
+
+func (e *notInRegistryError) Error() string {
+	return fmt.Sprintf("Oops — the registry has no library called %q.\nFix: tricks tiki search %s looks for similar libraries; or install directly, like: tricks tiki install owner/%s", e.name, e.name, e.name)
+}
+
+func isNotInRegistry(err error) bool {
+	_, ok := err.(*notInRegistryError)
+	return ok
+}
+
 func isGitHubSource(source string) bool {
 	if strings.HasPrefix(source, "https://github.com/") ||
 		strings.HasPrefix(source, "http://github.com/") {
 		return true
 	}
-	// owner/repo, where owner is not a path piece like "." or "..".
+	// owner/repo[/path][#ref], where owner is not a path piece
+	// like "." or "..".
 	parts := strings.Split(source, "/")
-	return len(parts) == 2 && parts[0] != "." && parts[0] != ".." &&
+	return len(parts) >= 2 && parts[0] != "." && parts[0] != ".." &&
 		!strings.Contains(source, "\\") && !filepath.IsAbs(source)
 }
 
-// githubRepo splits a source into owner and repo.
-func githubRepo(source string) (owner, repo string, ok bool) {
+// githubParts splits a source into owner, repo and the library
+// subfolder inside the repo ("" for the repo root). A "#ref"
+// suffix is stripped here; fetchGitHub reads it separately.
+func githubParts(source string) (owner, repo, sub string, ok bool) {
 	text := source
+	if hash := strings.Index(text, "#"); hash >= 0 {
+		text = text[:hash]
+	}
 	text = strings.TrimPrefix(text, "https://github.com/")
 	text = strings.TrimPrefix(text, "http://github.com/")
-	text = strings.TrimSuffix(text, ".git")
 	text = strings.Trim(text, "/")
 	parts := strings.Split(text, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", false
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", "", false
 	}
-	return parts[0], parts[1], true
+	owner = parts[0]
+	repo = strings.TrimSuffix(parts[1], ".git")
+	if repo == "" {
+		return "", "", "", false
+	}
+	if len(parts) > 2 {
+		sub = strings.Join(parts[2:], "/")
+		if !validRegistryPath(sub) {
+			return "", "", "", false
+		}
+	}
+	return owner, repo, sub, true
 }
 
 func (in *installer) fetchGitHub(request spec) (string, string, error) {
-	owner, repo, ok := githubRepo(request.source)
+	owner, repo, sub, ok := githubParts(request.source)
 	if !ok {
-		return "", "", fmt.Errorf("Oops — %q is not a GitHub repository I understand.\nFix: write it like: tricks tiki install owner/repo or tricks tiki install https://github.com/owner/repo", request.source)
+		return "", "", fmt.Errorf("Oops — %q is not a GitHub repository I understand.\nFix: write it like: tricks tiki install owner/repo, tricks tiki install owner/repo/path, or tricks tiki install https://github.com/owner/repo", request.source)
+	}
+	ref := request.ref
+	if ref == "" {
+		if hash := strings.Index(request.source, "#"); hash >= 0 {
+			ref = request.source[hash+1:]
+		}
 	}
 	refs := []string{"main"}
-	if request.constraint != "" {
+	if ref != "" {
+		refs = []string{ref}
+	} else if request.constraint != "" {
 		if constraint, err := ParseConstraint(request.constraint); err == nil && constraint.Exact != nil {
 			refs = []string{"v" + constraint.Exact.String(), constraint.Exact.String()}
 		}
 	}
 	var lastErr error
-	for _, ref := range refs {
-		url := fmt.Sprintf("%s/%s/%s/zip/%s", in.opts.githubBase(), owner, repo, ref)
-		staged, err := in.downloadZip(url)
+	for _, candidate := range refs {
+		url := fmt.Sprintf("%s/%s/%s/zip/%s", in.opts.githubBase(), owner, repo, candidate)
+		staged, err := in.downloadZipSub(url, sub)
 		if err == nil {
-			return staged, owner + "/" + repo, nil
+			source := owner + "/" + repo
+			if sub != "" {
+				source += "/" + sub
+			}
+			// Record a non-tag ref in the source so a locked
+			// project can reproduce without the registry.
+			if ref != "" && request.constraint != "" &&
+				ref != "v"+request.constraint && ref != request.constraint {
+				source += "#" + ref
+			}
+			return staged, source, nil
 		}
 		lastErr = err
 	}
 	return "", "", fmt.Errorf("Oops — I could not download %s/%s from GitHub (%v).\nFix: check the repository name, the version, and your internet connection, then try again.", owner, repo, lastErr)
 }
 
+// MaxDownloadBytes caps a repository zip download. The
+// extracted library itself is capped much smaller
+// (MaxLibBytes); a subfolder library may live in a bigger repo.
+const MaxDownloadBytes = 32 << 20 // 32 MiB
+
 // downloadZip fetches a GitHub repo zip and extracts it safely:
 // one top folder is stripped, paths may not escape the staging
 // folder, links and executables are rejected, sizes are capped.
 func (in *installer) downloadZip(url string) (string, error) {
+	return in.downloadZipSub(url, "")
+}
+
+// downloadZipSub is downloadZip for a library living in a
+// subfolder of the repository: only files under sub are
+// extracted (and capped and checked); the rest of the repo is
+// ignored, so official libraries can live in the Tricks repo
+// itself, like libs/greet.
+func (in *installer) downloadZipSub(url, sub string) (string, error) {
 	response, err := in.opts.httpClient().Get(url)
 	if err != nil {
 		return "", err
@@ -431,12 +560,12 @@ func (in *installer) downloadZip(url string) (string, error) {
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub answered %s", response.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, MaxLibBytes*2+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, MaxDownloadBytes+1))
 	if err != nil {
 		return "", err
 	}
-	if len(data) > MaxLibBytes*2 {
-		return "", fmt.Errorf("the download is larger than %d bytes", MaxLibBytes*2)
+	if len(data) > MaxDownloadBytes {
+		return "", fmt.Errorf("the download is larger than %d bytes", MaxDownloadBytes)
 	}
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -465,6 +594,18 @@ func (in *installer) downloadZip(url string) (string, error) {
 		}
 		if name == "" || name == "." {
 			continue
+		}
+		if sub != "" {
+			if name == sub {
+				continue
+			}
+			if !strings.HasPrefix(name, sub+"/") {
+				continue // outside the library subfolder: not ours
+			}
+			name = strings.TrimPrefix(name, sub+"/")
+			if name == "" {
+				continue
+			}
 		}
 		if strings.HasPrefix(name, "../") || name == ".." || path.IsAbs(name) {
 			return fail(fmt.Errorf("the zip contains a path outside the library: %s", file.Name))
@@ -533,7 +674,8 @@ func (in *installer) cachePath(entry LockEntry) (string, bool) {
 }
 
 // findInCache finds the newest cached version matching a
-// constraint.
+// constraint. Prereleases are only found when asked for
+// exactly, matching registry selection.
 func (in *installer) findInCache(name, constraint string) (dir, version string, ok bool) {
 	cache, err := in.opts.cacheDir()
 	if err != nil {
@@ -548,12 +690,12 @@ func (in *installer) findInCache(name, constraint string) (dir, version string, 
 		if !entry.IsDir() {
 			continue
 		}
-		versionText, _, found := strings.Cut(entry.Name(), "-")
-		if !found {
-			continue
-		}
+		versionText := cacheVersionOf(entry.Name())
 		parsed, err := ParseVersion(versionText)
 		if err != nil || !AllowsText(constraint, versionText) {
+			continue
+		}
+		if parsed.IsPrerelease() && constraint != versionText {
 			continue
 		}
 		if !ok || parsed.Compare(best) > 0 {
@@ -564,6 +706,15 @@ func (in *installer) findInCache(name, constraint string) (dir, version string, 
 		}
 	}
 	return dir, version, ok
+}
+
+// cacheVersionOf extracts the version from a cache folder name
+// "<version>-<checksum12>", prerelease dashes included.
+func cacheVersionOf(folder string) string {
+	if dash := strings.LastIndex(folder, "-"); dash > 0 && len(folder)-dash-1 == 12 {
+		return folder[:dash]
+	}
+	return folder
 }
 
 func (in *installer) placeInCache(info *Info, checksum, staged string) error {
@@ -811,7 +962,39 @@ func Describe(opts Options, name string) (string, error) {
 		fmt.Fprintf(&b, "Use it with: use %s\n", info.Name)
 		return b.String(), nil
 	}
-	return "", fmt.Errorf("Oops — I don't know a library called %q yet. There is no central registry in this phase.\nFix: install it from GitHub or a folder, like: tricks tiki install owner/%s", name, name)
+	return describeRegistry(opts, name)
+}
+
+// describeRegistry shows what the registry knows about a
+// library that is not installed, cached or bundled here.
+func describeRegistry(opts Options, name string) (string, error) {
+	index, err := LoadRegistry(opts)
+	if err != nil {
+		return "", err
+	}
+	lib, ok := index.Find(name)
+	if !ok {
+		return "", fmt.Errorf("Oops — the registry has no library called %q.\nFix: tricks tiki search %s looks for similar libraries.", name, name)
+	}
+	var b strings.Builder
+	latest := lib.LatestStable()
+	if latest != "" {
+		fmt.Fprintf(&b, "%s %s — in the registry (not installed in this project)\n", lib.Name, latest)
+	} else {
+		fmt.Fprintf(&b, "%s — in the registry, prereleases only (not installed in this project)\n", lib.Name)
+	}
+	fmt.Fprintf(&b, "%s\n", lib.Description)
+	fmt.Fprintf(&b, "Versions: %s\n", strings.Join(lib.SortedVersions(), ", "))
+	fmt.Fprintf(&b, "Source: %s\n", lib.Source())
+	if lib.Docs != "" {
+		fmt.Fprintf(&b, "Docs: %s\n", lib.Docs)
+	}
+	if len(lib.Keywords) > 0 {
+		fmt.Fprintf(&b, "Keywords: %s\n", strings.Join(lib.Keywords, ", "))
+	}
+	fmt.Fprintf(&b, "Install it with: tricks tiki install %s\n", lib.Name)
+	fmt.Fprintf(&b, "Use it with: use %s\n", lib.Name)
+	return b.String(), nil
 }
 
 // InstalledLib resolves use <name> in a project: the library

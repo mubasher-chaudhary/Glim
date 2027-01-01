@@ -1,16 +1,17 @@
 // Package tiki is Tiki, the Tricks package manager (Phase 1:
-// pure-Tricks libraries). It installs libraries into a project's
+// pure-Tricks libraries; Phase 2: the central registry). It installs libraries into a project's
 // tiki_libs folder, pins exact versions and SHA-256 checksums in
 // tricks.lock, and records dependencies as needs lines in
 // tricks.info. Installing never runs code: a library is data
 // (.trx declarations, docs) until a program uses it.
 //
-// Sources in Phase 1: a local folder, a GitHub repository
-// (owner/repo or an https://github.com/... URL, optionally
-// @version), a library already in the user cache, or a bundled
-// official library shipped beside the tricks program. The
-// central registry is Phase 2; native Go-backed libraries are
-// Phase 3. See docs/tiki.md for the full design.
+// Sources: a local folder, a GitHub repository (owner/repo, an
+// https://github.com/... URL, or owner/repo/path for a library
+// in a subfolder, optionally @version), a library already in
+// the user cache, a bundled official library shipped beside the
+// tricks program, or the central registry index (registry.go),
+// which is how a bare name like `tiki install greet` resolves.
+// Native Go-backed libraries are Phase 3. See docs/tiki.md.
 package tiki
 
 import (
@@ -231,14 +232,26 @@ func ReadInfo(dir string) (*Info, error) {
 	return ParseInfo(path, content)
 }
 
-// Version is a semantic version x.y.z.
-type Version struct{ Major, Minor, Patch int }
-
-func (v Version) String() string {
-	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
+// Version is a semantic version x.y.z, optionally a prerelease
+// like 1.2.0-beta.1. A prerelease sorts before its release and
+// is only ever selected when asked for exactly.
+type Version struct {
+	Major, Minor, Patch int
+	Pre                 string // prerelease part after "-", "" for a release
 }
 
-// Compare orders versions: -1, 0 or 1.
+func (v Version) String() string {
+	text := fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
+	if v.Pre != "" {
+		text += "-" + v.Pre
+	}
+	return text
+}
+
+// IsPrerelease reports whether this is a prerelease version.
+func (v Version) IsPrerelease() bool { return v.Pre != "" }
+
+// Compare orders versions: -1, 0 or 1. 1.2.0-beta < 1.2.0.
 func (v Version) Compare(other Version) int {
 	if v.Major != other.Major {
 		return compareInt(v.Major, other.Major)
@@ -246,7 +259,44 @@ func (v Version) Compare(other Version) int {
 	if v.Minor != other.Minor {
 		return compareInt(v.Minor, other.Minor)
 	}
-	return compareInt(v.Patch, other.Patch)
+	if v.Patch != other.Patch {
+		return compareInt(v.Patch, other.Patch)
+	}
+	return comparePrerelease(v.Pre, other.Pre)
+}
+
+// comparePrerelease orders prerelease parts the semver way: a
+// release beats any prerelease, numeric parts compare as
+// numbers and sort before text parts.
+func comparePrerelease(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return 1
+	}
+	if b == "" {
+		return -1
+	}
+	aParts, bParts := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(aParts) && i < len(bParts); i++ {
+		if aParts[i] == bParts[i] {
+			continue
+		}
+		aNum, aErr := strconv.Atoi(aParts[i])
+		bNum, bErr := strconv.Atoi(bParts[i])
+		switch {
+		case aErr == nil && bErr == nil:
+			return compareInt(aNum, bNum)
+		case aErr == nil:
+			return -1
+		case bErr == nil:
+			return 1
+		default:
+			return strings.Compare(aParts[i], bParts[i])
+		}
+	}
+	return compareInt(len(aParts), len(bParts))
 }
 
 func compareInt(a, b int) int {
@@ -259,9 +309,28 @@ func compareInt(a, b int) int {
 	return 0
 }
 
-// ParseVersion parses "1.2.3" (a leading v is allowed).
+// ParseVersion parses "1.2.3" or "1.2.3-beta.1" (a leading v is
+// allowed).
 func ParseVersion(text string) (Version, error) {
-	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(text), "v"), ".")
+	body := strings.TrimPrefix(strings.TrimSpace(text), "v")
+	core, pre, hasPre := strings.Cut(body, "-")
+	if hasPre {
+		if pre == "" {
+			return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
+		}
+		for _, part := range strings.Split(pre, ".") {
+			if part == "" {
+				return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
+			}
+			for _, r := range part {
+				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+					r >= '0' && r <= '9' || r == '-') {
+					return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
+				}
+			}
+		}
+	}
+	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
 		return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
 	}
@@ -273,7 +342,7 @@ func ParseVersion(text string) (Version, error) {
 		}
 		numbers[i] = number
 	}
-	return Version{numbers[0], numbers[1], numbers[2]}, nil
+	return Version{numbers[0], numbers[1], numbers[2], pre}, nil
 }
 
 // Constraint is an exact version or a caret range: ^1.2 means
@@ -298,9 +367,9 @@ func ParseConstraint(text string) (Constraint, error) {
 		if err != nil {
 			return Constraint{}, fmt.Errorf("%q is not a version range like ^1.2.", text)
 		}
-		high := Version{low.Major + 1, 0, 0}
+		high := Version{Major: low.Major + 1}
 		if low.Major == 0 {
-			high = Version{0, low.Minor + 1, 0}
+			high = Version{Minor: low.Minor + 1}
 		}
 		return Constraint{Text: text, Low: low, High: high}, nil
 	}
@@ -319,6 +388,11 @@ func (c Constraint) Allows(version Version) bool {
 	}
 	if c.Text == "" {
 		return true
+	}
+	// A caret range never picks a prerelease: prereleases are
+	// only installed when asked for exactly, like greet@1.2.0-beta.
+	if version.IsPrerelease() && !c.Low.IsPrerelease() {
+		return false
 	}
 	return version.Compare(c.Low) >= 0 && version.Compare(c.High) < 0
 }

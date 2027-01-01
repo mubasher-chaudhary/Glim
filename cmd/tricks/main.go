@@ -253,10 +253,13 @@ Usage:
   tricks build [target]    Compile a standalone program into build/
   tricks test [folder]     Run every *_test.trx file in a folder
   tricks format [target]   Format .trx files in place (--check only reports)
-  tricks tiki install [lib...]  Install libraries (no lib: from tricks.lock)
+  tricks tiki install [lib...]  Install libraries by name (no lib: from tricks.lock)
+  tricks tiki search <word>     Search the registry for libraries
   tricks tiki list         List installed libraries
+  tricks tiki update [lib] Update libraries to the newest registry version
   tricks tiki remove <lib> Remove an installed library
   tricks tiki info <lib>   Show what a library is
+  tricks tiki check-lib [folder]  Check a library is ready to publish
   tricks lsp               Run the language server (for editors)
   tricks upgrade           Download and install the newest Tricks (--check only reports)
   tricks doctor            Check your Tricks install (version, Go, PATH, cache)
@@ -280,22 +283,60 @@ Phase 7 adds tricks upgrade, tricks doctor and the docs site.
 `, version.Version)
 }
 
-// tikiCommand implements tricks tiki install/list/remove/info.
-// The standalone tiki command (installed beside tricks) is this
-// same tool; see docs/tiki.md.
+// tikiCommand implements tricks tiki install/search/list/
+// update/remove/info/check-lib. The standalone tiki command
+// (installed beside tricks) is this same tool; see
+// docs/tiki.md.
 func tikiCommand(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Oops — tricks tiki needs a command: install, list, remove or info.")
+		fmt.Fprintln(os.Stderr, "Oops — tricks tiki needs a command: install, search, list, update, remove, info or check-lib.")
 		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki install greet")
 		return 1
 	}
 	opts := tiki.Options{}
+	rest := args[1:]
+	// --refresh may appear anywhere after the command: fetch a
+	// fresh registry index instead of reusing the cached one.
+	filtered := rest[:0]
+	for _, arg := range rest {
+		if arg == "--refresh" {
+			opts.RegistryRefresh = true
+		} else {
+			filtered = append(filtered, arg)
+		}
+	}
+	rest = filtered
 	switch args[0] {
 	case "install":
-		if _, err := tiki.Install(opts, args[1:]); err != nil {
+		if _, err := tiki.Install(opts, rest); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+		return 0
+	case "search":
+		if len(rest) != 1 {
+			fmt.Fprintln(os.Stderr, "Oops — tricks tiki search needs one word to look for.")
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki search greet")
+			return 1
+		}
+		results, err := tiki.Search(opts, rest[0])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if len(results) == 0 {
+			fmt.Printf("No libraries in the registry match %q yet.\n", rest[0])
+			fmt.Println("Fix: try a shorter word, or tricks tiki search with a topic like cli.")
+			return 0
+		}
+		for _, result := range results {
+			version := result.Version
+			if version == "" {
+				version = "prerelease"
+			}
+			fmt.Printf("%s %s — %s\n", result.Name, version, result.Description)
+		}
+		fmt.Println("Install one with: tricks tiki install <name>")
 		return 0
 	case "list":
 		entries, err := tiki.List(opts)
@@ -312,24 +353,70 @@ func tikiCommand(args []string) int {
 			fmt.Printf("%s %s (from %s)\n", entry.Name, entry.Version, entry.Source)
 		}
 		return 0
+	case "update":
+		if len(rest) > 1 {
+			fmt.Fprintln(os.Stderr, "Oops — tricks tiki update takes at most one library name.")
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki update greet, or tricks tiki update for all.")
+			return 1
+		}
+		name := ""
+		if len(rest) == 1 {
+			name = rest[0]
+		}
+		if err := tiki.Update(opts, name); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "remove":
-		if len(args) != 2 {
+		if len(rest) != 1 {
 			fmt.Fprintln(os.Stderr, "Oops — tricks tiki remove needs one library name.")
 			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki remove greet")
 			return 1
 		}
-		if err := tiki.Remove(opts, args[1]); err != nil {
+		if err := tiki.Remove(opts, rest[0]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		return 0
 	case "info":
-		if len(args) != 2 {
+		if len(rest) != 1 {
 			fmt.Fprintln(os.Stderr, "Oops — tricks tiki info needs one library name.")
 			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki info greet")
 			return 1
 		}
-		text, err := tiki.Describe(opts, args[1])
+		text, err := tiki.Describe(opts, rest[0])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Print(text)
+		return 0
+	case "check-lib":
+		folder, repo, path := ".", "", ""
+		for i := 0; i < len(rest); i++ {
+			switch rest[i] {
+			case "--repo":
+				if i+1 >= len(rest) {
+					fmt.Fprintln(os.Stderr, "Oops — --repo needs owner/repo after it.")
+					fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki check-lib --repo owner/greet")
+					return 1
+				}
+				i++
+				repo = rest[i]
+			case "--path":
+				if i+1 >= len(rest) {
+					fmt.Fprintln(os.Stderr, "Oops — --path needs a folder after it.")
+					fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki check-lib --path libs/greet")
+					return 1
+				}
+				i++
+				path = rest[i]
+			default:
+				folder = rest[i]
+			}
+		}
+		text, err := tiki.CheckLib(opts, folder, repo, path)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -338,7 +425,7 @@ func tikiCommand(args []string) int {
 		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "Oops — I don't know the tiki command %q yet.\n", args[0])
-		fmt.Fprintln(os.Stderr, "Fix: the tiki commands are install, list, remove and info, like: tricks tiki install greet")
+		fmt.Fprintln(os.Stderr, "Fix: the tiki commands are install, search, list, update, remove, info and check-lib, like: tricks tiki install greet")
 		return 1
 	}
 }

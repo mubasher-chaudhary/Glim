@@ -348,10 +348,15 @@ func TestInstallUnknownAndReserved(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "app")
 	writeProject(t, project)
+	emptyIndex := filepath.Join(root, "index.json")
+	if err := os.WriteFile(emptyIndex, []byte(`{"version":1,"libraries":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	opts := Options{ProjectDir: project, CacheDir: filepath.Join(root, "cache"),
-		BundledDir: filepath.Join(root, "no-libs"), Stdout: &bytes.Buffer{}}
+		BundledDir: filepath.Join(root, "no-libs"), RegistryURL: emptyIndex,
+		Stdout: &bytes.Buffer{}}
 	if _, err := Install(opts, []string{"nosuchlib"}); err == nil ||
-		!strings.Contains(err.Error(), "no central registry") {
+		!strings.Contains(err.Error(), "registry has no library") {
 		t.Errorf("unknown lib err = %v", err)
 	}
 	if _, err := Install(opts, []string{"web"}); err == nil ||
