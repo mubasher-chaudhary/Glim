@@ -1,0 +1,46 @@
+-- TRICKS BANK: a simple CLI banking app.
+balance = 5000
+history = ["Account opened: Rs. 5,000"]
+running = yes
+
+while running
+    say ""
+    say "TRICKS BANK"
+    say "Balance: Rs. [balance]"
+    say ""
+    say "1. Check balance"
+    say "2. Deposit money"
+    say "3. Withdraw money"
+    say "4. Transaction history"
+    say "5. Exit"
+    choice = ask "Choose an option: "
+
+    if choice = "1"
+        say "Your balance is Rs. [balance]"
+    else if choice = "2"
+        amount = number from ask "Deposit amount: Rs. " or else 0
+        if amount > 0
+            add amount to balance
+            add "Deposited Rs. [amount]" to history
+            say "Deposited. New balance: Rs. [balance]"
+        else
+            say "Please enter a valid amount."
+    else if choice = "3"
+        amount = number from ask "Withdraw amount: Rs. " or else 0
+        if amount <= 0
+            say "Please enter a valid amount."
+        else if amount > balance
+            say "Not enough balance."
+        else
+            balance = balance - amount
+            add "Withdrew Rs. [amount]" to history
+            say "Withdrawn. New balance: Rs. [balance]"
+    else if choice = "4"
+        say "Transaction history:"
+        for entry in history
+            say "- [entry]"
+    else if choice = "5"
+        say "Thank you for using TRICKS BANK."
+        running = no
+    else
+        say "Invalid option, try again."
