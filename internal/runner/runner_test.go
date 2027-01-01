@@ -142,3 +142,46 @@ func TestRunUsesProjectFolderAsWorkDir(t *testing.T) {
 		t.Errorf("data.txt = %q, want saved", data)
 	}
 }
+
+// TestRunUUIDStandardLibrary is the Phase A done-test: uuid is
+// standard library, so a single file with use uuid runs with no
+// project, no tiki install and no --allow-native.
+func TestRunUUIDStandardLibrary(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "main.trx")
+	source := "use uuid\n" +
+		"id = new_uuid\n" +
+		"say id\n" +
+		"if is_uuid id then say \"valid uuid\"\n" +
+		"say is_uuid \"hello\"\n" +
+		"say normalize_uuid \"3F6B2A90-4C1D-4E8A-9B2F-1A2B3C4D5E6F\" or else \"bad\"\n" +
+		"say normalize_uuid \"hello\" or else \"not a uuid\"\n" +
+		"other = new_uuid\n" +
+		"if other = id\n    say \"same\"\nelse\n    say \"different\"\n"
+	if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code, err := Run(Options{
+		File:      file,
+		Stdout:    &stdout,
+		Stderr:    &stderr,
+		CacheRoot: filepath.Join(t.TempDir(), "cache"),
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("Run code=%d err=%v stderr=%s", code, err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 6 || !stampPattern.MatchString(lines[0]) ||
+		lines[1] != "valid uuid" || lines[2] != "false" ||
+		lines[3] != "3f6b2a90-4c1d-4e8a-9b2f-1a2b3c4d5e6f" ||
+		lines[4] != "not a uuid" || lines[5] != "different" {
+		t.Errorf("output = %q, want UUID, valid, false, lower-case, not a uuid, different", stdout.String())
+	}
+	// No install happened: no tiki_libs, no lock beside the file.
+	for _, name := range []string{"tiki_libs", "tricks.lock", "tricks.info"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s exists; uuid must need no install", name)
+		}
+	}
+}

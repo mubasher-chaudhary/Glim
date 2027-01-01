@@ -150,9 +150,13 @@ A call that can fail must be handled — inside `try`, with
 caller. The checker reports an unhandled failure before the
 program runs.
 
-Standard modules are opt-in with one `use` line per file:
-`files`, `json`, `http`, `time`, `math`, `env`, `text` and
-`web` (Phase 5, below):
+The **Standard Library** ships with Tricks by default —
+`files`, `json`, `http`, `time`, `math`, `env`, `text`,
+`uuid` — opt-in with one `use` line per file, never installed
+(see [docs/stdlib.md](docs/stdlib.md)). Big frameworks are
+**Official Libraries**, installed with Tiki when wanted
+(`web` is still built in today and becomes
+`tiki install web` in Phase B; `cli`/`tui` follow):
 
 ```tricks
 use files
@@ -412,11 +416,13 @@ sources, the library format and the publish flow:
 
 Libraries can also be **native**: Tricks declarations in
 `api.trx` implemented by a Go package. Because that Go code
-runs with your program, installing one needs explicit consent:
+runs with your program, installing one needs explicit consent
+(`--allow-native`). The reference example is
+[examples/native-lib-example/stamp](examples/native-lib-example/stamp);
+see the native author guide in [docs/tiki.md](docs/tiki.md).
+Only install native libraries from sources you trust.
 
-```text
-tricks tiki install uuid --allow-native
-```
+UUIDs need none of that — they are standard library:
 
 ```tricks
 use uuid
@@ -424,10 +430,7 @@ use uuid
 say new_uuid
 ```
 
-[libs/uuid](libs/uuid) is the first official native library;
-see `examples/uuid-demo` and the native author guide in
-[docs/tiki.md](docs/tiki.md). Only install native libraries
-from sources you trust.
+See `examples/uuid-demo`.
 
 ## For AI assistants
 

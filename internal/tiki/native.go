@@ -71,7 +71,7 @@ func ValidateNativeLib(dir string, info *Info) error {
 		}
 	}
 	if len(decls) == 0 {
-		return fmt.Errorf("Oops — the native library %s declares no native tasks in api.trx.\nFix: declare them like: native to new_uuid returns text — or remove native yes from tricks.info if it is a pure library.", info.Name)
+		return fmt.Errorf("Oops — the native library %s declares no native tasks in api.trx.\nFix: declare them like: native to new_stamp returns text — or remove native yes from tricks.info if it is a pure library.", info.Name)
 	}
 	pkg, err := parseNativePackage(goDir, info.Name)
 	if err != nil {

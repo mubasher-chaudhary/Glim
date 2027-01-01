@@ -1,0 +1,6 @@
+name "stamp"
+version "1.0.0"
+tricks "0.4.0"
+entry "api.trx"
+description "Example native library: make a random stamp id, check one, and normalize one. Copy this folder to start your own native library."
+native yes

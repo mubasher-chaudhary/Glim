@@ -33,16 +33,16 @@ func writeNativeLib(t *testing.T, dir, name, version, api, goCode string) string
 	return dir
 }
 
-const uuidAPI = "native to new_uuid returns text\n" +
-	"native to normalize_uuid value text returns text can fail\n"
+const stampAPI = "native to new_stamp returns text\n" +
+	"native to normalize_stamp value text returns text can fail\n"
 
-const uuidGo = "package uuid\n\n" +
-	"func NewUUID() string { return \"3f6b2a90-4c1d-4e8a-9b2f-1a2b3c4d5e6f\" }\n" +
-	"func NormalizeUUID(value string) (string, error) { return value, nil }\n"
+const stampGo = "package stamp\n\n" +
+	"func NewStamp() string { return \"3f6b2a90-4c1d-4e8a-9b2f-1a2b3c4d5e6f\" }\n" +
+	"func NormalizeStamp(value string) (string, error) { return value, nil }\n"
 
 func TestParseInfoAndLockNative(t *testing.T) {
 	info, err := ParseInfo("tricks.info", []byte(
-		"name \"uuid\"\r\nversion \"1.0.0\"\r\nentry \"api.trx\"\r\nnative yes\r\n"))
+		"name \"stamp\"\r\nversion \"1.0.0\"\r\nentry \"api.trx\"\r\nnative yes\r\n"))
 	if err != nil || !info.Native {
 		t.Fatalf("info = %+v, %v", info, err)
 	}
@@ -50,7 +50,7 @@ func TestParseInfoAndLockNative(t *testing.T) {
 		t.Errorf("native maybe accepted, want error")
 	}
 	entries := []LockEntry{
-		{Name: "uuid", Version: "1.0.0", Source: "bundled:uuid",
+		{Name: "stamp", Version: "1.0.0", Source: "bundled:stamp",
 			Checksum: strings.Repeat("a", 64), Native: true},
 	}
 	text := FormatLock(entries)
@@ -65,19 +65,19 @@ func TestParseInfoAndLockNative(t *testing.T) {
 
 func TestInstallNativeRefusesWithoutConsent(t *testing.T) {
 	root := t.TempDir()
-	lib := writeNativeLib(t, filepath.Join(root, "libs", "uuid"), "uuid", "1.0.0", uuidAPI, uuidGo)
+	lib := writeNativeLib(t, filepath.Join(root, "libs", "stamp"), "stamp", "1.0.0", stampAPI, stampGo)
 	project := filepath.Join(root, "app")
 	writeProject(t, project)
 	opts := Options{ProjectDir: project, CacheDir: filepath.Join(root, "cache"),
 		BundledDir: filepath.Join(root, "libs"), Stdout: &bytes.Buffer{}}
 
 	// Bundled official native libs still need the flag.
-	if _, err := Install(opts, []string{"uuid"}); err == nil ||
+	if _, err := Install(opts, []string{"stamp"}); err == nil ||
 		!strings.Contains(err.Error(), "--allow-native") ||
 		!strings.Contains(err.Error(), "Nothing was installed") {
 		t.Fatalf("install without consent err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(project, "tiki_libs", "uuid")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(project, "tiki_libs", "stamp")); !os.IsNotExist(err) {
 		t.Errorf("refused install left files behind")
 	}
 	if _, err := os.Stat(filepath.Join(project, "tricks.lock")); !os.IsNotExist(err) {
@@ -85,7 +85,7 @@ func TestInstallNativeRefusesWithoutConsent(t *testing.T) {
 	}
 
 	opts.AllowNative = true
-	lock, err := Install(opts, []string{"uuid"})
+	lock, err := Install(opts, []string{"stamp"})
 	if err != nil {
 		t.Fatalf("Install with consent: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestInstallNativeRefusesWithoutConsent(t *testing.T) {
 		t.Errorf("reproduce from lock: %v", err)
 	}
 	// Removing works like any library.
-	if err := Remove(opts, "uuid"); err != nil {
+	if err := Remove(opts, "stamp"); err != nil {
 		t.Errorf("Remove: %v", err)
 	}
 	_ = lib
@@ -109,47 +109,48 @@ func TestInstallNativeRefusesWithoutConsent(t *testing.T) {
 
 func TestCheckLibNativeValidation(t *testing.T) {
 	root := t.TempDir()
-	good := writeNativeLib(t, filepath.Join(root, "uuid"), "uuid", "1.0.0", uuidAPI, uuidGo)
-	text, err := CheckLib(Options{}, good, "owner/uuid", "")
+	good := writeNativeLib(t, filepath.Join(root, "stamp"), "stamp", "1.0.0", stampAPI, stampGo)
+	text, err := CheckLib(Options{}, good, "owner/stamp", "")
 	if err != nil {
 		t.Fatalf("CheckLib good: %v", err)
 	}
 	if !strings.Contains(text, `"native": true`) {
 		t.Errorf("check-lib entry missing native true:\n%s", text)
 	}
-	// The shipped official library passes its own gate.
-	if _, err := CheckLib(Options{}, filepath.Join("..", "..", "libs", "uuid"),
-		"mubasher-chaudhary/Tricks", "libs/uuid"); err != nil {
-		t.Errorf("CheckLib libs/uuid: %v", err)
+	// The shipped native example passes its own gate.
+	example := filepath.Join("..", "..", "examples", "native-lib-example", "stamp")
+	if _, err := CheckLib(Options{}, example,
+		"mubasher-chaudhary/Tricks", "examples/native-lib-example/stamp"); err != nil {
+		t.Errorf("CheckLib examples/native-lib-example/stamp: %v", err)
 	}
 
 	cases := map[string]struct{ api, goCode, want string }{
-		"missing func": {uuidAPI,
-			"package uuid\n\nfunc NewUUID() string { return \"\" }\n",
-			"no func NormalizeUUID"},
-		"wrong signature": {uuidAPI,
-			"package uuid\n\nfunc NewUUID() int { return 0 }\n" +
-				"func NormalizeUUID(value string) (string, error) { return value, nil }\n",
+		"missing func": {stampAPI,
+			"package stamp\n\nfunc NewStamp() string { return \"\" }\n",
+			"no func NormalizeStamp"},
+		"wrong signature": {stampAPI,
+			"package stamp\n\nfunc NewStamp() int { return 0 }\n" +
+				"func NormalizeStamp(value string) (string, error) { return value, nil }\n",
 			"must be exactly"},
-		"cgo": {uuidAPI,
-			"package uuid\n\nimport \"C\"\n\n" +
-				"func NewUUID() string { return \"\" }\n" +
-				"func NormalizeUUID(value string) (string, error) { return value, nil }\n",
+		"cgo": {stampAPI,
+			"package stamp\n\nimport \"C\"\n\n" +
+				"func NewStamp() string { return \"\" }\n" +
+				"func NormalizeStamp(value string) (string, error) { return value, nil }\n",
 			"cgo"},
-		"external import": {uuidAPI,
-			"package uuid\n\nimport _ \"example.com/thing\"\n\n" +
-				"func NewUUID() string { return \"\" }\n" +
-				"func NormalizeUUID(value string) (string, error) { return value, nil }\n",
+		"external import": {stampAPI,
+			"package stamp\n\nimport _ \"example.com/thing\"\n\n" +
+				"func NewStamp() string { return \"\" }\n" +
+				"func NormalizeStamp(value string) (string, error) { return value, nil }\n",
 			"standard library"},
-		"wrong package": {uuidAPI,
-			"package other\n\nfunc NewUUID() string { return \"\" }\n" +
-				"func NormalizeUUID(value string) (string, error) { return value, nil }\n",
-			"package uuid"},
+		"wrong package": {stampAPI,
+			"package other\n\nfunc NewStamp() string { return \"\" }\n" +
+				"func NormalizeStamp(value string) (string, error) { return value, nil }\n",
+			"package stamp"},
 	}
 	for name, c := range cases {
 		dir := writeNativeLib(t, filepath.Join(root, "bad-"+strings.ReplaceAll(name, " ", "-")),
-			"uuid", "1.0.0", c.api, c.goCode)
-		if _, err := CheckLib(Options{}, dir, "owner/uuid", ""); err == nil ||
+			"stamp", "1.0.0", c.api, c.goCode)
+		if _, err := CheckLib(Options{}, dir, "owner/stamp", ""); err == nil ||
 			!strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want mention of %q", name, err, c.want)
 		}

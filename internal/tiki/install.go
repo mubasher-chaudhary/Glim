@@ -159,6 +159,35 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 		return nil, err
 	}
 
+	// Migration: a library that became standard library (uuid
+	// in Phase A) may still sit in an old lock/needs. It needs
+	// no install any more, so drop it from both and say so
+	// instead of trying to fetch a library that no longer
+	// exists. The program itself already works: use uuid is
+	// built in.
+	droppedStdlib := false
+	keptLock := lock[:0]
+	for _, entry := range lock {
+		if IsStdlib(entry.Name) {
+			fmt.Fprintf(opts.stdout(), "%s is part of the standard library now; removing it from tricks.lock and tricks.info. Just write use %s.\n", entry.Name, entry.Name)
+			droppedStdlib = true
+			continue
+		}
+		keptLock = append(keptLock, entry)
+	}
+	lock = keptLock
+	if info != nil {
+		keptDeps := info.Dependencies[:0]
+		for _, dep := range info.Dependencies {
+			if IsStdlib(dep.Name) {
+				droppedStdlib = true
+				continue
+			}
+			keptDeps = append(keptDeps, dep)
+		}
+		info.Dependencies = keptDeps
+	}
+
 	var requests []spec
 	if len(specs) == 0 {
 		if len(lock) > 0 {
@@ -177,6 +206,16 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 				})
 			}
 		}
+		if len(requests) == 0 && droppedStdlib {
+			if err := WriteLock(dir, lock); err != nil {
+				return nil, err
+			}
+			cleanup := &installer{opts: opts, dir: dir, lock: lock, info: info}
+			if err := cleanup.writeNeeds(); err != nil {
+				return nil, err
+			}
+			return lock, nil
+		}
 		if len(requests) == 0 {
 			fmt.Fprintln(opts.stdout(), "Nothing to install — this project needs no libraries yet.")
 			fmt.Fprintln(opts.stdout(), "Fix: add one with tricks tiki install <name>, like: tricks tiki install greet")
@@ -188,7 +227,7 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 		}
 	}
 
-	installer := &installer{opts: opts, dir: dir, lock: lock, info: info, visiting: map[string]bool{}}
+	installer := &installer{opts: opts, dir: dir, lock: lock, info: info, visiting: map[string]bool{}, changed: droppedStdlib}
 	for _, request := range requests {
 		if err := installer.installOne(request); err != nil {
 			return nil, err
@@ -392,6 +431,9 @@ func (in *installer) fetch(request spec) (staged, source, expectedChecksum strin
 	// Bare name: user cache first, then bundled official libs.
 	if request.name == "" || !ValidLibName(request.name) {
 		return "", "", "", fmt.Errorf("Oops — %q is not a library name, a folder, or owner/repo.\nFix: write it like: tricks tiki install greet, tricks tiki install owner/greet, or tricks tiki install ../libs/greet", request.raw)
+	}
+	if IsStdlib(request.name) {
+		return "", "", "", fmt.Errorf("Oops — %s is part of the Tricks standard library, so there is nothing to install.\nFix: just write use %s at the top of your file.", request.name, request.name)
 	}
 	if IsReserved(request.name) {
 		return "", "", "", fmt.Errorf("Oops — %s is a built-in Tricks module, so there is nothing to install.\nFix: write use %s at the top of your file.", request.name, request.name)
@@ -939,6 +981,9 @@ func Describe(opts Options, name string) (string, error) {
 	dir := opts.projectDir()
 	if !ValidLibName(name) {
 		return "", fmt.Errorf("Oops — %q is not a library name.\nFix: write it like: tricks tiki info greet", name)
+	}
+	if IsStdlib(name) {
+		return fmt.Sprintf("%s is part of the Tricks standard library. Just write use %s at the top of a file; nothing to install.\n", name, name), nil
 	}
 	if IsReserved(name) {
 		return fmt.Sprintf("%s is a built-in Tricks module. Write use %s at the top of a file; nothing to install.\n", name, name), nil

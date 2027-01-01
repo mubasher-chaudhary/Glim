@@ -71,6 +71,9 @@ STANDARD MODULES (each needs its use line at the top of the file)
 - use env: get setting "PORT" or else "8080".
 - use text: uppercase of s, lowercase of s, trim s,
   split s by ",", join list with ", ".
+- use uuid: new_uuid, is_uuid value, normalize_uuid value
+  (can fail). Standard library — never tiki install uuid,
+  files, json, http, time, math, env or text.
 - use web: get/post/put/patch/delete "/path/[id]" route blocks,
   needs name, age number (query values, validated, 400 on bad
   input), param "id", query "q", header "Authorization",

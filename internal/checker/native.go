@@ -31,7 +31,7 @@ func (c *checker) validateNativeDecl(decl *parser.TaskDecl, sig *taskSig) error 
 	if decl.ReturnType == nil {
 		return c.errorAt(decl.Line, decl.Column,
 			fmt.Sprintf("The native task %q does not say what it returns, and the Go bridge cannot guess.", decl.Name),
-			"Write the return type, like: native to new_uuid returns text — or returns nothing when it gives no value. Add can fail at the end when the Go function can fail.")
+			"Write the return type, like: native to new_stamp returns text — or returns nothing when it gives no value. Add can fail at the end when the Go function can fail.")
 	}
 	for _, input := range decl.Inputs {
 		if input.Type == nil {

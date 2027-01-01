@@ -26,9 +26,27 @@ import (
 	"github.com/mubasher-chaudhary/Tricks/internal/diag"
 )
 
+// StdlibNames are the Standard Library modules: they ship with
+// the language, are versioned with it, and are always available
+// with a use line — never installed through Tiki. See
+// docs/stdlib.md.
+var StdlibNames = []string{"files", "json", "http", "time", "math", "env", "text", "uuid"}
+
+// IsStdlib reports whether name is a Standard Library module.
+func IsStdlib(name string) bool {
+	for _, module := range StdlibNames {
+		if name == module {
+			return true
+		}
+	}
+	return false
+}
+
 // ReservedNames are the built-in module names. A library may not
-// use one, so use web always means the built-in web module.
-var ReservedNames = []string{"web", "files", "json", "http", "time", "math", "env", "text", "go"}
+// use one, so use uuid always means the standard library and
+// use web always means the built-in web module (an official
+// library once Phase B extracts it).
+var ReservedNames = []string{"web", "files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
 
 // IsReserved reports whether name is a built-in module name.
 func IsReserved(name string) bool {

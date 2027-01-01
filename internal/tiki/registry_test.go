@@ -155,7 +155,7 @@ func TestRegistryIndexValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shipped registry/index.json: %v", err)
 	}
-	for _, name := range []string{"greet", "uuid"} {
+	for _, name := range []string{"greet"} {
 		lib, ok := shipped.Find(name)
 		if !ok || len(lib.Versions) != 1 {
 			t.Fatalf("shipped index %s = %+v", name, lib)
@@ -169,9 +169,10 @@ func TestRegistryIndexValidation(t *testing.T) {
 				name, lib.Versions[0].Checksum, name, actual)
 		}
 	}
-	uuidLib, _ := shipped.Find("uuid")
-	if !uuidLib.Native {
-		t.Errorf("shipped uuid entry must be marked native")
+	// uuid is standard library now: it must not be in the
+	// registry, or tiki install uuid would find it there.
+	if _, ok := shipped.Find("uuid"); ok {
+		t.Errorf("shipped index must not list uuid; it is standard library")
 	}
 }
 

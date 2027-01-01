@@ -363,4 +363,56 @@ func TestInstallUnknownAndReserved(t *testing.T) {
 		!strings.Contains(err.Error(), "built-in") {
 		t.Errorf("reserved lib err = %v", err)
 	}
+	// Standard library modules are never installed: the message
+	// says so and names the use line (Phase A: uuid included).
+	for _, name := range []string{"uuid", "files", "json"} {
+		if _, err := Install(opts, []string{name}); err == nil ||
+			!strings.Contains(err.Error(), "part of the Tricks standard library") ||
+			!strings.Contains(err.Error(), "use "+name) {
+			t.Errorf("install %s err = %v, want standard library message", name, err)
+		}
+		if text, err := Describe(opts, name); err != nil ||
+			!strings.Contains(text, "standard library") {
+			t.Errorf("info %s = %q, %v", name, text, err)
+		}
+	}
+	if !IsStdlib("uuid") || !IsReserved("uuid") {
+		t.Errorf("uuid must be both standard library and reserved")
+	}
+}
+
+// TestInstallDropsStdlibFromOldLock: a project locked before
+// Phase A still lists uuid; reproducing it drops uuid from the
+// lock and needs lines with a note, instead of fetching a
+// library that no longer exists.
+func TestInstallDropsStdlibFromOldLock(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "app")
+	writeProject(t, project)
+	info := "name \"app\"\nversion \"0.1.0\"\nentry \"main.trx\"\nneeds uuid \"1.0.0\"\n"
+	if err := os.WriteFile(filepath.Join(project, "tricks.info"), []byte(info), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lock := []LockEntry{{Name: "uuid", Version: "1.0.0", Source: "bundled:uuid",
+		Checksum: strings.Repeat("a", 64), Native: true}}
+	if err := WriteLock(project, lock); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	opts := Options{ProjectDir: project, CacheDir: filepath.Join(root, "cache"),
+		BundledDir: filepath.Join(root, "no-libs"), Stdout: &out}
+	got, err := Install(opts, nil)
+	if err != nil {
+		t.Fatalf("Install reproduce: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("lock = %+v, want empty after dropping uuid", got)
+	}
+	if !strings.Contains(out.String(), "standard library now") {
+		t.Errorf("output = %q, want migration note", out.String())
+	}
+	data, err := os.ReadFile(filepath.Join(project, "tricks.info"))
+	if err != nil || strings.Contains(string(data), "needs uuid") {
+		t.Errorf("tricks.info = %q, %v; needs uuid must be gone", data, err)
+	}
 }

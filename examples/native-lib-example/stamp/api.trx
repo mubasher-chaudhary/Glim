@@ -1,0 +1,17 @@
+-- stamp — example native library.
+-- This folder is the reference example for writing a native
+-- (Go-backed) Tiki library. It is NOT an official library and
+-- is not in the registry: copy it, rename it, and publish your
+-- own. UUIDs themselves are standard library now (use uuid).
+--
+-- Try it from a project folder:
+--   tricks tiki install <path-to-this-folder> --allow-native
+-- Then write use stamp at the top of your file.
+--
+-- These declarations are implemented by the Go package in go/.
+-- Installing needs --allow-native because that Go code runs
+-- with your program.
+
+native to new_stamp returns text
+native to is_stamp value text returns yes-no
+native to normalize_stamp value text returns text can fail

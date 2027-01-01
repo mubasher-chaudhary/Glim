@@ -7,14 +7,22 @@ the core language stays small and strict, and everything else —
 web, TUI, CLI helpers, and libraries people write themselves —
 lives in libraries with their own documentation.
 
+The architecture rule (Phase A): the **Standard Library**
+(files, json, http, time, math, env, text, uuid — see
+[stdlib.md](stdlib.md)) ships with the language by default,
+versioned with it, and is never installed. **Official
+Libraries** (web, cli, tui, gui, database) are big frameworks
+installed through Tiki when wanted, each with its own docs
+and version, like `pip install fastapi`.
+
 Phase 1 covers **pure-Tricks libraries**: libraries written in
 Tricks itself. Phase 2 adds the central registry, so libraries
-install by name, pip-style. Phase 3 (this document) adds
-**native libraries**: Tricks declarations in `api.trx`
-implemented by a Go package, behind explicit install consent.
-That bridge is how `web`, `tui` and `cli` later become
-separate official libraries instead of compiler built-ins;
-they are not extracted yet.
+install by name, pip-style. Phase 3 adds **native libraries**:
+Tricks declarations in `api.trx` implemented by a Go package,
+behind explicit install consent. That bridge is how `web`,
+`tui` and `cli` become separate official libraries instead of
+compiler built-ins; web is still built in until Phase B
+extracts it.
 
 ## Using a library
 
@@ -42,7 +50,10 @@ names both files and tells you to rename one.
 
 Built-in module names are reserved and can never be a library:
 `web`, `files`, `json`, `http`, `time`, `math`, `env`, `text`,
-`go`. `use web` always means the built-in.
+`uuid`, `go`. The standard library ones are never installed:
+`tiki install uuid` refuses and points at `use uuid`. `use web`
+means the built-in today, and the official library after
+Phase B.
 
 If a program uses a library that is not installed, every
 command (`run`, `check`, `test`, `build`, the editor) fails
@@ -121,7 +132,10 @@ keeps reproducing even if the index later moves or vanishes.
 Bundled official libraries ship in a `libs/` folder beside the
 `tricks` program (or wherever `TRICKS_LIBS` points). In this
 repository they live in `libs/` — `libs/greet` is the first
-pure library and `libs/uuid` the first native one. Bundled
+pure library. (UUIDs were the first native library; since
+Phase A they are standard library, and that folder survives
+renamed as the native author example,
+`examples/native-lib-example/stamp`.) Bundled
 native libraries still need `--allow-native`, for consistency:
 consent is about the code running, not where it came from.
 
@@ -231,18 +245,19 @@ Rules:
 ## Native libraries
 
 A native library is Tricks declarations plus a Go
-implementation. `libs/uuid` is the reference example:
+implementation. `examples/native-lib-example/stamp` is the
+reference example (an example, not a registry library):
 
 ```text
-uuid/
+stamp/
 ├── tricks.info      <- native yes, entry "api.trx"
 ├── api.trx          <- declarations only
 ├── go/
-│   ├── go.mod       <- module tiki.local/uuid
-│   └── uuid.go      <- package uuid
+│   ├── go.mod       <- module tiki.local/stamp
+│   └── stamp.go     <- package stamp
 ├── README.md
 └── docs/
-    └── uuid.md
+    └── stamp.md
 ```
 
 Its `tricks.info` adds one line, `native yes` (the default is
@@ -250,11 +265,11 @@ Its `tricks.info` adds one line, `native yes` (the default is
 `api.trx`:
 
 ```text
-name "uuid"
+name "stamp"
 version "1.0.0"
 tricks "0.4.0"
 entry "api.trx"
-description "UUIDs for Tricks programs."
+description "Example native library."
 native yes
 ```
 
@@ -264,9 +279,9 @@ Declarations in `api.trx` use `native to`, with every type
 written out — the checker never guesses a native signature:
 
 ```tricks
-native to new_uuid returns text
-native to is_uuid value text returns yes-no
-native to normalize_uuid value text returns text can fail
+native to new_stamp returns text
+native to is_stamp value text returns yes-no
+native to normalize_stamp value text returns text can fail
 ```
 
 - Inputs are typed like normal task inputs (`value text`,
@@ -305,7 +320,7 @@ checks this by parsing the Go source — never by running it.
 | `can fail` | a trailing `error` result: `(T, error)`, or just `error` with `returns nothing` |
 
 Task names map to exported Go names word by word:
-`new_uuid` is `func NewUUID`, `hash_text` is `func HashText`,
+`new_stamp` is `func NewStamp`, `hash_text` is `func HashText`,
 `fetch_url` is `func FetchURL`. Channels, `anything`, maps
 with non-text keys, and groups not declared in `api.trx`
 cannot cross the bridge; the checker says so with a fix.
@@ -313,8 +328,8 @@ cannot cross the bridge; the checker says so with a fix.
 ### Rules for the Go package
 
 - One package, directly in `go/`, named exactly like the
-  library (`package uuid`), with `go/go.mod` declaring
-  `module tiki.local/uuid`.
+  library (`package stamp`), with `go/go.mod` declaring
+  `module tiki.local/stamp`.
 - **Standard library only.** No other Go modules, no
   `require`/`replace` in `go.mod`, and builds run offline
   (`GOPROXY=off`), so a native library can never pull code at
@@ -333,10 +348,11 @@ A native library is arbitrary Go code. When your program runs,
 that code runs with your program's access to files and
 network. So:
 
-- `tricks tiki install uuid` **refuses**, explains, and
-  installs nothing. `tricks tiki install uuid --allow-native`
+- `tricks tiki install stamp` **refuses**, explains, and
+  installs nothing. `tricks tiki install stamp --allow-native`
   is the explicit consent. Bundled official libraries follow
-  the same rule.
+  the same rule. (Standard library modules like `uuid` are
+  never installed at all — see stdlib.md.)
 - The lock records `native yes`. Reproducing a locked project
   (`tricks tiki install` with no arguments) needs no flag —
   the consent is already recorded — but updating to a new
@@ -497,9 +513,14 @@ pull request and not by upload.
 - **Phase 3 (done):** the native bridge — `native yes`,
   `api.trx` declarations, the Go type mapping, consent and
   lock recording, static signature validation, offline module
-  builds, and official `libs/uuid`.
-- **Next:** extract `cli`, `tui` and `web` one at a time as
-  official native libraries with their own docs and versions,
-  shrinking the compiler core. A signed registry index, and
-  namespace prefixes for library names, belong with that
-  hardening.
+  builds. Its proof library, uuid, moved to the standard
+  library in Phase A.
+- **Phase A (done):** Standard Library vs Official Libraries
+  split made explicit — `use uuid` with no install,
+  docs/stdlib.md, registry cleaned, native example renamed
+  to `examples/native-lib-example/stamp`.
+- **Next:** Phase B extracts `web` as an official native
+  library (`tiki install web`), then Phase C `cli`, Phase D
+  `tui`, each with its own docs and version, shrinking the
+  compiler core. A signed registry index, and namespace
+  prefixes for library names, belong with that hardening.

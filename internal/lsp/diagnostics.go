@@ -151,7 +151,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 	{
 		builtin := map[string]bool{"web": true, "files": true, "json": true,
 			"http": true, "time": true, "math": true, "env": true,
-			"text": true, "go": true}
+			"text": true, "uuid": true, "go": true}
 		seenPaths := map[string]bool{}
 		for _, path := range paths {
 			seenPaths[path] = true

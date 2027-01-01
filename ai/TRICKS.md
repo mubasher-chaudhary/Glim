@@ -342,7 +342,14 @@ group names, `channel of T`, `nothing`.
 - Whole arithmetic wraps past 64-bit range; oversized literals
   are compile errors.
 
-## 13. Standard modules
+## 13. Standard Library modules
+
+The Standard Library ships WITH the language, versioned with
+it, always available, never installed: files, json, http,
+time, math, env, text, uuid (docs/stdlib.md). Official
+Libraries (web, cli, tui, gui, database) are installed via
+Tiki when wanted, with their own docs and versions — section
+21. Never `tiki install` a standard library module.
 
 Opt in per file with `use <module>` at the top. Using a phrase
 without its `use` is a compile error that names the missing line.
@@ -423,7 +430,20 @@ parts = split "a,b,c" by ","
 say join parts with "-"
 ```
 
-### use web (HTTP server)
+### use uuid
+```tricks
+use uuid
+id = new_uuid
+say id
+if is_uuid id then say "valid uuid"
+say normalize_uuid "3F6B2A90-4C1D-4E8A-9B2F-1A2B3C4D5E6F" or else "not a uuid"
+say normalize_uuid "hello" or else "not a uuid"
+```
+`new_uuid` is a random version 4 UUID as text; `is_uuid value`
+is yes/no; `normalize_uuid value` lower-cases and can fail.
+Standard library: no install, no --allow-native.
+
+### use web (HTTP server — built in today, Official Library in Phase B)
 ```tricks
 use web
 
@@ -686,6 +706,9 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 - `add 2 to xs[1]` -> `xs[1] = xs[1] + 2` (add needs a plain name).
 - Inventing `use database`, `use tui`, `command "add"` -> these do
   not exist yet; say so and use the documented patterns.
+- `tiki install uuid` / `tiki install files` / `tiki install json`
+  -> standard library, never installed; just write `use uuid`
+  (likewise http, time, math, env, text).
 
 ## 21. Tiki — libraries and the package manager
 
@@ -697,7 +720,7 @@ standalone `tiki` command is the same tool):
 ```text
 tricks tiki search greet           search the registry
 tricks tiki install greet          by name: needs/lock/cache/bundled, then registry
-tricks tiki install uuid --allow-native   native library: explicit consent required
+tricks tiki install stamp --allow-native   native library: explicit consent required
 tricks tiki install greet@1.2.0    exact version (greet@^1.2 also works)
 tricks tiki install owner/greet    GitHub repo (optional @version = tag)
 tricks tiki install owner/repo/libs/greet   library in a repo subfolder
@@ -718,7 +741,9 @@ of a file loads its tasks, groups, methods and keep constants
 into scope, like a sibling file. No namespace prefix: a name
 collision with the project is a compile error naming both
 files. Reserved built-in names (web, files, json, http, time,
-math, env, text, go) can never be libraries.
+math, env, text, uuid, go) can never be libraries; the
+standard library ones (all but web/go) refuse install with a
+pointer to their use line.
 
 Project files: dependencies are `needs` lines in tricks.info
 (`needs greet "1.0.0"`, optionally `from "owner/greet"`);
@@ -744,9 +769,9 @@ ONLY in a native library's api.trx — never write it in a
 user project:
 
 ```tricks
-native to new_uuid returns text
-native to is_uuid value text returns yes-no
-native to normalize_uuid value text returns text can fail
+native to new_stamp returns text
+native to is_stamp value text returns yes-no
+native to normalize_stamp value text returns text can fail
 ```
 
 Every input type and the return type are written out
@@ -766,13 +791,15 @@ A native library is Go code that runs with the program, so
 `tiki install <name> --allow-native` installs it, and
 tricks.lock records `native yes` (reproducing a locked
 project then needs no flag). Search results mark native
-libraries. Official example: `use uuid` after
-`tiki install uuid --allow-native` gives `new_uuid`,
-`is_uuid value`, `normalize_uuid value` (can fail). Only
-install native libraries from trusted sources. `use tui` /
-`use cli` still do not exist; web/tui/cli extraction into
-official native libraries is future work. Full design:
-docs/tiki.md.
+libraries. Reference example: examples/native-lib-example/stamp
+(not in the registry; install by path with --allow-native).
+UUIDs are standard library since Phase A: `use uuid` with no
+install. Only install native libraries from trusted sources.
+Official Libraries are web (still built in until Phase B
+extracts it to `tiki install web`), then cli, tui, gui and
+database as planned phases; `use tui` / `use cli` do not exist
+yet. Full design: docs/tiki.md; standard library:
+docs/stdlib.md.
 
 ## 22. Links
 

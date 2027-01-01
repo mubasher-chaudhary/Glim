@@ -1,6 +1,4 @@
--- uuid-demo: a program that uses the native uuid library.
--- First install the library, then run:
---   tricks tiki install uuid --allow-native
+-- uuid-demo: UUIDs are standard library. No install needed:
 --   tricks run examples/uuid-demo
 use uuid
 

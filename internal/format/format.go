@@ -101,6 +101,11 @@ func tokenize(line string) []token {
 			for j < len(line) && isWordChar(line[j]) {
 				j++
 			}
+			// yes-no is one type word, not yes minus no.
+			if line[i:j] == "yes" && strings.HasPrefix(line[j:], "-no") &&
+				(j+3 == len(line) || !isWordChar(line[j+3])) {
+				j += 3
+			}
 			// A decimal point belongs to the number: 3.14
 			if isDigit(c) && j+1 < len(line) && line[j] == '.' && isDigit(line[j+1]) {
 				j++

@@ -322,6 +322,7 @@ anything else is rejected.
 | math | `round arg`, `square root of arg`, `random between expr and arg` | needs `use math` |
 | text | `uppercase of arg`, `lowercase of arg`, `trim arg`, `split arg by arg`, `join arg with arg` | needs `use text` |
 | env | `get setting arg` | needs `use env` |
+| uuid | `new_uuid`, `is_uuid arg`, `normalize_uuid arg` | needs `use uuid`; normalize can fail |
 | time | `now`, `today`, `wait expr [unit]`, `format time arg as arg` | needs `use time` |
 | web | `param arg`, `query arg`, `header arg`, `body as map`, `body as Group` | routes only |
 | channel | `channel of type`, `send expr to name`, `receive from name` | |

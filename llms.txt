@@ -9,8 +9,9 @@
 Tricks is a real, strict language — not pseudocode and not a Go
 template. It has its own grammar, a strict type checker, friendly
 What/Fix errors, a standard library (files, json, http, time, math,
-env, text, web), concurrency, a formatter, an LSP and a VS Code
-extension. It is built mainly for CLI apps today; TUI support is
+env, text, uuid — docs/stdlib.md; web is built in today and
+becomes an official Tiki library in Phase B), concurrency, a
+formatter, an LSP and a VS Code extension. It is built mainly for CLI apps today; TUI support is
 planned.
 
 ## For AI assistants

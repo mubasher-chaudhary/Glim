@@ -1,5 +1,6 @@
 // Standard modules (spec 4.2): the phrases behind use files,
-// use json, use http, use time, use math, use env and use text.
+// use json, use http, use time, use math, use env, use text and
+// use uuid. These ship with the language; see docs/stdlib.md.
 //
 // Every phrase has a fixed type, and the ones that can fail at run
 // time (reading a file, fetching a page, a missing setting, ...)
@@ -24,7 +25,7 @@ func modulePhraseCanFail(e *parser.ModulePhrase) bool {
 	case "read file", "write to file", "append to file", "delete file",
 		"turn into json", "read json",
 		"fetch", "send to url",
-		"get setting":
+		"get setting", "normalize_uuid":
 		return true
 	}
 	return false
@@ -250,6 +251,20 @@ func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResul
 		}
 		if err = c.checkTextArg(e, 1, s, "join needs the separator as text",
 			`Write it like: join names with ", "`); err != nil {
+			return exprResult{}, err
+		}
+		result = simple(Text)
+	case "new_uuid":
+		result = simple(Text)
+	case "is_uuid":
+		if err = c.checkTextArg(e, 0, s, "is_uuid needs the value as text",
+			`Write it like: if is_uuid id then say "valid"`); err != nil {
+			return exprResult{}, err
+		}
+		result = simple(Bool)
+	case "normalize_uuid":
+		if err = c.checkTextArg(e, 0, s, "normalize_uuid needs the value as text",
+			`Write it like: clean = normalize_uuid value or else "not a uuid"`); err != nil {
 			return exprResult{}, err
 		}
 		result = simple(Text)

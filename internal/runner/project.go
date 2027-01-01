@@ -295,7 +295,7 @@ func loadProject(target string) (*project, error) {
 // any other use line names an installed Tiki library.
 var builtinModules = map[string]bool{
 	"web": true, "files": true, "json": true, "http": true,
-	"time": true, "math": true, "env": true, "text": true, "go": true,
+	"time": true, "math": true, "env": true, "text": true, "uuid": true, "go": true,
 }
 
 // scanUseLines lists the use lines at the top of one source file,

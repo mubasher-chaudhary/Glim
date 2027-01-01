@@ -193,7 +193,7 @@ func TestCheckConversionsAskExpect(t *testing.T) {
 func TestCheckUseModules(t *testing.T) {
 	checkInfo(t, "use files\nuse json\nsay \"hi\"\n")
 	checkErr(t, "use file\nsay \"hi\"\n",
-		"don't know a module", "Did you mean use files?", "web, files, json, http, time, math, env, text, go")
+		"don't know a module", "Did you mean use files?", "web, files, json, http, time, math, env, text, uuid, go")
 	checkErr(t, "say \"hi\"\nuse files\n", "must come at the top")
 	checkErr(t, "use files\nuse files\nsay \"hi\"\n", "written twice")
 	checkErr(t, "content = read file \"config.txt\" or else \"\"\nsay content\n",

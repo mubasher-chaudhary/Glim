@@ -125,8 +125,9 @@ func TestFormatCRLF(t *testing.T) {
 }
 
 func TestFormatNativeDeclarations(t *testing.T) {
-	source := "native to new_uuid returns text\n" +
-		"native to normalize_uuid value text returns text can fail\n"
+	source := "native to new_stamp returns text\n" +
+		"native to is_stamp value text returns yes-no\n" +
+		"native to normalize_stamp value text returns text can fail\n"
 	got, err := Source("api.trx", source)
 	if err != nil {
 		t.Fatal(err)

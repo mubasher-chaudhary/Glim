@@ -37,29 +37,30 @@ import (
 
 // generator holds the state for one program.
 type generator struct {
-	info          *checker.Info
-	needsFmt      bool
-	needsOs       bool
-	needsStrings  bool
-	needsUTF8     bool
-	needsReflect  bool
-	needsErrors   bool
-	needsBufio    bool
-	needsStrconv  bool
-	needsJSON     bool
-	needsHTTP     bool
-	needsTime     bool
-	needsMath     bool
-	needsRand     bool
-	needsIO       bool
-	needsBytes    bool
-	needsSync     bool
-	needsHTML     bool
-	helpers       map[string]bool
-	nativeImports map[string]string // alias -> module path, native libraries
-	repeatCount   int
-	tempCount     int
-	labelCount    int
+	info            *checker.Info
+	needsFmt        bool
+	needsOs         bool
+	needsStrings    bool
+	needsUTF8       bool
+	needsReflect    bool
+	needsErrors     bool
+	needsBufio      bool
+	needsStrconv    bool
+	needsJSON       bool
+	needsHTTP       bool
+	needsTime       bool
+	needsMath       bool
+	needsRand       bool
+	needsIO         bool
+	needsBytes      bool
+	needsSync       bool
+	needsHTML       bool
+	needsCryptoRand bool
+	helpers         map[string]bool
+	nativeImports   map[string]string // alias -> module path, native libraries
+	repeatCount     int
+	tempCount       int
+	labelCount      int
 
 	// Phase 4 generation context.
 	ctxStack      []errContext
@@ -239,6 +240,10 @@ func (g *generator) imports() []string {
 	if g.needsHTML {
 		imports = append(imports, "\"html\"")
 	}
+	if g.needsCryptoRand {
+		// Aliased: math/rand/v2 above also imports as rand.
+		imports = append(imports, "cryptorand \"crypto/rand\"")
+	}
 	for alias, path := range g.nativeImports {
 		imports = append(imports, fmt.Sprintf("%s %q", alias, path))
 	}
@@ -296,6 +301,14 @@ func (g *generator) useHelper(name string) {
 		g.needsTime = true
 	case "tricksRandomNumber", "tricksRandomDecimal":
 		g.needsRand = true
+	case "tricksNewUUID":
+		g.needsCryptoRand = true
+		g.needsFmt = true
+	case "tricksIsUUID":
+		g.useHelper("tricksNormalizeUUID")
+	case "tricksNormalizeUUID":
+		g.needsStrings = true
+		g.needsErrors = true
 	case "tricksWebError":
 		// No imports needed.
 	case "tricksWebJSON":
@@ -374,6 +387,7 @@ func goName(name string) string {
 		"tricksReadJSON", "tricksFetch", "tricksSend", "tricksHTTPResult",
 		"tricksGetSetting", "tricksToday", "tricksTimeText",
 		"tricksRandomNumber", "tricksRandomDecimal",
+		"tricksNewUUID", "tricksIsUUID", "tricksNormalizeUUID", "cryptorand",
 		"tricksWebError", "tricksWebJSON", "tricksWebText", "tricksWebHTML",
 		"tricksWebErrorJSON", "tricksWebErrorResponse", "tricksBodyAs",
 		"tricksNeedsDecimal", "tricksNeedsBool", "tricksServe",

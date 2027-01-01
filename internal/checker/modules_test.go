@@ -12,6 +12,7 @@ func TestCheckStandardModules(t *testing.T) {
 		"use math\n" +
 		"use env\n" +
 		"use text\n" +
+		"use uuid\n" +
 		"\n" +
 		"a User has\n" +
 		"    Name text\n" +
@@ -56,10 +57,14 @@ func TestCheckStandardModules(t *testing.T) {
 		"clean = trim quiet\n" +
 		"parts = split clean by \",\"\n" +
 		"joined = join parts with \", \"\n" +
-		"say joined\n"
+		"say joined\n" +
+		"id = new_uuid\n" +
+		"valid = is_uuid id\n" +
+		"clean = normalize_uuid id or else \"bad\"\n" +
+		"say \"[id] [valid] [clean]\""
 	info := checkInfo(t, source)
-	if len(info.Uses) != 7 {
-		t.Errorf("uses = %v, want the 7 implemented modules", info.Uses)
+	if len(info.Uses) != 8 {
+		t.Errorf("uses = %v, want the 8 standard library modules", info.Uses)
 	}
 }
 
@@ -76,6 +81,7 @@ func TestCheckModuleFailureRules(t *testing.T) {
 		"use http\npage = fetch \"https://example.com\"\nsay page\n",
 		"use http\nreply = send \"hi\" to url \"https://example.com\"\nsay reply\n",
 		"use env\nport = get setting \"PORT\"\nsay port\n",
+		"use uuid\nclean = normalize_uuid \"x\"\nsay clean\n",
 	}
 	for _, source := range unhandled {
 		checkErr(t, source, "can fail, and nothing here handles", "try", "or else")
@@ -101,6 +107,10 @@ func TestCheckModuleFailureRules(t *testing.T) {
 		"cannot fail")
 	checkErr(t, "use math\nwhole = round 3.7 or else 0\nsay whole\n",
 		"cannot fail")
+	checkErr(t, "use uuid\nid = new_uuid or else \"\"\nsay id\n",
+		"cannot fail")
+	checkErr(t, "use uuid\nvalid = is_uuid \"x\" or else no\nsay valid\n",
+		"cannot fail")
 	// A void phrase cannot be used as a value, but or else on its
 	// own line absorbs its failure.
 	checkErr(t, "use files\nresult = write \"hi\" to file \"x.txt\"\nsay result\n",
@@ -121,6 +131,8 @@ func TestCheckModuleMissingUse(t *testing.T) {
 		"whole = round 3.7\nsay whole\n":                                "use math",
 		"port = get setting \"PORT\" or else \"\"\nsay port\n":          "use env",
 		"shout = uppercase of \"hi\"\nsay shout\n":                      "use text",
+		"id = new_uuid\nsay id\n":                                       "use uuid",
+		"valid = is_uuid \"x\"\nsay valid\n":                            "use uuid",
 	}
 	for source, want := range cases {
 		checkErr(t, source, "needs the", "Add "+want)
@@ -137,6 +149,10 @@ func TestCheckModuleTypeErrors(t *testing.T) {
 		"needs to know what shape", "as User")
 	checkErr(t, "use json\nuser = read json \"{}\" as Usr or else \"\"\nsay user\n",
 		"don't know a type")
+	checkErr(t, "use uuid\nvalid = is_uuid 42\nsay valid\n",
+		"is_uuid needs the value as text", "this is number")
+	checkErr(t, "use uuid\nclean = normalize_uuid 42 or else \"\"\nsay clean\n",
+		"normalize_uuid needs the value as text", "this is number")
 	checkErr(t, "use http\nreply = send 42 to url \"https://example.com\" or else \"\"\nsay reply\n",
 		"send needs the text to send", "turn")
 	checkErr(t, "use time\nstamp = format time \"today\" as \"2006-01-02\"\nsay stamp\n",

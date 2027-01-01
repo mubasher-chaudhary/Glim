@@ -972,6 +972,16 @@ func (p *parser) modulePhraseAt() (module, phrase string, ok bool) {
 		if nextIs("time") {
 			return "time", "format time", true
 		}
+	case "new_uuid":
+		// new_uuid is the uuid module's value, like now/today.
+		// An assignment or a task with that name is not a phrase.
+		if next.Type != lexer.Assign && !p.knownTasks[name.Literal] {
+			return "uuid", name.Literal, true
+		}
+	case "is_uuid", "normalize_uuid":
+		if canStartArg(next) && !p.knownTasks[name.Literal] {
+			return "uuid", name.Literal, true
+		}
 	case "now", "today":
 		// now and today are the time module's values. An
 		// assignment (now = ...) or a task with that name is
@@ -1041,7 +1051,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 			node.Extra = typ.String()
 			node.ExtraType = typ
 		}
-	case "fetch", "round", "trim":
+	case "fetch", "round", "trim", "is_uuid", "normalize_uuid":
 		if err := arg(); err != nil {
 			return nil, err
 		}
@@ -1190,7 +1200,7 @@ func (p *parser) parseModulePhrase(module, phrase string) (Expression, error) {
 		if err := arg(); err != nil {
 			return nil, err
 		}
-	case "now", "today":
+	case "now", "today", "new_uuid":
 		// No inputs: the phrase is the value itself.
 	}
 	return node, nil

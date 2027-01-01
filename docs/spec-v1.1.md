@@ -377,6 +377,7 @@ post "/users" needs name, age number
 | `use math` | `round 3.7`, `square root of 16`, `random between 1 and 10` | `math`, `math/rand` |
 | `use env` | `get setting "PORT" or else "8080"` | `os.Getenv` |
 | `use text` | `uppercase of s`, `lowercase of s`, `trim s`, `split s by ","`, `join list with ", "` | `strings` |
+| `use uuid` | `new_uuid`, `is_uuid value`, `normalize_uuid value` (can fail) | `crypto/rand` |
 | `use go` | Escape hatch for raw Go imports when needed (`use go "database/sql"`) | Native Go |
 
 ---
@@ -968,11 +969,26 @@ Built-in module names are reserved. Phase 2 added the central
 registry (curated by pull request; install/search/update by
 name). Phase 3 added the native bridge: a library with
 `native yes` declares tasks in `api.trx`
-(`native to new_uuid returns text`, `can fail` for a trailing
+(`native to new_stamp returns text`, `can fail` for a trailing
 Go `error`) implemented by a standard-library-only Go package
 in `go/`, type-mapped and statically signature-checked, and
 installable only with explicit `--allow-native` consent
-recorded in the lock. Official libraries: `libs/greet` (pure)
-and `libs/uuid` (native). Extracting web/tui/cli into official
-native libraries is the next step, not yet done. docs/tiki.md
-is the normative document for Tiki.
+recorded in the lock. Official library: `libs/greet` (pure);
+the native reference example is
+`examples/native-lib-example/stamp`. docs/tiki.md is the
+normative document for Tiki.
+
+## 18. Standard Library vs Official Libraries (Phase A)
+
+The architecture rule is final: the **Standard Library**
+(files, json, http, time, math, env, text, uuid — section
+4.2) ships with the language by default, is versioned with
+it, and is never installed; `tiki install uuid` refuses and
+points at `use uuid`. **Official Libraries** (web, cli, tui,
+gui, database) are frameworks installed through Tiki when
+wanted, each with its own docs and version. UUIDs moved from
+the Phase 3 native proof library into the standard library
+in Phase A, keeping the same task names. Web is still built
+into the compiler today and extracts to `tiki install web`
+in Phase B, then cli (Phase C) and tui (Phase D).
+docs/stdlib.md is the normative standard library reference.

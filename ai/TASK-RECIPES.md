@@ -54,6 +54,9 @@ lines concurrently and wait (first failure propagates),
 `use math`: `round x`, `square root of x`, `random between a and b`.
 `use time`: `now`, `today`, `format time now as "2006-01-02"`.
 `use env`: `get setting "PORT" or else "8080"`.
+`use uuid`: `new_uuid`, `is_uuid value`,
+`normalize_uuid value or else "not a uuid"` — standard
+library, no install.
 
 ## "Structure a bigger program"
 `tricks.info` + `main.trx` (statements) + sibling `.trx` files

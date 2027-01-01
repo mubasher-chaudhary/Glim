@@ -11,7 +11,7 @@ import (
 	"github.com/mubasher-chaudhary/Tricks/internal/tiki"
 )
 
-var uuidPattern = regexp.MustCompile(
+var stampPattern = regexp.MustCompile(
 	`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // TestRunWithNativeLib is the Tiki Phase 3 done-test at the
@@ -26,14 +26,14 @@ func TestRunWithNativeLib(t *testing.T) {
 	}
 	files := map[string]string{
 		"tricks.info": "name \"demo3\"\nversion \"0.1.0\"\nentry \"main.trx\"\n",
-		"main.trx": "use uuid\n\n" +
-			"id = new_uuid\n" +
+		"main.trx": "use stamp\n\n" +
+			"id = new_stamp\n" +
 			"say id\n" +
-			"if is_uuid id then say \"valid uuid\"\n" +
-			"say normalize_uuid \"hello\" or else \"not a uuid\"\n",
-		"main_test.trx": "use uuid\n\n" +
-			"expect is_uuid new_uuid\n" +
-			"clean = normalize_uuid \"3F6B2A90-4C1D-4E8A-9B2F-1A2B3C4D5E6F\" or else \"bad\"\n" +
+			"if is_stamp id then say \"valid stamp\"\n" +
+			"say normalize_stamp \"hello\" or else \"not a stamp\"\n",
+		"main_test.trx": "use stamp\n\n" +
+			"expect is_stamp new_stamp\n" +
+			"clean = normalize_stamp \"3F6B2A90-4C1D-4E8A-9B2F-1A2B3C4D5E6F\" or else \"bad\"\n" +
 			"expect clean = \"3f6b2a90-4c1d-4e8a-9b2f-1a2b3c4d5e6f\"\n",
 	}
 	for name, content := range files {
@@ -41,21 +41,21 @@ func TestRunWithNativeLib(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bundled := filepath.Join("..", "..", "libs")
+	bundled := filepath.Join("..", "..", "examples", "native-lib-example")
 	opts := tiki.Options{ProjectDir: project,
 		CacheDir: filepath.Join(root, "tiki-cache"), BundledDir: bundled,
 		Stdout: &bytes.Buffer{}}
-	if _, err := tiki.Install(opts, []string{"uuid"}); err == nil ||
+	if _, err := tiki.Install(opts, []string{"stamp"}); err == nil ||
 		!strings.Contains(err.Error(), "--allow-native") {
 		t.Fatalf("install without consent err = %v", err)
 	}
 	opts.AllowNative = true
-	lock, err := tiki.Install(opts, []string{"uuid"})
+	lock, err := tiki.Install(opts, []string{"stamp"})
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	if len(lock) != 1 || !lock[0].Native {
-		t.Fatalf("lock = %+v, want native uuid", lock)
+		t.Fatalf("lock = %+v, want native stamp", lock)
 	}
 
 	cacheRoot := filepath.Join(root, "run cache")
@@ -65,9 +65,9 @@ func TestRunWithNativeLib(t *testing.T) {
 		t.Fatalf("Run code=%d err=%v stderr=%s", code, err, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 3 || !uuidPattern.MatchString(lines[0]) ||
-		lines[1] != "valid uuid" || lines[2] != "not a uuid" {
-		t.Errorf("output = %q, want a UUID, yes, not a uuid", stdout.String())
+	if len(lines) != 3 || !stampPattern.MatchString(lines[0]) ||
+		lines[1] != "valid stamp" || lines[2] != "not a stamp" {
+		t.Errorf("output = %q, want a UUID, yes, not a stamp", stdout.String())
 	}
 	// Second run reuses the cache and still works.
 	stdout.Reset()
@@ -84,7 +84,7 @@ func TestRunWithNativeLib(t *testing.T) {
 		t.Errorf("built program missing: %v", err)
 	}
 	goMod, err := os.ReadFile(filepath.Join(project, "build", "go.mod"))
-	if err != nil || !strings.Contains(string(goMod), "replace tiki.local/uuid =>") ||
+	if err != nil || !strings.Contains(string(goMod), "replace tiki.local/stamp =>") ||
 		!strings.Contains(string(goMod), "Mubasher Developer") {
 		t.Errorf("build/go.mod = %q, %v", goMod, err)
 	}
@@ -98,11 +98,11 @@ func TestRunWithNativeLib(t *testing.T) {
 	}
 
 	// Removing the library brings back the install hint.
-	if err := tiki.Remove(opts, "uuid"); err != nil {
+	if err := tiki.Remove(opts, "stamp"); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := CheckTarget(project); err == nil ||
-		!strings.Contains(err.Error(), "tricks tiki install uuid") {
+		!strings.Contains(err.Error(), "tricks tiki install stamp") {
 		t.Errorf("after-remove error = %v", err)
 	}
 }
@@ -112,15 +112,15 @@ func TestRunWithNativeLib(t *testing.T) {
 // folder gains no go.mod.
 func TestNativeCacheKeyAndPurePath(t *testing.T) {
 	base := &project{
-		files: []projectFile{{path: "main.trx", source: []byte("use uuid\nsay new_uuid\n")}},
+		files: []projectFile{{path: "main.trx", source: []byte("use stamp\nsay new_stamp\n")}},
 	}
 	v1 := &project{
 		files:  base.files,
-		native: []nativeBuildLib{{Name: "uuid", Version: "1.0.0", Checksum: strings.Repeat("a", 64)}},
+		native: []nativeBuildLib{{Name: "stamp", Version: "1.0.0", Checksum: strings.Repeat("a", 64)}},
 	}
 	v2 := &project{
 		files:  base.files,
-		native: []nativeBuildLib{{Name: "uuid", Version: "1.1.0", Checksum: strings.Repeat("b", 64)}},
+		native: []nativeBuildLib{{Name: "stamp", Version: "1.1.0", Checksum: strings.Repeat("b", 64)}},
 	}
 	if v1.cacheKey() == v2.cacheKey() || v1.cacheKey() == base.cacheKey() {
 		t.Errorf("cache keys must differ: pure=%s v1=%s v2=%s",

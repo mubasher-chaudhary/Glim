@@ -149,7 +149,7 @@ type presetState struct {
 // files, json, http, time, math, env and text are implemented
 // (modules.go); web arrives in the web phase and use go is a
 // recognised escape hatch that is not implemented yet.
-var knownModules = []string{"web", "files", "json", "http", "time", "math", "env", "text", "go"}
+var knownModules = []string{"web", "files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
 
 // run is one inference pass. It returns what it learned, whether
 // that differs from the preset it started with, and any error.
@@ -319,7 +319,7 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 	if st.Module == "go" {
 		return c.errorAt(st.Line, st.Column,
 			"use go is recognised, but the Go escape hatch is not implemented yet; it arrives in a later phase.",
-			"Remove this use line for now. The built-in modules are: files, json, http, time, math, env, text.")
+			"Remove this use line for now. The standard library modules are: files, json, http, time, math, env, text, uuid.")
 	}
 	if c.fileUses[c.file] == nil {
 		c.fileUses[c.file] = map[string]bool{}
