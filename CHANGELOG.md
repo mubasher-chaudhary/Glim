@@ -7,6 +7,61 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.7.1 — Web docs UI redesign
+
+- `/docs` redesigned in the plain sharp dev style: monospace,
+  sharp corners, thin borders, no gradients or animations,
+  dark mode.
+- Try it out on every route: fill required fields, send the
+  request, see request and response — FastAPI style.
+- Web library 1.1.0.
+
+## v0.7.0 — Phase B: Web Official Library
+
+- `web` is now an Official Library: `tiki install web` (simple
+  command, no flags), own docs, own version.
+- FastAPI-style automatic `/docs` page and `/openapi.json` in
+  every app.
+- `tricks new --template web` scaffolds a hello API.
+- Route syntax unchanged; existing programs only add the
+  install step.
+
+## v0.6.0 — Phase A: Standard Library
+
+- `uuid` is Standard Library: `use uuid` works with no install.
+  Built-in libraries cannot be installed or removed.
+- `docs/stdlib.md` defines Standard Library vs Official
+  Libraries.
+- Native bridge example renamed to `stamp`.
+
+## v0.5.1 — Windows checksum fix
+
+- Pin LF line endings for library files so registry checksums
+  match on Windows checkouts.
+
+## v0.5.0 — Tiki Phase 3: Native bridge
+
+- Native libraries: Tricks declarations in `api.trx`, Go
+  implementation in `go/`, type-checked signatures.
+- Third-party native libraries require explicit
+  `--allow-native` consent; lock file records it.
+- `uuid` proof library (moved to Standard Library in v0.6.0).
+
+## v0.4.0 — Tiki Phase 2: Registry
+
+- Registry index, `tiki search`, `tiki update`,
+  `tiki check-lib` for publishing via pull request.
+- Install by name, version selection (exact, caret, prerelease
+  only when asked), offline registry cache.
+
+## v0.3.0 — Tiki Phase 1: Package manager
+
+- `tiki install/list/remove/info`, project-local `tiki_libs/`,
+  `tricks.lock` with exact versions and SHA-256 checksums.
+- Local folder, GitHub and bundled library sources; `greet`
+  example library.
+- `tricks run` executes inside the project folder.
+
 ## v0.2.0 — Renamed to Tricks, CLI-first
 
 - The language is now **Tricks** (formerly Glim): the command is
