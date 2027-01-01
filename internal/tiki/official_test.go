@@ -99,3 +99,140 @@ func TestLockOfficialRoundTrip(t *testing.T) {
 		t.Errorf("round trip = %+v, want %+v", byName, entries)
 	}
 }
+
+// seedCachedWeb writes an old web 1.0.0 into the user cache, as
+// on a PC that installed web before 1.1.0 shipped.
+func seedCachedWeb(t *testing.T, cacheDir string) {
+	t.Helper()
+	writeNativeLib(t, filepath.Join(cacheDir, "web", "1.0.0-aaaaaaaaaaaa"),
+		"web", "1.0.0",
+		"native to old_web returns text\n",
+		"package web\n\nfunc OldWeb() string { return \"old\" }\n")
+}
+
+func writeProjectNeeds(t *testing.T, project, needs string) string {
+	t.Helper()
+	writeProject(t, project)
+	info := "name \"server\"\nversion \"0.1.0\"\nentry \"main.trx\"\n" + needs + "\n"
+	if err := os.WriteFile(filepath.Join(project, "tricks.info"), []byte(info), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
+// TestInstallBareNameHonoursNeedsConstraint is the v0.7.1 owner
+// bug: a fresh --template web project needs web "1.1.0", but
+// bare tiki install web took web 1.0.0 from the user cache and
+// rewrote the needs line down to 1.0.0. The needs constraint
+// must govern bare installs, exact and caret alike, and the
+// needs line must not be rewritten.
+func TestInstallBareNameHonoursNeedsConstraint(t *testing.T) {
+	for _, needs := range []string{`needs web "1.1.0"`, `needs web "^1.1"`} {
+		root := t.TempDir()
+		project := filepath.Join(root, "server")
+		infoBefore := writeProjectNeeds(t, project, needs)
+		cacheDir := filepath.Join(root, "cache")
+		seedCachedWeb(t, cacheDir)
+		opts := Options{ProjectDir: project, CacheDir: cacheDir,
+			BundledDir:  filepath.Join("..", "..", "libs"),
+			RegistryURL: filepath.Join(root, "no-index.json"),
+			Stdout:      &bytes.Buffer{}}
+		lock, err := Install(opts, []string{"web"})
+		if err != nil {
+			t.Fatalf("%s: Install web: %v", needs, err)
+		}
+		if len(lock) != 1 || lock[0].Version != "1.1.0" {
+			t.Fatalf("%s: lock = %+v, want web 1.1.0, not cached 1.0.0", needs, lock)
+		}
+		infoAfter, err := os.ReadFile(filepath.Join(project, "tricks.info"))
+		if err != nil || string(infoAfter) != infoBefore {
+			t.Errorf("%s: tricks.info rewritten:\n%s\nwant unchanged:\n%s", needs, infoAfter, infoBefore)
+		}
+	}
+}
+
+// TestInstallBareNameNeedsBeatsStaleLock: a lock at 1.0.0 must
+// not shadow a needs line asking for exactly 1.1.0 on a bare
+// install.
+func TestInstallBareNameNeedsBeatsStaleLock(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "server")
+	writeProjectNeeds(t, project, `needs web "1.1.0"`)
+	cacheDir := filepath.Join(root, "cache")
+	seedCachedWeb(t, cacheDir)
+	oldChecksum, err := ChecksumDir(filepath.Join(cacheDir, "web", "1.0.0-aaaaaaaaaaaa"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := []LockEntry{{Name: "web", Version: "1.0.0", Source: "cache:web@1.0.0",
+		Checksum: oldChecksum, Native: true, Official: true}}
+	if err := WriteLock(project, stale); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{ProjectDir: project, CacheDir: cacheDir,
+		BundledDir:  filepath.Join("..", "..", "libs"),
+		RegistryURL: filepath.Join(root, "no-index.json"),
+		Stdout:      &bytes.Buffer{}}
+	lock, err := Install(opts, []string{"web"})
+	if err != nil {
+		t.Fatalf("Install web: %v", err)
+	}
+	if len(lock) != 1 || lock[0].Version != "1.1.0" {
+		t.Fatalf("lock = %+v, want web 1.1.0 from the needs line", lock)
+	}
+}
+
+// TestInstallNeedsUnsatisfiableOffline: only a non-satisfying
+// cached version exists and the registry is unreachable: a
+// friendly error naming needed vs available, nothing installed,
+// tricks.info untouched.
+func TestInstallNeedsUnsatisfiableOffline(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "server")
+	infoBefore := writeProjectNeeds(t, project, `needs web "1.1.0"`)
+	cacheDir := filepath.Join(root, "cache")
+	seedCachedWeb(t, cacheDir)
+	opts := Options{ProjectDir: project, CacheDir: cacheDir,
+		BundledDir:  filepath.Join(root, "no-libs"),
+		RegistryURL: filepath.Join(root, "no-index.json"),
+		Stdout:      &bytes.Buffer{}}
+	_, err := Install(opts, []string{"web"})
+	if err == nil || !strings.Contains(err.Error(), "1.1.0") ||
+		!strings.Contains(err.Error(), "1.0.0") ||
+		!strings.Contains(err.Error(), "Nothing was installed") {
+		t.Fatalf("err = %v, want needed-vs-available friendly error", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, "tiki_libs", "web")); !os.IsNotExist(statErr) {
+		t.Errorf("non-satisfying library was installed")
+	}
+	infoAfter, _ := os.ReadFile(filepath.Join(project, "tricks.info"))
+	if string(infoAfter) != infoBefore {
+		t.Errorf("tricks.info rewritten on failure:\n%s", infoAfter)
+	}
+}
+
+// TestInstallSourceHonoursNeedsLine: installing from a folder
+// whose version is outside the needs constraint refuses and
+// leaves tricks.info untouched; only an explicit version or
+// update may move a needs line.
+func TestInstallSourceHonoursNeedsLine(t *testing.T) {
+	root := t.TempDir()
+	lib := writeLib(t, filepath.Join(root, "libs", "greet"), "greet", "1.0.0",
+		"to greet name\n    give name\n")
+	project := filepath.Join(root, "app")
+	infoBefore := writeProjectNeeds(t, project, `needs greet "^1.1"`)
+	opts := Options{ProjectDir: project, CacheDir: filepath.Join(root, "cache"),
+		BundledDir: filepath.Join(root, "no-libs"), Stdout: &bytes.Buffer{}}
+	if _, err := Install(opts, []string{lib}); err == nil ||
+		!strings.Contains(err.Error(), "needs greet ^1.1") ||
+		!strings.Contains(err.Error(), "Nothing was installed") {
+		t.Fatalf("err = %v, want needs-constraint refusal", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, "tiki_libs", "greet")); !os.IsNotExist(err) {
+		t.Errorf("non-satisfying source library was installed")
+	}
+	infoAfter, _ := os.ReadFile(filepath.Join(project, "tricks.info"))
+	if string(infoAfter) != infoBefore {
+		t.Errorf("tricks.info rewritten:\n%s", infoAfter)
+	}
+}

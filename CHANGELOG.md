@@ -7,6 +7,15 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.7.2 — Tiki version constraint fix
+
+- `tiki install web` now honours the exact version in
+  `tricks.info`: a cached older library can no longer shadow
+  the requested one, and the needs line is never rewritten
+  silently.
+- If only a non-matching version is available offline, install
+  fails with a clear needed-vs-available message.
+
 ## v0.7.1 — Web docs UI redesign
 
 - `/docs` redesigned in the plain sharp dev style: monospace,

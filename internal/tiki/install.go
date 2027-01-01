@@ -208,6 +208,7 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 				requests = append(requests, spec{
 					raw: dep.Name, name: dep.Name,
 					constraint: dep.Constraint, source: dep.Source,
+					fromNeeds: true,
 				})
 			}
 		}
@@ -256,29 +257,62 @@ type installer struct {
 	info     *Info
 	visiting map[string]bool // cycle detection across dependencies
 	changed  bool
+	// preserveNeeds names libraries whose existing needs line
+	// must be kept exactly as written: a bare install honouring
+	// a needs constraint (exact or caret) never rewrites it.
+	// Only an explicit version (tiki install web@1.2.0) or
+	// tiki update may change a needs line.
+	preserveNeeds map[string]bool
 }
 
 // installOne resolves, fetches, verifies and installs one
 // library plus its own dependencies.
 func (in *installer) installOne(request spec) error {
+	// A bare name takes its constraint (and source, when the
+	// needs line carries one) from the needs line, whether or
+	// not the line has a source: an official library's needs
+	// line is source-less (needs web "1.1.0"), and ignoring its
+	// constraint let a stale cached version win and then
+	// rewrote the line down to that version. This must happen
+	// before the lock shortcut, so a stale lock cannot shadow
+	// the needs line either. Explicit versions and lock
+	// reproduction keep their own constraint.
+	if request.name != "" && !request.explicit && !request.reproduce &&
+		request.source == "" && in.info != nil {
+		for _, dep := range in.info.Dependencies {
+			if dep.Name == request.name {
+				if request.constraint == "" {
+					request.constraint = dep.Constraint
+				}
+				if dep.Source != "" {
+					request.source = dep.Source
+					request.fromNeeds = true
+				}
+				if in.preserveNeeds == nil {
+					in.preserveNeeds = map[string]bool{}
+				}
+				in.preserveNeeds[request.name] = true
+			}
+		}
+	}
+	if (request.fromNeeds || request.reproduce) && request.name != "" && in.info != nil {
+		for _, dep := range in.info.Dependencies {
+			if dep.Name == request.name {
+				if in.preserveNeeds == nil {
+					in.preserveNeeds = map[string]bool{}
+				}
+				in.preserveNeeds[request.name] = true
+			}
+		}
+	}
 	// A locked library with no explicit new version stays exactly
-	// as locked: reinstalling is a cache hit, never an upgrade.
+	// as locked, provided the locked version satisfies the
+	// constraint in force (the needs line, above): reinstalling
+	// is a cache hit, never an upgrade or a downgrade.
 	if request.name != "" && !request.explicit {
 		if entry, ok := FindLock(in.lock, request.name); ok {
 			if request.constraint == "" || AllowsText(request.constraint, entry.Version) {
 				return in.ensureInstalled(entry)
-			}
-		}
-	}
-	// A bare name may take its source from the needs line.
-	if request.source == "" && request.name != "" && in.info != nil {
-		for _, dep := range in.info.Dependencies {
-			if dep.Name == request.name && dep.Source != "" {
-				request.source = dep.Source
-				request.fromNeeds = true
-				if request.constraint == "" {
-					request.constraint = dep.Constraint
-				}
 			}
 		}
 	}
@@ -310,6 +344,25 @@ func (in *installer) installOne(request spec) error {
 	}
 	if request.constraint != "" && !AllowsText(request.constraint, libInfo.Version) {
 		return fmt.Errorf("Oops — %s is version %s, which does not match %s.\nFix: ask for a version that exists, like: tricks tiki install %s@%s", libInfo.Name, libInfo.Version, request.constraint, libInfo.Name, libInfo.Version)
+	}
+	// An existing needs line governs every non-explicit install,
+	// including a folder/repository source whose library name is
+	// only known after fetching: a version outside the needs
+	// constraint is refused, never installed with the needs
+	// line quietly rewritten to match. Only an explicit version
+	// (tiki install web@1.2.0) or tiki update may move it.
+	if !request.explicit && !request.reproduce && in.info != nil {
+		for _, dep := range in.info.Dependencies {
+			if dep.Name == libInfo.Name {
+				if !AllowsText(dep.Constraint, libInfo.Version) {
+					return fmt.Errorf("Oops — this project needs %s %s, but that source is %s %s. Nothing was installed.\nFix: install a version matching the needs line, change the needs line in tricks.info, or ask explicitly: tricks tiki install %s@%s", dep.Name, dep.Constraint, libInfo.Name, libInfo.Version, libInfo.Name, libInfo.Version)
+				}
+				if in.preserveNeeds == nil {
+					in.preserveNeeds = map[string]bool{}
+				}
+				in.preserveNeeds[libInfo.Name] = true
+			}
+		}
 	}
 	if in.visiting[libInfo.Name] {
 		return fmt.Errorf("Oops — the library %s depends on itself through other libraries.\nFix: remove the circle from the needs lines.", libInfo.Name)
@@ -427,6 +480,13 @@ func upsertLock(lock []LockEntry, entry LockEntry) []LockEntry {
 // with the source string to record in the lock and, for
 // registry installs, the checksum the download must match.
 func (in *installer) fetch(request spec) (staged, source, expectedChecksum string, official bool, err error) {
+	// A lock may record cache:<name>@<version> or bundled:<name>
+	// as its source. Those are not folders or repositories:
+	// resolve by name under the exact locked constraint.
+	if strings.HasPrefix(request.source, "cache:") ||
+		strings.HasPrefix(request.source, "bundled:") {
+		request.source = ""
+	}
 	if request.source != "" {
 		// A caret range with only a needs-line source cannot be
 		// resolved by fetching one ref: the registry knows the
@@ -466,14 +526,54 @@ func (in *installer) fetch(request spec) (staged, source, expectedChecksum strin
 		// so a cached web is the official web.
 		return staged, "cache:" + request.name + "@" + version, "", IsOfficialName(request.name), err
 	}
+	// Remember what was available but did not satisfy the
+	// constraint, so a registry failure can name needed vs
+	// available instead of silently installing the wrong
+	// version (or a bare network error).
+	var available []string
+	available = append(available, in.cachedVersions(request.name)...)
 	if bundled := in.bundledLib(request.name); bundled != "" {
-		if info, err := ValidateLib(bundled); err == nil &&
-			(request.constraint == "" || AllowsText(request.constraint, info.Version)) {
-			staged, err := stageCopy(bundled)
-			return staged, "bundled:" + request.name, "", IsOfficialName(request.name), err
+		if info, err := ValidateLib(bundled); err == nil {
+			if request.constraint == "" || AllowsText(request.constraint, info.Version) {
+				staged, err := stageCopy(bundled)
+				return staged, "bundled:" + request.name, "", IsOfficialName(request.name), err
+			}
+			available = append(available, info.Version+" (bundled)")
 		}
 	}
-	return in.fetchRegistry(request)
+	staged, source, expected, official, err := in.fetchRegistry(request)
+	if err != nil && request.constraint != "" && len(available) > 0 {
+		return "", "", "", false, fmt.Errorf("Oops — this project needs %s %s, but only %s is available here, and the registry could not provide a matching version (%v). Nothing was installed.\nFix: check your internet connection and try again, or change the needs line in tricks.info to a version that is available.", request.name, request.constraint, strings.Join(available, ", "), err)
+	}
+	return staged, source, expected, official, err
+}
+
+// cachedVersions lists every version of a library in the user
+// cache, newest first, satisfying or not.
+func (in *installer) cachedVersions(name string) []string {
+	cache, err := in.opts.cacheDir()
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(cache, name))
+	if err != nil {
+		return nil
+	}
+	var versions []Version
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if parsed, err := ParseVersion(cacheVersionOf(entry.Name())); err == nil {
+			versions = append(versions, parsed)
+		}
+	}
+	sort.Slice(versions, func(i, j int) bool { return versions[i].Compare(versions[j]) > 0 })
+	texts := make([]string, len(versions))
+	for i, version := range versions {
+		texts[i] = version.String() + " (cache)"
+	}
+	return texts
 }
 
 func stageCopy(src string) (string, error) {
@@ -897,7 +997,13 @@ func (in *installer) writeNeeds() error {
 			fields, err := splitQuoted(strings.TrimSpace(strings.TrimPrefix(line, "needs ")))
 			if err == nil && len(fields) >= 1 {
 				if entry, ok := locked[fields[0]]; ok {
-					lines = append(lines, needsLine(entry))
+					if in.preserveNeeds[entry.Name] {
+						// The install honoured this line as
+						// written; keep it byte for byte.
+						lines = append(lines, strings.TrimRight(raw, "\r"))
+					} else {
+						lines = append(lines, needsLine(entry))
+					}
 					written[entry.Name] = true
 					continue
 				}
