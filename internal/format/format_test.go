@@ -123,3 +123,15 @@ func TestFormatCRLF(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestFormatNativeDeclarations(t *testing.T) {
+	source := "native to new_uuid returns text\n" +
+		"native to normalize_uuid value text returns text can fail\n"
+	got, err := Source("api.trx", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != source {
+		t.Errorf("got %q, want unchanged %q", got, source)
+	}
+}

@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
 	"github.com/mubasher-chaudhary/Tricks/internal/codegen"
 	"github.com/mubasher-chaudhary/Tricks/internal/diag"
 	"github.com/mubasher-chaudhary/Tricks/internal/parser"
@@ -100,6 +101,17 @@ type project struct {
 	program   *parser.Program
 	name      string
 	libs      []string // installed Tiki libraries this program uses
+	native    []nativeBuildLib
+}
+
+// nativeBuildLib is one installed native library taking part in
+// a build: its Go package folder becomes a replaced module.
+type nativeBuildLib struct {
+	Name     string
+	Version  string
+	Checksum string
+	Dir      string // installed library folder
+	APIFile  string // its api.trx, as joined into the program
 }
 
 func (p *project) entrySource() []byte {
@@ -108,7 +120,17 @@ func (p *project) entrySource() []byte {
 
 // generate transpiles the program to Go, checking it first.
 func (p *project) generate() (string, error) {
-	return codegen.GenerateWithLibs(p.entryPath, string(p.entrySource()), p.program, p.libs)
+	return codegen.GenerateWithNativeLibs(p.entryPath, string(p.entrySource()), p.program, p.libs, p.checkerNativeLibs())
+}
+
+// checkerNativeLibs names the native libraries for the checker:
+// native declarations are legal only in their api.trx files.
+func (p *project) checkerNativeLibs() []checker.NativeLib {
+	var native []checker.NativeLib
+	for _, lib := range p.native {
+		native = append(native, checker.NativeLib{Name: lib.Name, APIFile: lib.APIFile})
+	}
+	return native
 }
 
 // FileSource is one file's contribution to a cache key.
@@ -141,7 +163,24 @@ func (p *project) cacheKey() string {
 	for i, file := range p.files {
 		files[i] = FileSource{Name: file.path, Source: file.source}
 	}
-	return CacheKeyForFiles(version.Version, files)
+	key := CacheKeyForFiles(version.Version, files)
+	if len(p.native) == 0 {
+		return key
+	}
+	// The Go code of a native library is not in the .trx files,
+	// so its name, version and checksum join the key: changing
+	// the library version recompiles.
+	hash := sha256.New()
+	hash.Write([]byte(key))
+	for _, lib := range p.native {
+		hash.Write([]byte{0})
+		hash.Write([]byte(lib.Name))
+		hash.Write([]byte{0})
+		hash.Write([]byte(lib.Version))
+		hash.Write([]byte{0})
+		hash.Write([]byte(lib.Checksum))
+	}
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // isTestFile reports whether a file name is a tricks test file.
@@ -294,10 +333,10 @@ func scanUseLines(source []byte) []struct {
 // library names and their declaration files. A used library that
 // is not installed, or whose contents no longer match
 // tricks.lock, is a friendly error naming the install command.
-func resolveLibFiles(dir string, projectPaths []string) (names []string, files []string, err error) {
+func resolveLibFiles(dir string, projectPaths []string) (names []string, files []string, native []nativeBuildLib, err error) {
 	lock, err := tiki.ReadLock(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	seen := map[string]bool{}
 	queue := append([]string(nil), projectPaths...)
@@ -306,31 +345,57 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 		queue = queue[1:]
 		source, err := readSource(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for _, use := range scanUseLines(source) {
 			if builtinModules[use.name] || seen[use.name] {
 				continue
 			}
 			seen[use.name] = true
-			libDir, _, libPaths, libErr := tiki.InstalledLib(dir, use.name)
+			libDir, libInfo, libPaths, libErr := tiki.InstalledLib(dir, use.name)
 			if libErr != nil {
 				if libErr.Error() == "missing" {
-					return nil, nil, diag.New(path, string(source), use.line, 1,
+					return nil, nil, nil, diag.New(path, string(source), use.line, 1,
 						fmt.Sprintf("This program uses the library %s, but it is not installed in this project.", use.name),
 						fmt.Sprintf("Install it with: tricks tiki install %s", use.name))
 				}
-				return nil, nil, libErr
+				return nil, nil, nil, libErr
 			}
-			if entry, ok := tiki.FindLock(lock, use.name); ok {
+			entry, locked := tiki.FindLock(lock, use.name)
+			if libInfo.Native && !locked {
+				// Native Go code runs with the program, so it may
+				// only run when tricks.lock records the explicit
+				// --allow-native consent. A hand-copied folder is
+				// not consent.
+				return nil, nil, nil, diag.New(path, string(source), use.line, 1,
+					fmt.Sprintf("The library %s is native Go code, but tricks.lock does not record it as installed with consent.", use.name),
+					fmt.Sprintf("Install it explicitly with: tricks tiki install %s --allow-native", use.name))
+			}
+			if locked && entry.Native != libInfo.Native {
+				return nil, nil, nil, diag.New(path, string(source), use.line, 1,
+					fmt.Sprintf("The installed library %s does not match tricks.lock: the lock and the library disagree about whether it is native Go code.", use.name),
+					fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s --allow-native", use.name, use.name))
+			}
+			if locked {
 				checksum, sumErr := tiki.ChecksumDir(libDir)
 				if sumErr != nil {
-					return nil, nil, sumErr
+					return nil, nil, nil, sumErr
 				}
 				if checksum != entry.Checksum {
-					return nil, nil, diag.New(path, string(source), use.line, 1,
+					fix := fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s", use.name, use.name)
+					if entry.Native {
+						fix += " --allow-native"
+					}
+					return nil, nil, nil, diag.New(path, string(source), use.line, 1,
 						fmt.Sprintf("The installed library %s does not match the checksum in tricks.lock, so its contents changed after it was installed.", use.name),
-						fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s", use.name, use.name))
+						fix)
+				}
+				if libInfo.Native {
+					native = append(native, nativeBuildLib{
+						Name: use.name, Version: entry.Version,
+						Checksum: entry.Checksum, Dir: libDir,
+						APIFile: libPaths[0],
+					})
 				}
 			}
 			names = append(names, use.name)
@@ -339,7 +404,8 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 		}
 	}
 	sort.Strings(names)
-	return names, files, nil
+	sort.Slice(native, func(i, j int) bool { return native[i].Name < native[j].Name })
+	return names, files, native, nil
 }
 
 // loadFiles reads, parses and joins the entry and sibling files,
@@ -347,7 +413,7 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 // program uses.
 func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []string) (*project, error) {
 	projectPaths := append([]string{entryPath}, siblingPaths...)
-	libNames, libPaths, err := resolveLibFiles(dir, projectPaths)
+	libNames, libPaths, nativeLibs, err := resolveLibFiles(dir, projectPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -394,6 +460,7 @@ func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []
 		files:     files,
 		program:   parser.JoinPrograms(programs[0], programs[1:]),
 		libs:      libNames,
+		native:    nativeLibs,
 	}
 	proj.name = proj.defaultName()
 	return proj, nil
@@ -527,7 +594,7 @@ func Build(target string, opts BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath, false); err != nil {
+	if err := compileGoFile(goPath, cacheRoot, goFile, exePath, proj.entryPath, false, proj.native); err != nil {
 		return "", err
 	}
 	return exePath, nil

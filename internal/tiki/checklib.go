@@ -69,6 +69,7 @@ func CheckLib(opts Options, folder, repo, path string) (string, error) {
 		Description: info.Description,
 		Repo:        repo,
 		Path:        path,
+		Native:      info.Native,
 		Versions: []RegistryVersion{{
 			Version:  info.Version,
 			Ref:      "v" + info.Version,
@@ -81,6 +82,9 @@ func CheckLib(opts Options, folder, repo, path string) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s is ready for the registry.\n", info.Name, info.Version)
+	if info.Native {
+		b.WriteString("Native: yes — api.trx declarations matched the Go package statically (parsed, never run); no cgo, standard library only. Users install it with --allow-native.\n")
+	}
 	fmt.Fprintf(&b, "Checksum: %s\n\n", checksum)
 	b.WriteString("Tag the release in its GitHub repo, then add this entry to\n")
 	b.WriteString("registry/index.json in the Tricks repository by pull request\n")
@@ -173,7 +177,11 @@ func checkLibCode(folder string, info *Info) error {
 		return nil
 	}
 	joined := parser.JoinPrograms(programs[0], programs[1:])
-	if _, err := checker.Check(files[0].path, files[0].source, joined); err != nil {
+	var native []checker.NativeLib
+	if info.Native {
+		native = append(native, checker.NativeLib{Name: info.Name, APIFile: filepath.Join(folder, info.Entry)})
+	}
+	if _, err := checker.CheckWithNativeLibs(files[0].path, files[0].source, joined, nil, native); err != nil {
 		return err
 	}
 	return nil

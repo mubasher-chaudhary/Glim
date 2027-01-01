@@ -15,6 +15,22 @@
           "checksum": "bc43b461090d49859932ca00fcacc2c23ccb4ea9d5c4a73587840250faafbd11"
         }
       ]
+    },
+    {
+      "name": "uuid",
+      "description": "UUIDs for Tricks programs: make a new random UUID, check one, and normalize one. Native Go library.",
+      "repo": "mubasher-chaudhary/Tricks",
+      "path": "libs/uuid",
+      "docs": "https://github.com/mubasher-chaudhary/Tricks/blob/main/libs/uuid/docs/uuid.md",
+      "keywords": ["uuid", "id", "random", "native", "official"],
+      "native": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "ref": "main",
+          "checksum": "bed069521d4ff526f3ef059190b727bda83a578921a186bdab0575bc30e1362c"
+        }
+      ]
     }
   ]
 }

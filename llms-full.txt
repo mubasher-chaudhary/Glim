@@ -673,13 +673,15 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 
 ## 21. Tiki — libraries and the package manager
 
-Tiki installs pure-Tricks libraries into a project, by name
-from the central registry (pip-style). Commands (the
+Tiki installs libraries into a project, by name from the
+central registry (pip-style): pure-Tricks libraries, and
+native libraries (Tricks declarations implemented in Go). Commands (the
 standalone `tiki` command is the same tool):
 
 ```text
 tricks tiki search greet           search the registry
 tricks tiki install greet          by name: needs/lock/cache/bundled, then registry
+tricks tiki install uuid --allow-native   native library: explicit consent required
 tricks tiki install greet@1.2.0    exact version (greet@^1.2 also works)
 tricks tiki install owner/greet    GitHub repo (optional @version = tag)
 tricks tiki install owner/repo/libs/greet   library in a repo subfolder
@@ -716,8 +718,44 @@ semver version, entry, description), its entry .trx with
 declarations only, README.md and docs/. Installing never runs
 code and rejects executables. Publishing is a reviewed pull
 request adding an entry to registry/index.json (check-lib
-prints it); there is no upload server and no native libraries
-yet: `use tui` / `use cli` still do not exist. Full design:
+prints it); there is no upload server.
+
+Native libraries: tricks.info adds `native yes` and the entry
+is api.trx, declaring tasks implemented by a Go package in
+go/ (package name = library name, module tiki.local/<name>,
+standard library only, no cgo). Declaration syntax, legal
+ONLY in a native library's api.trx — never write it in a
+user project:
+
+```tricks
+native to new_uuid returns text
+native to is_uuid value text returns yes-no
+native to normalize_uuid value text returns text can fail
+```
+
+Every input type and the return type are written out
+(`returns nothing` included); `can fail` means callers handle
+failure with `or else` / `try` exactly like a fallible task.
+Groups declared in api.trx may cross and have native methods
+(`native to Stamp.label returns text`); a native method
+receives a copy and cannot change the caller's group. Type
+mapping: number->int64, decimal->float64, text->string,
+yes-no->bool, time->time.Time, list of T->[]T,
+map of text to T->map[string]T, group->struct with the same
+fields, can fail->trailing error. Channels and anything
+cannot cross.
+
+A native library is Go code that runs with the program, so
+`tiki install <name>` refuses it; only
+`tiki install <name> --allow-native` installs it, and
+tricks.lock records `native yes` (reproducing a locked
+project then needs no flag). Search results mark native
+libraries. Official example: `use uuid` after
+`tiki install uuid --allow-native` gives `new_uuid`,
+`is_uuid value`, `normalize_uuid value` (can fail). Only
+install native libraries from trusted sources. `use tui` /
+`use cli` still do not exist; web/tui/cli extraction into
+official native libraries is future work. Full design:
 docs/tiki.md.
 
 ## 22. Links
@@ -727,4 +765,4 @@ docs/tiki.md.
 - Formal grammar: docs/grammar.md in the repo
 - Spec: docs/spec-v1.1.md in the repo
 - Cookbook: docs/cookbook/ in the repo
-- Creator: Mubashir Chaudhary. License: Apache-2.0. Version: 0.2.0.
+- Creator: Mubashir Chaudhary. License: Apache-2.0. Version: 0.4.0.

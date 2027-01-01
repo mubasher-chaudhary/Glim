@@ -33,7 +33,13 @@ type Options struct {
 	// RegistryRefresh forces a fresh registry fetch instead of
 	// reusing the cached index (the --refresh flag).
 	RegistryRefresh bool
-	nowFunc         func() time.Time // tests override the clock
+	// AllowNative is the explicit --allow-native consent: a
+	// native library is Go code that will run with the program,
+	// so installing or updating one refuses without it. (A
+	// no-args reproduce from tricks.lock needs no flag: the lock
+	// already records the consent.)
+	AllowNative bool
+	nowFunc     func() time.Time // tests override the clock
 }
 
 func (o *Options) projectDir() string {
@@ -87,6 +93,7 @@ type spec struct {
 	// must match; "" = no registry checksum to check.
 	expectedChecksum string
 	fromNeeds        bool // source came from a needs line, not the user
+	reproduce        bool // reproducing tricks.lock: consent already recorded
 }
 
 // parseSpec parses an install argument:
@@ -159,6 +166,7 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 				requests = append(requests, spec{
 					raw: entry.Name, name: entry.Name,
 					constraint: entry.Version, source: entry.Source,
+					reproduce: true,
 				})
 			}
 		} else if info != nil {
@@ -267,6 +275,23 @@ func (in *installer) installOne(request spec) error {
 		return fmt.Errorf("Oops — %s %s does not match the checksum in tricks.lock, so its contents changed since it was locked.\nFix: if you trust the new contents, remove it first (tricks tiki remove %s), then install again.", libInfo.Name, libInfo.Version, libInfo.Name)
 	}
 
+	if libInfo.Native && !in.opts.AllowNative && !request.reproduce {
+		// Already locked at this exact version and checksum with
+		// consent recorded: reinstalling is not a new decision.
+		alreadyConsented := false
+		if entry, ok := FindLock(in.lock, libInfo.Name); ok &&
+			entry.Native && entry.Version == libInfo.Version && entry.Checksum == checksum {
+			alreadyConsented = true
+		}
+		if !alreadyConsented {
+			raw := request.raw
+			if raw == "" {
+				raw = libInfo.Name
+			}
+			return fmt.Errorf("Oops — %s %s is a native library: its api.trx declarations are implemented by Go code in its go folder, and that code will run with your program, with your files and network. Nothing was installed.\nFix: only install native libraries from sources you trust. If you trust %s, say so explicitly: tricks tiki install %s --allow-native", libInfo.Name, libInfo.Version, libInfo.Name, raw)
+		}
+	}
+
 	in.visiting[libInfo.Name] = true
 	for _, dep := range libInfo.Dependencies {
 		err := in.installOne(spec{
@@ -293,7 +318,7 @@ func (in *installer) installOne(request spec) error {
 		fmt.Fprintf(in.opts.stdout(), "Installed %s %s into %s\n", libInfo.Name, libInfo.Version,
 			filepath.Join(LibsDirName, libInfo.Name))
 	}
-	entry := LockEntry{Name: libInfo.Name, Version: libInfo.Version, Source: source, Checksum: checksum}
+	entry := LockEntry{Name: libInfo.Name, Version: libInfo.Version, Source: source, Checksum: checksum, Native: libInfo.Native}
 	if old, ok := FindLock(in.lock, libInfo.Name); !ok || old != entry {
 		in.lock = upsertLock(in.lock, entry)
 		in.changed = true
@@ -322,6 +347,7 @@ func (in *installer) ensureInstalled(entry LockEntry) error {
 	return in.installOne(spec{
 		raw: entry.Name, name: entry.Name,
 		constraint: entry.Version, source: entry.Source, explicit: true,
+		reproduce: true,
 	})
 }
 
@@ -624,7 +650,7 @@ func (in *installer) downloadZipSub(url, sub string) (string, error) {
 			continue
 		}
 		if bannedExtensions[strings.ToLower(path.Ext(name))] {
-			return fail(fmt.Errorf("the library contains %s, which looks executable; Tiki libraries are pure Tricks code and docs", name))
+			return fail(fmt.Errorf("the library contains %s, which looks executable; Tiki never installs executable files (a native library ships Go source, never a binary)", name))
 		}
 		if file.UncompressedSize64 > MaxLibFileBytes {
 			return fail(fmt.Errorf("%s in the library is larger than %d bytes", name, MaxLibFileBytes))
@@ -862,7 +888,7 @@ func List(opts Options) ([]LockEntry, error) {
 			continue
 		}
 		checksum, _ := ChecksumDir(filepath.Join(dir, LibsDirName, entry.Name()))
-		lock = append(lock, LockEntry{Name: info.Name, Version: info.Version, Checksum: checksum})
+		lock = append(lock, LockEntry{Name: info.Name, Version: info.Version, Checksum: checksum, Native: info.Native})
 	}
 	sort.Slice(lock, func(i, j int) bool { return lock[i].Name < lock[j].Name })
 	return lock, nil
@@ -947,6 +973,9 @@ func Describe(opts Options, name string) (string, error) {
 			fmt.Fprintf(&b, "%s\n", info.Description)
 		}
 		fmt.Fprintf(&b, "Entry: %s\n", info.Entry)
+		if info.Native {
+			b.WriteString("Native: yes — Go code in its go folder runs with your program. Installing it needs --allow-native.\n")
+		}
 		if lock, err := ReadLock(dir); err == nil {
 			if entry, ok := FindLock(lock, name); ok {
 				fmt.Fprintf(&b, "Locked: %s from %s\nChecksum: %s\n", entry.Version, entry.Source, entry.Checksum)
@@ -989,10 +1018,17 @@ func describeRegistry(opts Options, name string) (string, error) {
 	if lib.Docs != "" {
 		fmt.Fprintf(&b, "Docs: %s\n", lib.Docs)
 	}
+	if lib.Native {
+		b.WriteString("Native: yes — Go code that runs with your program. Installing it needs --allow-native.\n")
+	}
 	if len(lib.Keywords) > 0 {
 		fmt.Fprintf(&b, "Keywords: %s\n", strings.Join(lib.Keywords, ", "))
 	}
-	fmt.Fprintf(&b, "Install it with: tricks tiki install %s\n", lib.Name)
+	if lib.Native {
+		fmt.Fprintf(&b, "Install it with: tricks tiki install %s --allow-native\n", lib.Name)
+	} else {
+		fmt.Fprintf(&b, "Install it with: tricks tiki install %s\n", lib.Name)
+	}
 	fmt.Fprintf(&b, "Use it with: use %s\n", lib.Name)
 	return b.String(), nil
 }

@@ -957,13 +957,22 @@ honestly marked planned). Every program in the pack is compiled
 and run against the real compiler; the pack must never document
 behaviour the compiler does not enforce.
 
-## 17. Tiki package manager (Phase 1)
+## 17. Tiki package manager
 
-Tiki installs pure-Tricks libraries into a project:
-`tricks tiki install/list/remove/info`, `needs` dependency
-lines in tricks.info, exact versions and SHA-256 checksums in
-tricks.lock, code in `tiki_libs/<name>/`, and `use <lib>`
-loading the library's declarations into scope. Built-in module
-names are reserved. No registry and no native libraries yet;
-both are designed in docs/tiki.md, which is the normative
-document for Tiki.
+Tiki installs libraries into a project:
+`tricks tiki install/list/remove/info/search/update/check-lib`,
+`needs` dependency lines in tricks.info, exact versions and
+SHA-256 checksums in tricks.lock, code in `tiki_libs/<name>/`,
+and `use <lib>` loading the library's declarations into scope.
+Built-in module names are reserved. Phase 2 added the central
+registry (curated by pull request; install/search/update by
+name). Phase 3 added the native bridge: a library with
+`native yes` declares tasks in `api.trx`
+(`native to new_uuid returns text`, `can fail` for a trailing
+Go `error`) implemented by a standard-library-only Go package
+in `go/`, type-mapped and statically signature-checked, and
+installable only with explicit `--allow-native` consent
+recorded in the lock. Official libraries: `libs/greet` (pure)
+and `libs/uuid` (native). Extracting web/tui/cli into official
+native libraries is the next step, not yet done. docs/tiki.md
+is the normative document for Tiki.

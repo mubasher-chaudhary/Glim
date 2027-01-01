@@ -145,8 +145,8 @@ func TestRegistryIndexValidation(t *testing.T) {
 			t.Errorf("%s: ParseRegistryIndex succeeded, want error", name)
 		}
 	}
-	// The shipped index must always validate, and its greet
-	// checksum must match the bundled library byte for byte.
+	// The shipped index must always validate, and its official
+	// library checksums must match libs/ byte for byte.
 	data, err := os.ReadFile(filepath.Join("..", "..", "registry", "index.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -155,17 +155,23 @@ func TestRegistryIndexValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shipped registry/index.json: %v", err)
 	}
-	greet, ok := shipped.Find("greet")
-	if !ok || len(greet.Versions) != 1 {
-		t.Fatalf("shipped index greet = %+v", greet)
+	for _, name := range []string{"greet", "uuid"} {
+		lib, ok := shipped.Find(name)
+		if !ok || len(lib.Versions) != 1 {
+			t.Fatalf("shipped index %s = %+v", name, lib)
+		}
+		actual, err := ChecksumDir(filepath.Join("..", "..", "libs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lib.Versions[0].Checksum != actual {
+			t.Errorf("registry %s checksum %s != libs/%s checksum %s; update registry/index.json",
+				name, lib.Versions[0].Checksum, name, actual)
+		}
 	}
-	actual, err := ChecksumDir(filepath.Join("..", "..", "libs", "greet"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if greet.Versions[0].Checksum != actual {
-		t.Errorf("registry greet checksum %s != libs/greet checksum %s; update registry/index.json",
-			greet.Versions[0].Checksum, actual)
+	uuidLib, _ := shipped.Find("uuid")
+	if !uuidLib.Native {
+		t.Errorf("shipped uuid entry must be marked native")
 	}
 }
 

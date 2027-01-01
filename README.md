@@ -410,6 +410,25 @@ sources, the library format and the publish flow:
 [docs/tiki.md](docs/tiki.md). The first official library is
 [libs/greet](libs/greet); see `examples/tiki-demo`.
 
+Libraries can also be **native**: Tricks declarations in
+`api.trx` implemented by a Go package. Because that Go code
+runs with your program, installing one needs explicit consent:
+
+```text
+tricks tiki install uuid --allow-native
+```
+
+```tricks
+use uuid
+
+say new_uuid
+```
+
+[libs/uuid](libs/uuid) is the first official native library;
+see `examples/uuid-demo` and the native author guide in
+[docs/tiki.md](docs/tiki.md). Only install native libraries
+from sources you trust.
+
 ## For AI assistants
 
 Tricks ships an official AI Knowledge Pack so ChatGPT, Claude, and

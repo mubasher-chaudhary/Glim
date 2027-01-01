@@ -37,28 +37,29 @@ import (
 
 // generator holds the state for one program.
 type generator struct {
-	info         *checker.Info
-	needsFmt     bool
-	needsOs      bool
-	needsStrings bool
-	needsUTF8    bool
-	needsReflect bool
-	needsErrors  bool
-	needsBufio   bool
-	needsStrconv bool
-	needsJSON    bool
-	needsHTTP    bool
-	needsTime    bool
-	needsMath    bool
-	needsRand    bool
-	needsIO      bool
-	needsBytes   bool
-	needsSync    bool
-	needsHTML    bool
-	helpers      map[string]bool
-	repeatCount  int
-	tempCount    int
-	labelCount   int
+	info          *checker.Info
+	needsFmt      bool
+	needsOs       bool
+	needsStrings  bool
+	needsUTF8     bool
+	needsReflect  bool
+	needsErrors   bool
+	needsBufio    bool
+	needsStrconv  bool
+	needsJSON     bool
+	needsHTTP     bool
+	needsTime     bool
+	needsMath     bool
+	needsRand     bool
+	needsIO       bool
+	needsBytes    bool
+	needsSync     bool
+	needsHTML     bool
+	helpers       map[string]bool
+	nativeImports map[string]string // alias -> module path, native libraries
+	repeatCount   int
+	tempCount     int
+	labelCount    int
 
 	// Phase 4 generation context.
 	ctxStack      []errContext
@@ -85,7 +86,14 @@ func Generate(file, source string, program *parser.Program) (string, error) {
 // GenerateWithLibs is Generate for a program using installed
 // Tiki libraries (see checker.CheckWithLibs).
 func GenerateWithLibs(file, source string, program *parser.Program, libs []string) (string, error) {
-	info, err := checker.CheckWithLibs(file, source, program, libs)
+	return GenerateWithNativeLibs(file, source, program, libs, nil)
+}
+
+// GenerateWithNativeLibs is GenerateWithLibs for a program using
+// native Tiki libraries: native declarations become wrappers
+// calling each library's Go package.
+func GenerateWithNativeLibs(file, source string, program *parser.Program, libs []string, native []checker.NativeLib) (string, error) {
+	info, err := checker.CheckWithNativeLibs(file, source, program, libs, native)
 	if err != nil {
 		return "", err
 	}
@@ -152,11 +160,11 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 	out.WriteString("package main\n\n")
 	imports := g.imports()
 	if len(imports) == 1 {
-		fmt.Fprintf(&out, "import %q\n\n", imports[0])
+		fmt.Fprintf(&out, "import %s\n\n", imports[0])
 	} else if len(imports) > 1 {
 		out.WriteString("import (\n")
 		for _, imp := range imports {
-			fmt.Fprintf(&out, "\t%q\n", imp)
+			fmt.Fprintf(&out, "\t%s\n", imp)
 		}
 		out.WriteString(")\n\n")
 	}
@@ -176,58 +184,63 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 	return string(formatted), nil
 }
 
+// imports returns import specs: quoted standard paths, plus
+// aliased native library packages.
 func (g *generator) imports() []string {
 	var imports []string
 	if g.needsFmt {
-		imports = append(imports, "fmt")
+		imports = append(imports, "\"fmt\"")
 	}
 	if g.needsOs {
-		imports = append(imports, "os")
+		imports = append(imports, "\"os\"")
 	}
 	if g.needsStrings {
-		imports = append(imports, "strings")
+		imports = append(imports, "\"strings\"")
 	}
 	if g.needsUTF8 {
-		imports = append(imports, "unicode/utf8")
+		imports = append(imports, "\"unicode/utf8\"")
 	}
 	if g.needsReflect {
-		imports = append(imports, "reflect")
+		imports = append(imports, "\"reflect\"")
 	}
 	if g.needsErrors {
-		imports = append(imports, "errors")
+		imports = append(imports, "\"errors\"")
 	}
 	if g.needsBufio {
-		imports = append(imports, "bufio")
+		imports = append(imports, "\"bufio\"")
 	}
 	if g.needsStrconv {
-		imports = append(imports, "strconv")
+		imports = append(imports, "\"strconv\"")
 	}
 	if g.needsJSON {
-		imports = append(imports, "encoding/json")
+		imports = append(imports, "\"encoding/json\"")
 	}
 	if g.needsHTTP {
-		imports = append(imports, "net/http")
+		imports = append(imports, "\"net/http\"")
 	}
 	if g.needsTime {
-		imports = append(imports, "time")
+		imports = append(imports, "\"time\"")
 	}
 	if g.needsMath {
-		imports = append(imports, "math")
+		imports = append(imports, "\"math\"")
 	}
 	if g.needsRand {
-		imports = append(imports, "math/rand/v2")
+		imports = append(imports, "\"math/rand/v2\"")
 	}
 	if g.needsIO {
-		imports = append(imports, "io")
+		imports = append(imports, "\"io\"")
 	}
 	if g.needsBytes {
-		imports = append(imports, "bytes")
+		imports = append(imports, "\"bytes\"")
 	}
 	if g.needsSync {
-		imports = append(imports, "sync")
+		imports = append(imports, "\"sync\"")
 	}
 	if g.needsHTML {
-		imports = append(imports, "html")
+		imports = append(imports, "\"html\"")
+	}
+	for alias, path := range g.nativeImports {
+		imports = append(imports, fmt.Sprintf("%s %q", alias, path))
 	}
 	sort.Strings(imports)
 	return imports

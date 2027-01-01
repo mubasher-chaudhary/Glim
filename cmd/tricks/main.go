@@ -254,6 +254,7 @@ Usage:
   tricks test [folder]     Run every *_test.trx file in a folder
   tricks format [target]   Format .trx files in place (--check only reports)
   tricks tiki install [lib...]  Install libraries by name (no lib: from tricks.lock)
+                         Native (Go) libraries also need --allow-native
   tricks tiki search <word>     Search the registry for libraries
   tricks tiki list         List installed libraries
   tricks tiki update [lib] Update libraries to the newest registry version
@@ -295,13 +296,17 @@ func tikiCommand(args []string) int {
 	}
 	opts := tiki.Options{}
 	rest := args[1:]
-	// --refresh may appear anywhere after the command: fetch a
-	// fresh registry index instead of reusing the cached one.
+	// --refresh and --allow-native may appear anywhere after the
+	// command: fetch a fresh registry index instead of reusing
+	// the cached one, and explicitly allow native Go libraries.
 	filtered := rest[:0]
 	for _, arg := range rest {
-		if arg == "--refresh" {
+		switch arg {
+		case "--refresh":
 			opts.RegistryRefresh = true
-		} else {
+		case "--allow-native":
+			opts.AllowNative = true
+		default:
 			filtered = append(filtered, arg)
 		}
 	}
@@ -334,7 +339,11 @@ func tikiCommand(args []string) int {
 			if version == "" {
 				version = "prerelease"
 			}
-			fmt.Printf("%s %s — %s\n", result.Name, version, result.Description)
+			native := ""
+			if result.Native {
+				native = " [native Go library — install needs --allow-native]"
+			}
+			fmt.Printf("%s %s — %s%s\n", result.Name, version, result.Description, native)
 		}
 		fmt.Println("Install one with: tricks tiki install <name>")
 		return 0
@@ -350,7 +359,11 @@ func tikiCommand(args []string) int {
 			return 0
 		}
 		for _, entry := range entries {
-			fmt.Printf("%s %s (from %s)\n", entry.Name, entry.Version, entry.Source)
+			native := ""
+			if entry.Native {
+				native = " [native]"
+			}
+			fmt.Printf("%s %s (from %s)%s\n", entry.Name, entry.Version, entry.Source, native)
 		}
 		return 0
 	case "update":

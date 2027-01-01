@@ -147,6 +147,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 	// library's declaration files from tiki_libs. A missing
 	// library is reported on the use line.
 	libNames := map[string]bool{}
+	var nativeLibs []checker.NativeLib
 	{
 		builtin := map[string]bool{"web": true, "files": true, "json": true,
 			"http": true, "time": true, "math": true, "env": true,
@@ -176,7 +177,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 				if builtin[name] || libNames[name] {
 					continue
 				}
-				_, _, libFiles, libErr := tiki.InstalledLib(dir, name)
+				_, libInfo, libFiles, libErr := tiki.InstalledLib(dir, name)
 				if libErr != nil {
 					result := &checkResult{dir: dir, entryPath: entryPath, diags: map[string][]diagnostic{}}
 					result.files = append(result.files, fileSource{path, text})
@@ -190,6 +191,9 @@ func (s *Server) checkProject(changed *document) *checkResult {
 					return result
 				}
 				libNames[name] = true
+				if libInfo != nil && libInfo.Native && len(libFiles) > 0 {
+					nativeLibs = append(nativeLibs, checker.NativeLib{Name: name, APIFile: libFiles[0]})
+				}
 				for _, libFile := range libFiles {
 					if !seenPaths[libFile] {
 						seenPaths[libFile] = true
@@ -250,7 +254,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 		libList = append(libList, name)
 	}
 	sort.Strings(libList)
-	info, err := checker.CheckWithLibs(entryPath, result.files[0].text, result.program, libList)
+	info, err := checker.CheckWithNativeLibs(entryPath, result.files[0].text, result.program, libList, nativeLibs)
 	if err != nil {
 		// The error names its own file; find that file's text.
 		file, text := entryPath, result.files[0].text

@@ -103,6 +103,7 @@ var keywords = []struct{ word, help string }{
 	{"try", "try runs its block and catches failures below"},
 	{"catch", "catch problem receives a failure from the try above"},
 	{"use", "use brings in a module: use web, use files, use json"},
+	{"native", "native declares a task implemented by Go in a native library's api.trx: native to new_uuid returns text"},
 	{"get", "get defines a web route for GET requests (use web)"},
 	{"post", "post defines a web route for POST requests (use web)"},
 	{"put", "put defines a web route for PUT requests (use web)"},

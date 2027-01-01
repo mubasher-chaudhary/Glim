@@ -54,7 +54,12 @@ func Update(opts Options, name string) error {
 		return err
 	}
 
-	installer := &installer{opts: opts, dir: dir, lock: lock, info: info, visiting: map[string]bool{}}
+	type pendingUpdate struct {
+		entry    LockEntry
+		lib      RegistryLib
+		selected RegistryVersion
+	}
+	var pending []pendingUpdate
 	for _, entry := range targets {
 		lib, ok := index.Find(entry.Name)
 		if !ok {
@@ -73,16 +78,29 @@ func Update(opts Options, name string) error {
 			fmt.Fprintf(opts.stdout(), "%s %s is already the latest.\n", entry.Name, entry.Version)
 			continue
 		}
-		err = installer.installOne(spec{
-			raw: entry.Name, name: entry.Name,
-			constraint: selected.Version, source: lib.Source(),
-			explicit: true, ref: selected.Ref,
-			expectedChecksum: selected.Checksum,
+		pending = append(pending, pendingUpdate{entry, lib, selected})
+	}
+	// A native update is a new consent decision, checked before
+	// anything is installed so an update never half-applies.
+	if !opts.AllowNative {
+		for _, update := range pending {
+			if update.entry.Native || update.lib.Native {
+				return fmt.Errorf("Oops — updating %s would install new native Go code, which will run with your program. Nothing was updated.\nFix: only update native libraries from sources you trust, and say so explicitly: tricks tiki update %s --allow-native", update.entry.Name, update.entry.Name)
+			}
+		}
+	}
+	installer := &installer{opts: opts, dir: dir, lock: lock, info: info, visiting: map[string]bool{}}
+	for _, update := range pending {
+		err := installer.installOne(spec{
+			raw: update.entry.Name, name: update.entry.Name,
+			constraint: update.selected.Version, source: update.lib.Source(),
+			explicit: true, ref: update.selected.Ref,
+			expectedChecksum: update.selected.Checksum,
 		})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(opts.stdout(), "Updated %s %s -> %s\n", entry.Name, entry.Version, selected.Version)
+		fmt.Fprintf(opts.stdout(), "Updated %s %s -> %s\n", update.entry.Name, update.entry.Version, update.selected.Version)
 	}
 	if installer.changed {
 		if err := WriteLock(dir, installer.lock); err != nil {

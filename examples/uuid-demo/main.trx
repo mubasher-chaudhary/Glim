@@ -1,0 +1,11 @@
+-- uuid-demo: a program that uses the native uuid library.
+-- First install the library, then run:
+--   tricks tiki install uuid --allow-native
+--   tricks run examples/uuid-demo
+use uuid
+
+id = new_uuid
+say id
+if is_uuid id then say "valid uuid"
+say normalize_uuid "3F6B2A90-4C1D-4E8A-9B2F-1A2B3C4D5E6F" or else "not a uuid"
+say normalize_uuid "hello" or else "not a uuid"

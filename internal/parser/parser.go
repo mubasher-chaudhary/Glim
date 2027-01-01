@@ -620,6 +620,9 @@ func (p *parser) parseStatement() (Statement, error) {
 // typed assignment, index or field assignment, a group definition
 // (a User has), a web route, a module phrase, or a task call.
 func (p *parser) parseIdentStatement() (Statement, error) {
+	if p.current().Literal == "native" && p.peekAt(1).Type == lexer.To {
+		return p.parseNativeTaskDecl()
+	}
 	// a User has — a group definition. a and has stay ordinary
 	// names everywhere else, so a task input can still be called a.
 	if p.current().Literal == "a" &&

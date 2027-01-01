@@ -8,11 +8,13 @@ web, TUI, CLI helpers, and libraries people write themselves —
 lives in libraries with their own documentation.
 
 Phase 1 covers **pure-Tricks libraries**: libraries written in
-Tricks itself. Phase 2 (this document) adds the central
-registry, so libraries install by name, pip-style. Phase 3
-adds native Go-backed libraries, which is how
-`web`, `tui` and `cli` become separate official libraries
-instead of compiler built-ins.
+Tricks itself. Phase 2 adds the central registry, so libraries
+install by name, pip-style. Phase 3 (this document) adds
+**native libraries**: Tricks declarations in `api.trx`
+implemented by a Go package, behind explicit install consent.
+That bridge is how `web`, `tui` and `cli` later become
+separate official libraries instead of compiler built-ins;
+they are not extracted yet.
 
 ## Using a library
 
@@ -63,7 +65,7 @@ are identical.
 
 | Command | What it does |
 | :--- | :--- |
-| `tricks tiki install <lib>` | Install one library by name (see sources below) |
+| `tricks tiki install <lib>` | Install one library by name (see sources below). A native library also needs `--allow-native` |
 | `tricks tiki install` | Reproduce the project: install everything in `tricks.lock`, verified by checksum; with no lock, everything in the `needs` lines. Never consults the registry when the lock and cache suffice |
 | `tricks tiki search <word>` | Search the registry by name, description and keywords |
 | `tricks tiki list` | List installed libraries with versions and sources |
@@ -73,10 +75,15 @@ are identical.
 | `tricks tiki check-lib [folder]` | Validate a library for publishing and print its registry entry |
 
 `--refresh` on install/search/info/update forces a fresh
-registry index instead of the cached one.
+registry index instead of the cached one. `--allow-native`
+on install/update is the explicit consent a native library
+needs (see Native libraries).
 
-Installing never runs code. A library is data — `.trx`
-declarations and docs — until a program uses it. Tiki rejects
+Installing never runs code — not even for a native library,
+whose Go source is only parsed and checked at install time.
+A pure library is data — `.trx` declarations and docs — until
+a program uses it; a native library's Go code runs later,
+with your program, which is why it needs consent. Tiki rejects
 libraries containing anything executable (`.exe`, `.dll`,
 `.so`, `.dylib`, `.bat`, `.cmd`, `.ps1`, `.sh`, `.com`, `.msi`,
 `.scr`), links, or more than 500 files / 10 MiB total / 2 MiB
@@ -113,7 +120,10 @@ keeps reproducing even if the index later moves or vanishes.
 
 Bundled official libraries ship in a `libs/` folder beside the
 `tricks` program (or wherever `TRICKS_LIBS` points). In this
-repository they live in `libs/` — `libs/greet` is the first.
+repository they live in `libs/` — `libs/greet` is the first
+pure library and `libs/uuid` the first native one. Bundled
+native libraries still need `--allow-native`, for consistency:
+consent is about the code running, not where it came from.
 
 ## Project files
 
@@ -166,7 +176,11 @@ Rules that keep installs stable:
 
 Commit `tricks.info` and `tricks.lock`. `tiki_libs/` can be
 committed or rebuilt with `tricks tiki install`; either way the
-lock guarantees the same bytes.
+lock guarantees the same bytes. A native library's lock line
+ends in `native yes` — that record is the consent: reproducing
+a locked project needs no flag, but a hand-copied native folder
+with no lock entry is refused at load until it is installed
+with `--allow-native`.
 
 ## Writing a library
 
@@ -213,6 +227,145 @@ Rules:
 
 `libs/greet` in this repository is the reference example, and
 `examples/tiki-demo` is a project that uses it.
+
+## Native libraries
+
+A native library is Tricks declarations plus a Go
+implementation. `libs/uuid` is the reference example:
+
+```text
+uuid/
+├── tricks.info      <- native yes, entry "api.trx"
+├── api.trx          <- declarations only
+├── go/
+│   ├── go.mod       <- module tiki.local/uuid
+│   └── uuid.go      <- package uuid
+├── README.md
+└── docs/
+    └── uuid.md
+```
+
+Its `tricks.info` adds one line, `native yes` (the default is
+`native no`, a pure library), and the entry file is always
+`api.trx`:
+
+```text
+name "uuid"
+version "1.0.0"
+tricks "0.4.0"
+entry "api.trx"
+description "UUIDs for Tricks programs."
+native yes
+```
+
+### Declaring the API
+
+Declarations in `api.trx` use `native to`, with every type
+written out — the checker never guesses a native signature:
+
+```tricks
+native to new_uuid returns text
+native to is_uuid value text returns yes-no
+native to normalize_uuid value text returns text can fail
+```
+
+- Inputs are typed like normal task inputs (`value text`,
+  `count number`, `tags list of text`,
+  `scores map of text to number`, `ok yes-no`).
+- The return type is always written, including
+  `returns nothing` for a task that gives no value.
+- `can fail` means the Go function returns a trailing `error`,
+  and callers handle it exactly like a fallible Tricks task:
+  `or else`, `try`/`catch`, the same strict errors.
+- A group declared in `api.trx` may cross the bridge, and may
+  have native methods: `native to Stamp.label returns text`.
+  The method receives a copy of the group value, so it cannot
+  change the caller's group — return a new value instead.
+- Pure tasks, groups and `keep` constants may sit beside the
+  native declarations (and in sibling files), but `native to`
+  itself is legal **only** in a native library's `api.trx`.
+  Anywhere else it is a compile error with a fix.
+
+### Type mapping
+
+The Go package must match the declarations exactly. Tiki
+checks this by parsing the Go source — never by running it.
+
+| Tricks | Go |
+| :--- | :--- |
+| `number` | `int64` |
+| `decimal` | `float64` |
+| `text` | `string` |
+| `yes-no` | `bool` |
+| `time` | `time.Time` |
+| `list of T` | `[]T` |
+| `map of text to T` | `map[string]T` |
+| a group `Stamp` from `api.trx` | `type Stamp struct` with the same fields, in order, mapped the same way |
+| `returns nothing` | no result |
+| `can fail` | a trailing `error` result: `(T, error)`, or just `error` with `returns nothing` |
+
+Task names map to exported Go names word by word:
+`new_uuid` is `func NewUUID`, `hash_text` is `func HashText`,
+`fetch_url` is `func FetchURL`. Channels, `anything`, maps
+with non-text keys, and groups not declared in `api.trx`
+cannot cross the bridge; the checker says so with a fix.
+
+### Rules for the Go package
+
+- One package, directly in `go/`, named exactly like the
+  library (`package uuid`), with `go/go.mod` declaring
+  `module tiki.local/uuid`.
+- **Standard library only.** No other Go modules, no
+  `require`/`replace` in `go.mod`, and builds run offline
+  (`GOPROXY=off`), so a native library can never pull code at
+  build time.
+- **No cgo** (`import "C"` is rejected), no build tags, no
+  OS/arch-suffixed file names: the package builds on every
+  platform Tricks does.
+- `tricks tiki check-lib` is the gate: it verifies the layout,
+  parses the Go source, and checks every declaration has a
+  matching exported function or method with the exact mapped
+  signature, and every crossing group a matching struct.
+
+### Consent and trust
+
+A native library is arbitrary Go code. When your program runs,
+that code runs with your program's access to files and
+network. So:
+
+- `tricks tiki install uuid` **refuses**, explains, and
+  installs nothing. `tricks tiki install uuid --allow-native`
+  is the explicit consent. Bundled official libraries follow
+  the same rule.
+- The lock records `native yes`. Reproducing a locked project
+  (`tricks tiki install` with no arguments) needs no flag —
+  the consent is already recorded — but updating to a new
+  native version does.
+- Installing still executes nothing. Validation parses the Go
+  source and checks names, signatures, structs, imports
+  (standard library only), cgo and portability. It does
+  **not** — and cannot — prove the code behaves: `init`
+  functions, global initializers, file/network/process access
+  at run time are all possible in Go and are not detected.
+  Read the `go/` folder, or only install native libraries
+  from sources you trust. Official libraries are reviewed in
+  the Tricks repository.
+- A program that `use`s a native library compiles through a
+  generated `go.mod` whose `replace` lines point at the
+  installed `go/` folders (absolute paths, quoted, so folders
+  with spaces work). The compile cache key includes each
+  native library's name, version and checksum, so a new
+  version always recompiles. Pure programs keep the exact
+  old compile path, with no `go.mod` at all.
+
+### Migration path
+
+The bridge exists so the compiler can shrink. Next, one at a
+time and each behind its own Windows test: `cli`, `tui` and
+`web` become official native libraries with their own docs
+and versions (`tiki install web`), and their hard-coded
+compiler support is removed. Until a module moves, its
+built-in `use` name stays reserved.
 
 ## The registry
 
@@ -319,8 +472,13 @@ not secured by cryptography. What protects you today:
 - `tricks.lock` pins version, source and checksum again in
   every project, and tampering is a hard error at load;
 - installing never runs code, and executable files are
-  rejected, so a bad library can only ever be Tricks
-  declarations your program chooses to `use`.
+  rejected, so a bad pure library can only ever be Tricks
+  declarations your program chooses to `use`;
+- a native library is marked `"native": true` in the index
+  and in search results, and installing one needs explicit
+  `--allow-native` consent, recorded in the lock. The index
+  flag is advisory; the downloaded library's own
+  `tricks.info` is authoritative at install time.
 
 What it does not do yet: sign the index, or verify who
 published a library beyond GitHub account and review. A
@@ -336,8 +494,12 @@ pull request and not by upload.
 - **Phase 2 (done):** central registry index, install/search/
   info/update by name, subfolder sources, prerelease rules,
   `check-lib` publish gate, curated-PR trust model.
-- **Phase 3:** native Go-backed libraries behind an official
-  bridge, so `web`, `tui` and `cli` ship as separate official
-  libraries with their own docs and versions, and the compiler
-  core stays small and strict. A signed registry index belongs
-  with this phase's hardening.
+- **Phase 3 (done):** the native bridge — `native yes`,
+  `api.trx` declarations, the Go type mapping, consent and
+  lock recording, static signature validation, offline module
+  builds, and official `libs/uuid`.
+- **Next:** extract `cli`, `tui` and `web` one at a time as
+  official native libraries with their own docs and versions,
+  shrinking the compiler core. A signed registry index, and
+  namespace prefixes for library names, belong with that
+  hardening.

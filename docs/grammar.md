@@ -86,7 +86,7 @@ block          = newline indent { statement newline } dedent ;
 statement      = say | assignment | index-assign | field-assign
                | if | check | repeat | for | while | stop | skip
                | add | subtract | remove
-               | task-decl | group-decl | give | fail | try
+               | task-decl | native-decl | group-decl | give | fail | try
                | use | expect | route | start | serve | before
                | background | together | redirect | send
                | expression-statement ;
@@ -114,6 +114,14 @@ remove         = "remove" expression "from" name ;
 
 task-decl      = "to" name [ inputs ] [ "returns" type ] block
                | "to" Group "." name [ inputs ] [ "returns" type ] block ;
+native-decl    = "native" "to" name [ typed-inputs ]
+                 "returns" ( type | "nothing" ) [ "can" "fail" ]
+               | "native" "to" Group "." name [ typed-inputs ]
+                 "returns" ( type | "nothing" ) [ "can" "fail" ] ;
+               (* legal ONLY in a native Tiki library's api.trx;
+                  no block follows; every type is written out;
+                  "can fail" = the Go implementation returns a
+                  trailing error. See docs/tiki.md *)
 inputs         = input { "," input } ;
 input          = name [ type ] ;
 group-decl     = "a" Group "has" newline indent
@@ -142,7 +150,8 @@ expression-statement = expression ;
 
 type           = "number" | "decimal" | "text" | "bool" | "yes-no"
                | "time" | Group
-               | "list" "of" type | "channel" "of" type ;
+               | "list" "of" type | "channel" "of" type
+               | "map" "of" type "to" type ;
 
 expression     = or-else ;
 or-else        = or-expr [ "or" "else" or-expr ] ;

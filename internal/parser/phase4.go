@@ -28,10 +28,12 @@ import (
 )
 
 // TypeRef is a written type: number, decimal, text, bool, a group
-// name such as User, or list of <type>. Elem is set for lists.
+// name such as User, list of <type>, or map of <key> to <value>.
+// Elem is the list element or map value; Key is the map key.
 type TypeRef struct {
 	Name   string
 	Elem   *TypeRef
+	Key    *TypeRef
 	Line   int
 	Column int
 }
@@ -43,6 +45,9 @@ func (t *TypeRef) String() string {
 	}
 	if (t.Name == "list" || t.Name == "channel") && t.Elem != nil {
 		return t.Name + " of " + t.Elem.String()
+	}
+	if t.Name == "map" && t.Key != nil && t.Elem != nil {
+		return "map of " + t.Key.String() + " to " + t.Elem.String()
 	}
 	return t.Name
 }
@@ -66,8 +71,15 @@ type TaskDecl struct {
 	Inputs     []InputDecl
 	ReturnType *TypeRef // nil when inferred or when nothing is given
 	Body       []Statement
-	Line       int
-	Column     int
+	// Native marks a declaration-only task in a native library's
+	// api.trx: native to new_uuid returns text. The Go package in
+	// the library's go/ folder provides the body. NativeCanFail is
+	// the written "can fail" suffix; the Go function then returns
+	// an error as its last result.
+	Native        bool
+	NativeCanFail bool
+	Line          int
+	Column        int
 }
 
 // FieldDecl is one group field, typed, defaulted, or both:
@@ -321,6 +333,15 @@ func (p *parser) scanDeclarations() {
 			continue
 		}
 		switch {
+		case tok.Type == lexer.Ident && tok.Literal == "native" &&
+			at(1).Type == lexer.To && at(2).Type == lexer.Ident:
+			if at(3).Type == lexer.Dot && at(4).Type == lexer.Ident {
+				p.knownMethods[at(4).Literal] = true
+				p.methodHasInputs[at(4).Literal] = hasInputs(i + 5)
+			} else {
+				p.knownTasks[at(2).Literal] = true
+				p.taskHasInputs[at(2).Literal] = hasInputs(i + 3)
+			}
 		case tok.Type == lexer.To && at(1).Type == lexer.Ident:
 			if at(2).Type == lexer.Dot && at(3).Type == lexer.Ident {
 				p.knownMethods[at(3).Literal] = true
@@ -407,6 +428,10 @@ func (p *parser) parseTypeRef() (*TypeRef, error) {
 		p.advance() // no
 		return &TypeRef{Name: "bool", Line: tok.Line, Column: tok.Column}, nil
 	}
+	if tok.Type == lexer.Nothing {
+		p.advance()
+		return &TypeRef{Name: "nothing", Line: tok.Line, Column: tok.Column}, nil
+	}
 	if tok.Type != lexer.Ident {
 		return nil, p.errorAt(tok,
 			"I expected a type name here.",
@@ -440,13 +465,50 @@ func (p *parser) parseTypeRef() (*TypeRef, error) {
 		}
 		ref.Elem = elem
 	}
+	if tok.Literal == "map" {
+		if p.current().Type == lexer.Of {
+			p.advance() // of
+		}
+		key, err := p.parseTypeRef()
+		if err != nil {
+			return nil, err
+		}
+		if p.current().Type != lexer.To {
+			return nil, p.errorAt(p.current(),
+				"I expected the word to in this map type.",
+				"Write the type like: map of text to number")
+		}
+		p.advance() // to
+		elem, err := p.parseTypeRef()
+		if err != nil {
+			return nil, err
+		}
+		ref.Key = key
+		ref.Elem = elem
+	}
 	return ref, nil
 }
 
 // parseTaskDecl parses to name inputs [returns type] with a block,
 // and the method form to Group.name.
 func (p *parser) parseTaskDecl() (Statement, error) {
-	start := p.advance() // to
+	return p.parseTaskDeclNative(false)
+}
+
+// parseNativeTaskDecl parses a native library declaration:
+// native to new_uuid returns text, with an optional can fail
+// suffix and no body. The checker restricts these to the api.trx
+// of a native Tiki library.
+func (p *parser) parseNativeTaskDecl() (Statement, error) {
+	return p.parseTaskDeclNative(true)
+}
+
+func (p *parser) parseTaskDeclNative(native bool) (Statement, error) {
+	start := p.current()
+	if native {
+		p.advance() // native
+	}
+	p.advance() // to
 	name := p.current()
 	if name.Type != lexer.Ident {
 		return nil, p.errorAt(name,
@@ -454,7 +516,7 @@ func (p *parser) parseTaskDecl() (Statement, error) {
 			"Write it like: to greet name, with the instructions indented under it. Built-in keywords such as add cannot be task names.")
 	}
 	p.advance()
-	decl := &TaskDecl{Name: name.Literal, Line: start.Line, Column: start.Column}
+	decl := &TaskDecl{Name: name.Literal, Native: native, Line: start.Line, Column: start.Column}
 	if p.current().Type == lexer.Dot {
 		// to User.describe — a method on a group.
 		p.advance() // .
@@ -480,6 +542,20 @@ func (p *parser) parseTaskDecl() (Statement, error) {
 			return nil, err
 		}
 		decl.ReturnType = returnType
+	}
+	if native {
+		if p.current().Type == lexer.Ident && p.current().Literal == "can" &&
+			p.peekAt(1).Type == lexer.Fail {
+			p.advance() // can
+			p.advance() // fail
+			decl.NativeCanFail = true
+		}
+		if p.current().Type == lexer.Newline && p.peekAt(1).Type == lexer.Indent {
+			return nil, p.errorAt(start,
+				"A native task has no Tricks body; its Go package provides the work.",
+				"Remove the indented block. Write only the declaration, like: native to new_uuid returns text")
+		}
+		return decl, nil
 	}
 	body, err := p.parseBlock(start)
 	if err != nil {
@@ -519,8 +595,15 @@ func (p *parser) parseInputs() ([]InputDecl, error) {
 		input := InputDecl{Name: name.Literal, Line: name.Line, Column: name.Column}
 		// A type word or group name right after the input name is
 		// its type: first number, owner User, tags list of text.
-		if next := p.current(); next.Type == lexer.Ident &&
-			(isTypeWord(next.Literal) || isCapitalName(next.Literal) || next.Literal == "list") {
+		if next := p.current(); next.Type == lexer.Yes &&
+			p.peekAt(1).Type == lexer.Minus && p.peekAt(2).Type == lexer.No {
+			typ, err := p.parseTypeRef()
+			if err != nil {
+				return nil, err
+			}
+			input.Type = typ
+		} else if next := p.current(); next.Type == lexer.Ident &&
+			(isTypeWord(next.Literal) || isCapitalName(next.Literal) || next.Literal == "list" || next.Literal == "map") {
 			typ, err := p.parseTypeRef()
 			if err != nil {
 				return nil, err

@@ -1,0 +1,6 @@
+name "uuid"
+version "1.0.0"
+tricks "0.4.0"
+entry "api.trx"
+description "UUIDs for Tricks programs: make a new random UUID, check one, and normalize one. Native Go library."
+native yes

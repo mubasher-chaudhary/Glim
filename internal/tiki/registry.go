@@ -57,13 +57,17 @@ type RegistryIndex struct {
 
 // RegistryLib is one published library in the index.
 type RegistryLib struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Repo        string            `json:"repo"`           // owner/repo on GitHub
-	Path        string            `json:"path,omitempty"` // subfolder in the repo, "" = root
-	Docs        string            `json:"docs,omitempty"` // documentation URL
-	Keywords    []string          `json:"keywords,omitempty"`
-	Versions    []RegistryVersion `json:"versions"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Repo        string   `json:"repo"`           // owner/repo on GitHub
+	Path        string   `json:"path,omitempty"` // subfolder in the repo, "" = root
+	Docs        string   `json:"docs,omitempty"` // documentation URL
+	Keywords    []string `json:"keywords,omitempty"`
+	// Native marks a Go-backed library: installing it needs
+	// explicit --allow-native consent. The downloaded library's
+	// own tricks.info is what install actually trusts.
+	Native   bool              `json:"native,omitempty"`
+	Versions []RegistryVersion `json:"versions"`
 }
 
 // Source is the install source a registry entry resolves to:
@@ -418,6 +422,7 @@ type SearchResult struct {
 	Name        string
 	Version     string // latest stable, "" when only prereleases exist
 	Description string
+	Native      bool // Go-backed: install needs --allow-native
 }
 
 // Search finds registry libraries whose name, description or
@@ -436,7 +441,7 @@ func Search(opts Options, word string) ([]SearchResult, error) {
 		if needle == "" || strings.Contains(haystack, needle) {
 			results = append(results, SearchResult{
 				Name: lib.Name, Version: lib.LatestStable(),
-				Description: lib.Description,
+				Description: lib.Description, Native: lib.Native,
 			})
 		}
 	}

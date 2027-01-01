@@ -1,0 +1,11 @@
+-- uuid — UUIDs for Tricks programs.
+-- Install with: tricks tiki install uuid --allow-native
+-- Then write use uuid at the top of your file.
+--
+-- This is a native library: these declarations are implemented
+-- by the Go package in go/. Installing it needs --allow-native
+-- because that Go code runs with your program.
+
+native to new_uuid returns text
+native to is_uuid value text returns yes-no
+native to normalize_uuid value text returns text can fail

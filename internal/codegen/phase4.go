@@ -324,6 +324,9 @@ func (g *generator) taskFunc(b *strings.Builder, decl *parser.TaskDecl) error {
 	if sig == nil {
 		return fmt.Errorf("tricks bug: signature for %s missing from checker info", decl.Name)
 	}
+	if decl.Native {
+		return g.nativeTaskFunc(b, decl, sig)
+	}
 	inputs := make([]string, len(sig.Inputs))
 	for i, input := range sig.Inputs {
 		inputs[i] = fmt.Sprintf("%s %s", goName(input.Name), input.Type.GoType())

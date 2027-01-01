@@ -11,7 +11,9 @@
 // the user cache, a bundled official library shipped beside the
 // tricks program, or the central registry index (registry.go),
 // which is how a bare name like `tiki install greet` resolves.
-// Native Go-backed libraries are Phase 3. See docs/tiki.md.
+// Phase 3 adds native Go-backed libraries (native.go): api.trx
+// declarations plus a go/ package, installed only with explicit
+// --allow-native consent. See docs/tiki.md.
 package tiki
 
 import (
@@ -71,11 +73,14 @@ type Dependency struct {
 // project and a library; a library must also have a valid name,
 // a semver version and an entry file.
 type Info struct {
-	Name         string
-	Version      string
-	Tricks       string
-	Entry        string
-	Description  string
+	Name        string
+	Version     string
+	Tricks      string
+	Entry       string
+	Description string
+	// Native is the tricks.info line native yes: this library's
+	// api.trx declarations are implemented by Go code in go/.
+	Native       bool
 	Dependencies []Dependency
 	Path         string
 }
@@ -128,7 +133,7 @@ func ParseInfo(path string, content []byte) (*Info, error) {
 		if seen[key] {
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("tricks.info says %s twice.", key),
-				"Keep one line for each key: name, version, tricks, entry, description.")
+				"Keep one line for each key: name, version, tricks, entry, description, native.")
 		}
 		seen[key] = true
 		switch key {
@@ -142,10 +147,21 @@ func ParseInfo(path string, content []byte) (*Info, error) {
 			info.Entry = value
 		case "description":
 			info.Description = value
+		case "native":
+			switch value {
+			case "yes":
+				info.Native = true
+			case "no":
+				info.Native = false
+			default:
+				return nil, diag.New(path, string(content), index+1, len(key)+2,
+					fmt.Sprintf("native says %q, but it is a yes/no line.", value),
+					"Write native yes for a native library (api.trx plus a go folder), or leave the line out for a pure library.")
+			}
 		default:
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("I don't know the tricks.info key %q.", key),
-				"The keys are name, version, tricks, entry, description and needs, like: entry \"main.trx\"")
+				"The keys are name, version, tricks, entry, description, native and needs, like: entry \"main.trx\"")
 		}
 	}
 	if info.Entry != "" {

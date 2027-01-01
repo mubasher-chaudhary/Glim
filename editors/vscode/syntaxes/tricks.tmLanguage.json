@@ -61,7 +61,7 @@
               "name": "entity.name.function.trx"
             }
           },
-          "match": "^\\s*(to)\\s+([A-Za-z_][A-Za-z0-9_.]*)"
+          "match": "^\\s*(native\\s+to|to)\\s+([A-Za-z_][A-Za-z0-9_.]*)"
         },
         {
           "captures": {
@@ -105,7 +105,7 @@
           "name": "keyword.control.trx"
         },
         {
-          "match": "\\b(say|give|fail|keep|ask|expect|add|subtract|remove|send|receive|returns|or else|is empty|contains|mod|and|or|not|is|from|to|of|as)\\b",
+          "match": "\\b(say|give|fail|keep|ask|expect|add|subtract|remove|send|receive|returns|can fail|native|or else|is empty|contains|mod|and|or|not|is|from|to|of|as)\\b",
           "name": "keyword.other.trx"
         }
       ]

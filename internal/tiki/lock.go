@@ -22,6 +22,9 @@ type LockEntry struct {
 	Version  string
 	Source   string
 	Checksum string
+	// Native records that this library is native Go code and
+	// that installing it was explicitly allowed (--allow-native).
+	Native bool
 }
 
 // LockFileName is the lock file in a project folder.
@@ -44,13 +47,14 @@ func ParseLock(path string, content []byte) ([]LockEntry, error) {
 			continue
 		}
 		fields, err := splitQuoted(line)
-		if err != nil || len(fields) != 7 || fields[0] != "lib" ||
-			fields[3] != "from" || fields[5] != "checksum" {
+		if err != nil || (len(fields) != 7 && len(fields) != 9) || fields[0] != "lib" ||
+			fields[3] != "from" || fields[5] != "checksum" ||
+			(len(fields) == 9 && (fields[7] != "native" || fields[8] != "yes")) {
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("This tricks.lock line is not one Tiki wrote: %s", line),
 				"Do not edit tricks.lock by hand. Delete it and run tricks tiki install to rebuild it.")
 		}
-		entry := LockEntry{Name: fields[1], Version: fields[2], Source: fields[4], Checksum: fields[6]}
+		entry := LockEntry{Name: fields[1], Version: fields[2], Source: fields[4], Checksum: fields[6], Native: len(fields) == 9}
 		if !ValidLibName(entry.Name) {
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("%q is not a library name Tiki can use.", entry.Name),
@@ -91,9 +95,13 @@ func FormatLock(entries []LockEntry) string {
 	b.WriteString("-- tricks.lock — exact library versions and checksums.\n")
 	b.WriteString("-- Written by Tiki. Do not edit by hand; run tricks tiki install.\n")
 	for _, entry := range sorted {
-		fmt.Fprintf(&b, "lib %s %s from %s checksum %s\n",
+		fmt.Fprintf(&b, "lib %s %s from %s checksum %s",
 			entry.Name, strconv.Quote(entry.Version),
 			strconv.Quote(entry.Source), strconv.Quote(entry.Checksum))
+		if entry.Native {
+			b.WriteString(" native yes")
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -176,7 +184,7 @@ func libFiles(dir string) ([]string, error) {
 			return fmt.Errorf("Oops — this library contains a link (%s), which Tiki does not install.\nFix: libraries must be plain files. Ask the library author to remove the link.", filepath.ToSlash(rel))
 		}
 		if bannedExtensions[strings.ToLower(filepath.Ext(entry.Name()))] {
-			return fmt.Errorf("Oops — this library contains %s, which looks executable. Tiki libraries are pure Tricks code and docs, so nothing executable is installed.\nFix: remove that file from the library, or do not install this library.", filepath.ToSlash(rel))
+			return fmt.Errorf("Oops — this library contains %s, which looks executable. Tiki never installs executable files; a native library ships Go source in go/, never a built binary.\nFix: remove that file from the library, or do not install this library.", filepath.ToSlash(rel))
 		}
 		info, infoErr := entry.Info()
 		if infoErr != nil {
@@ -256,6 +264,9 @@ func ValidateLib(dir string) (*Info, error) {
 		return nil, fmt.Errorf("Oops — the library %s says its entry is %q, but that file is not in the library.\nFix: create the entry file, or fix the entry line in tricks.info.", info.Name, info.Entry)
 	}
 	if _, err := libFiles(dir); err != nil {
+		return nil, err
+	}
+	if err := ValidateNativeLib(dir, info); err != nil {
 		return nil, err
 	}
 	for _, dep := range info.Dependencies {

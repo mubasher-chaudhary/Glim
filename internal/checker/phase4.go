@@ -27,12 +27,19 @@ type TaskSig struct {
 	ReturnType *Type
 	CanFail    bool
 	Decl       *parser.TaskDecl
+	// Native marks a declaration from a native library's api.trx;
+	// NativeLib is that library's name (its Go package).
+	Native    bool
+	NativeLib string
 }
 
 // Signature writes the task the way Tricks writes it, for errors:
 // total_of first number, second number returns number.
 func (s *TaskSig) Signature() string {
 	var b strings.Builder
+	if s.Native {
+		b.WriteString("native to ")
+	}
 	if s.Group != "" {
 		b.WriteString(s.Group + ".")
 	}
@@ -374,6 +381,23 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 			return Type{}, err
 		}
 		return listOf(elem), nil
+	case "nothing":
+		return simple(Nothing), nil
+	case "map":
+		if ref.Key == nil || ref.Elem == nil {
+			return Type{}, c.errorAt(ref.Line, ref.Column,
+				"map needs to say its key and value types.",
+				"Write the type like: map of text to number")
+		}
+		key, err := c.resolveTypeRef(ref.Key)
+		if err != nil {
+			return Type{}, err
+		}
+		elem, err := c.resolveTypeRef(ref.Elem)
+		if err != nil {
+			return Type{}, err
+		}
+		return mapOf(key, elem), nil
 	case "channel":
 		if ref.Elem == nil {
 			return Type{}, c.errorAt(ref.Line, ref.Column,
@@ -609,7 +633,7 @@ func (c *checker) buildSignatures() {
 		}
 		switch {
 		case decl.ReturnType != nil:
-			if typ, err := c.resolveTypeRef(decl.ReturnType); err == nil {
+			if typ, err := c.resolveTypeRef(decl.ReturnType); err == nil && typ.Kind != Nothing {
 				sig.pub.ReturnType = &typ
 			}
 			sig.returnKnown = true
@@ -624,6 +648,12 @@ func (c *checker) buildSignatures() {
 		}
 		if preset != nil {
 			sig.pub.CanFail = preset.CanFail
+			sig.pub.Native = preset.Native
+			sig.pub.NativeLib = preset.NativeLib
+		}
+		if decl.Native {
+			sig.pub.CanFail = decl.NativeCanFail
+			sig.observedFail = decl.NativeCanFail
 		}
 		// A fail written in the body (outside try) settles CanFail
 		// before any caller is checked, recursion included.
@@ -755,6 +785,7 @@ func (c *checker) collectPreset() *presetState {
 		out := &TaskSig{
 			Name: sig.pub.Name, Group: sig.pub.Group, Decl: sig.pub.Decl,
 			CanFail: sig.pub.CanFail || sig.observedFail,
+			Native:  sig.pub.Native, NativeLib: sig.pub.NativeLib,
 		}
 		for i, input := range sig.pub.Inputs {
 			typ := input.Type
@@ -768,6 +799,11 @@ func (c *checker) collectPreset() *presetState {
 			out.Inputs = append(out.Inputs, InputInfo{Name: input.Name, Type: typ})
 		}
 		switch {
+		case sig.pub.Decl.Native:
+			if sig.pub.ReturnType != nil {
+				typ := *sig.pub.ReturnType
+				out.ReturnType = &typ
+			}
 		case sig.pub.Decl.ReturnType != nil && sig.pub.ReturnType != nil:
 			typ := *sig.pub.ReturnType
 			out.ReturnType = &typ
@@ -846,7 +882,8 @@ func (c *checker) changedFromPreset() bool {
 		return true
 	}
 	sameSig := func(a, b *TaskSig) bool {
-		if a == nil || b == nil || a.CanFail != b.CanFail || len(a.Inputs) != len(b.Inputs) {
+		if a == nil || b == nil || a.CanFail != b.CanFail || a.Native != b.Native ||
+			a.NativeLib != b.NativeLib || len(a.Inputs) != len(b.Inputs) {
 			return false
 		}
 		for i := range a.Inputs {
@@ -902,6 +939,9 @@ func (c *checker) checkTaskBody(decl *parser.TaskDecl) error {
 		if _, err := c.resolveTypeRef(decl.ReturnType); err != nil {
 			return err
 		}
+	}
+	if decl.Native {
+		return c.validateNativeDecl(decl, sig)
 	}
 
 	scope := newScope(c.globalScope)

@@ -291,6 +291,7 @@ type checker struct {
 	methods       map[string]map[string]*taskSig
 	uses          map[string]bool
 	libs          map[string]bool            // installed Tiki libraries (use <lib>)
+	nativeAPIs    map[string]string          // api.trx path -> native library name
 	fileUses      map[string]map[string]bool // use lines per file
 	declFiles     map[string]string          // declaration name -> file, for duplicates
 	globalScope   *scope
@@ -316,7 +317,7 @@ type checker struct {
 	firstRoute   *parser.RouteStatement
 }
 
-func newChecker(file, source string, program *parser.Program, preset *presetState, libs map[string]bool) *checker {
+func newChecker(file, source string, program *parser.Program, preset *presetState, libs map[string]bool, nativeAPIs map[string]string) *checker {
 	return &checker{
 		file:    file,
 		source:  source,
@@ -352,6 +353,7 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 		methods:     map[string]map[string]*taskSig{},
 		uses:        map[string]bool{},
 		libs:        libs,
+		nativeAPIs:  nativeAPIs,
 		fileUses:    map[string]map[string]bool{},
 		declFiles:   map[string]string{},
 		routeShapes: map[string]*parser.RouteStatement{},
@@ -375,14 +377,27 @@ func Check(file, source string, program *parser.Program) (*Info, error) {
 // libraries: use <lib> is accepted for each name in libs, whose
 // declaration files the runner has already joined into program.
 func CheckWithLibs(file, source string, program *parser.Program, libs []string) (*Info, error) {
+	return CheckWithNativeLibs(file, source, program, libs, nil)
+}
+
+// CheckWithNativeLibs is CheckWithLibs for a program that also
+// uses native Tiki libraries: native declarations are accepted
+// only in each library's api.trx, and their signatures are
+// validated against the Go bridge type mapping.
+func CheckWithNativeLibs(file, source string, program *parser.Program, libs []string, native []NativeLib) (*Info, error) {
 	libSet := map[string]bool{}
 	for _, lib := range libs {
 		libSet[lib] = true
 	}
+	nativeAPIs := map[string]string{}
+	for _, lib := range native {
+		libSet[lib.Name] = true
+		nativeAPIs[lib.APIFile] = lib.Name
+	}
 	var preset *presetState
 	var lastErr error
 	for pass := 0; pass < 6; pass++ {
-		c := newChecker(file, source, program, preset, libSet)
+		c := newChecker(file, source, program, preset, libSet, nativeAPIs)
 		collected, changed, err := c.run()
 		if err == nil && !changed {
 			return c.info, nil
