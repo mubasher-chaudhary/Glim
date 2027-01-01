@@ -942,3 +942,17 @@ tests pinning these rules live in
 comparisons cannot chain, lists and maps cannot be compared with
 `=`, whole-number literals beyond the 64-bit range are compile
 errors, and keywords are lower-case only and cannot be names.
+
+## 16. AI Knowledge Pack
+
+Tricks ships an official AI Knowledge Pack so AI assistants can
+load correct, complete information instead of guessing syntax:
+`llms.txt` (entry point), `llms-full.txt` (complete single-file
+manual), `ai/` (TRICKS.md knowledge digest, SYSTEM-PROMPT.md
+copy-paste prompt, LANGUAGE-CONTEXT.md cheat-sheet,
+TASK-RECIPES.md, ERROR-GUIDE.md), `AGENTS.md` for coding agents,
+and `docs/cookbook/` with complete verified applications (banking
+CLI, task manager, expense tracker, file manager, web API; TUI
+honestly marked planned). Every program in the pack is compiled
+and run against the real compiler; the pack must never document
+behaviour the compiler does not enforce.

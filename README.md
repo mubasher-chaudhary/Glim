@@ -382,6 +382,22 @@ go test ./...
 go build -o tricks.exe ./cmd/tricks
 ```
 
+## For AI assistants
+
+Tricks ships an official AI Knowledge Pack so ChatGPT, Claude, and
+coding agents can write valid Tricks without guessing:
+
+- [`llms.txt`](llms.txt) — entry point for AI systems
+- [`llms-full.txt`](llms-full.txt) — complete single-file manual;
+  an AI given only this file can write a working Tricks app
+- [`ai/`](ai/) — language knowledge, copy-paste system prompt,
+  context card, task recipes, error guide
+- [`docs/cookbook/`](docs/cookbook/) — complete verified apps:
+  banking CLI, task manager, expense tracker, file manager, web API
+- [`AGENTS.md`](AGENTS.md) — instructions for AI coding agents in
+  this repository
+
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,54 @@
+-- Expense tracker: add expenses with a category, see the list
+-- and the total. Saved to expenses.json between runs.
+use files
+use json
+
+a Expense has
+    Title text
+    Category text
+    Amount number
+
+expenses = [] of Expense
+if file "expenses.json" exists
+    saved = read file "expenses.json" or else ""
+    expenses = read json saved as list of Expense or else expenses
+
+running = yes
+while running
+    say ""
+    say "EXPENSE TRACKER"
+    say "1. Add expense"
+    say "2. List expenses"
+    say "3. Total spent"
+    say "4. Exit"
+    choice = ask "Choose an option: "
+    if choice = "1"
+        title = ask "Title: "
+        category = ask "Category: "
+        amount = number from ask "Amount: Rs. " or else 0
+        if amount > 0
+            add Expense Title title, Category category, Amount amount to expenses
+            say "Added [title]."
+        else
+            say "Please enter a valid amount."
+    else if choice = "2"
+        if expenses.length = 0
+            say "No expenses yet."
+        for expense in expenses
+            say "- [expense.Title] ([expense.Category]): Rs. [expense.Amount]"
+    else if choice = "3"
+        total = 0
+        for expense in expenses
+            add expense.Amount to total
+        say "Total spent: Rs. [total]"
+    else if choice = "4"
+        running = no
+    else
+        say "Invalid option, try again."
+
+try
+    data = turn expenses into json
+    write data to file "expenses.json"
+    say "Saved [expenses.length] expenses."
+catch problem
+    say "Could not save: [problem]"

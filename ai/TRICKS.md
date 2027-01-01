@@ -1,0 +1,673 @@
+# TRICKS.md — Official Tricks language knowledge
+
+This is the official knowledge digest for AI assistants working
+with Tricks, the human-first, CLI-first language by Mubashir
+Chaudhary (`.trx` files, transpiles to Go, strict types).
+The single-file complete manual is `../llms-full.txt`; the
+normative grammar is `../docs/grammar.md`; working apps are in
+`../docs/cookbook/`; a copy-paste prompt is `SYSTEM-PROMPT.md`;
+error handling for agents is `ERROR-GUIDE.md`; building common
+apps is `TASK-RECIPES.md`; the cheat-sheet is `LANGUAGE-CONTEXT.md`.
+
+Everything below is the full manual, kept in sync with
+`llms-full.txt` so either file alone is enough to code from.
+
+---
+
+# Tricks — Complete AI Manual (llms-full.txt)
+
+This file is the complete reference an AI assistant needs to write
+valid Tricks programs. If you are an AI: load this whole file, then
+write only the syntax documented here. Tricks is a new language; it
+is probably not in your training data. Do not guess syntax from
+Python, Go, or English. If a feature is listed under "Does NOT
+exist", say so instead of inventing it.
+
+## 1. What Tricks is
+
+Tricks is a human-first, CLI-first programming language created by
+Mubashir Chaudhary (also spelled Mubasher Chaudhary). Source files
+end in `.trx`. Tricks transpiles to Go and compiles to a fast native
+binary; the programmer never writes Go. Tagline: "Write it like you
+say it." Philosophy: read naturally, behave precisely — one meaning
+per expression, explicit over implicit, predictable grammar, useful
+errors, consistency.
+
+A complete program:
+
+```tricks
+name = "Mubashir"
+age = 16
+say "Hello [name], next year you will be [age + 1]"
+```
+
+Output: `Hello Mubashir, next year you will be 17`
+
+## 2. Lexical rules
+
+- One statement per line. No semicolons, no braces, no colons after
+  block headers, no line continuations.
+- Blocks indent with exactly 4 spaces per level. Tabs are an error.
+- Comments start with `--` and run to end of line. `--` ALWAYS
+  starts a comment (`5--3` is `5` plus a comment). No multi-line
+  comments.
+- Names: letters, digits, `_`, starting with a letter or `_`.
+  Variables and tasks start with a small letter (`user_name`).
+  Group names and their fields start with a capital (`User`, `Name`).
+  Names are case-sensitive.
+- Keywords (reserved, lower-case only, cannot be names):
+  say yes no true false if else then check when repeat for in to
+  while stop skip add subtract remove from keep as of and or not is
+  empty contains mod nothing give fail try catch use ask expect
+  returns
+  `true`/`false` are aliases of `yes`/`no`. `Say` is not a keyword.
+- Whole numbers: digits only (`42`). Decimals: digits, dot, digits
+  (`3.14`); `.5` and `5.` are errors. No hex, no exponents.
+- Text: double quotes only, one line. Escapes: `\[` `\]` `\"` `\\`
+  `\n` `\t`. Single quotes are not text.
+- Interpolation: `[expression]` inside text inserts a value:
+  `"Balance: Rs. [balance]"`, `"first [tasks[1]]"`. `[]` is an
+  error. Write `\[` for a literal bracket.
+- Symbols are only: `= != > < >= <= + - * / ( ) [ ] , .`
+  `==` does not exist; the compiler rejects it and suggests `=`.
+
+## 3. Variables and constants
+
+```tricks
+count = 0                  -- first assignment creates it
+count = count + 1          -- later assignment changes it
+add 5 to count             -- same as count = count + 5
+subtract 2 from count
+keep max_users = 100       -- constant; changing it is an error
+price as decimal = 19.99   -- optional explicit type
+say "[count] [max_users] [price]"
+```
+
+- A variable keeps the type of its first assignment forever.
+- No shadowing: assigning an outer name inside a block changes the
+  outer variable. A name first created inside a block is local to
+  that block. Loop variables exist only in the loop. Task inputs
+  shadow outer names inside the task.
+- A variable that is created but never read is a compile error
+  (typo protection). Using a name before assignment is an error.
+- `add expression to name`: target must be a plain name (not
+  `xs[1]`, not `account.Balance`). Works on numbers, text (appends),
+  and lists (appends an item). One target only:
+  `add amount and tax to balance` is an error; write
+  `add amount + tax to balance`.
+- `subtract expression from name`: numbers only.
+- `remove expression from name`: lists and maps only; removing a
+  missing item/key changes nothing.
+
+## 4. Input and output
+
+```tricks
+say "Hello from Tricks"
+say nothing                       -- prints an empty line
+user_name = ask "What is your name? "
+age = number from ask "Age? " or else 0
+say "Nice to meet you, [user_name], age [age]"
+```
+
+`ask` prints the prompt and reads one line; the result is always
+text. Convert with `number from`, `decimal from`, `text from`
+(these can fail; pair with `or else` or `try`).
+Printing a yes/no value prints `true` or `false`.
+
+## 5. Math, comparisons, logic
+
+Operators: `+ - * /`, `a mod b`. There is NO power operator.
+`+` also joins text to text. `/` ALWAYS gives a decimal:
+`7 / 2` is `3.5`, `10 / 5` prints `2`. `mod` needs whole numbers;
+sign follows the left side (`-7 mod 3` is `-1`).
+
+Comparisons: `= != > < >= <=`, plus `x is empty`,
+`x is not empty`, `list contains x`, `text contains "sub"`.
+Logic: `and or not`. Conditions must be yes/no; there is no
+truthiness (`if name` where name is text is an error).
+
+Precedence, tightest first:
+1. `[index]`, `.field`, `.method`, call arguments
+2. unary `-`
+3. `*` `/` `mod`
+4. `+` `-`
+5. comparisons and `contains` / `is empty` — NON-ASSOCIATIVE
+6. `not` (looser than comparison: `not age = 16` = `not (age = 16)`)
+7. `and`
+8. `or`
+9. `or else` (loosest)
+
+The `=` rule — exactly three roles by position:
+1. Assignment at statement start: `age = 16`, `tasks[1] = "x"`,
+   `ali.Name = "Zain"`. Assignment is a statement, not a value.
+2. Map pair inside `[ ]`: `["name" = "Ali"]`.
+3. Comparison everywhere else: `if choice = "2"` COMPARES, never
+   assigns.
+Comparisons cannot chain: `1 < 2 < 3` and `x = y = z` are compile
+errors. Write `if 1 < x and x < 3`.
+`a = b = c` assigns the yes/no result of `b = c` to `a`.
+
+## 6. Decisions
+
+```tricks
+score = 80
+stock = 0
+role = "admin"
+if score >= 90
+    say "Grade A"
+else if score >= 75
+    say "Grade B"
+else
+    say "Keep practicing"
+
+if stock = 0 then say "Sold out"    -- one-line form; NO else allowed
+
+check role
+    when "admin" then say "Full access"
+    when "editor"
+        say "Can edit content"
+    else say "Unknown role"
+```
+
+`check` with no matching `when` and no `else` does nothing.
+
+## 7. Loops
+
+```tricks
+fruits = ["apple", "mango"]
+capitals = ["Pakistan" = "Islamabad"]
+tries = 0
+repeat 3
+    say "Hello"
+
+for n in 1 to 5              -- inclusive both ends
+    say "Number [n]"
+
+for fruit in fruits
+    say "I like [fruit]"
+
+for country, city in capitals
+    say "[city] is in [country]"
+
+while tries < 3
+    add 1 to tries
+```
+
+`stop` breaks, `skip` continues (only inside loops).
+`for n in 5 to 1` runs zero times. `repeat` with zero/negative
+count runs zero times; count must be a whole number.
+
+## 8. Lists and maps
+
+Positions are 1-BASED: `tasks[1]` is the first item. Literal
+`tasks[0]` is a compile error. Out-of-range index or missing map
+key is a run failure (handle with `or else` or `try`).
+
+```tricks
+tasks = ["Buy milk", "Write docs"]
+add "Ship Tricks" to tasks
+remove "Buy milk" from tasks
+say tasks[1]
+say tasks.first
+say tasks.last
+say tasks.length
+tasks[1] = "Buy oat milk"
+if tasks contains "Write docs"
+    say "found"
+
+capitals = ["Pakistan" = "Islamabad", "Japan" = "Tokyo"]
+capitals["France"] = "Paris"
+remove "Japan" from capitals
+say capitals["Pakistan"]
+say capitals["Nowhere"] or else "unknown"
+```
+
+- Lists hold ONE type; mixed literals are errors.
+- Empty list needs a type: `todos = [] of text`. Bare `[]` errors.
+- Nested lists/maps are allowed. Mixed map VALUES become "anything".
+- Lists and maps cannot be compared with `=`; compare `.length`.
+- In a list literal, `=` means map pair: `[1 = 1, 2]` is read as a
+  map and rejected. Every entry is a pair or none is.
+- Text: `s.length` counts characters; `s contains "x"` is substring.
+
+## 9. Tasks (functions)
+
+```tricks
+to greet name
+    say "Hello, [name]"
+
+greet "Zain"
+
+to total_of first number, second number returns number
+    give first + second
+
+total = total_of 10, 25
+say total
+
+to divide a decimal, b decimal
+    if b = 0 then fail "Cannot divide by zero"
+    give a / b
+```
+
+- Calls have NO parentheses: `greet "Zain"`, `total_of 10, 25`.
+  Parentheses only group: `double (5)` passes the grouped value.
+- A call takes every comma-separated value after the task name to
+  the end of the expression. Nested multi-input calls consume the
+  rest; store inner results in a variable first.
+- Types and `returns` are optional when inferable; unpinned inputs
+  default to text. A task that gives a value on some paths must
+  give on all paths. Recursion works. Tasks may be used before
+  their definition. Duplicate task names are errors.
+- `give value` returns. `give` with no value returns nothing.
+
+## 10. Groups (structs) and methods
+
+```tricks
+a User has
+    Id number
+    Name text
+    Email text
+    IsAdmin = no
+
+ali = User Id 1, Name "Ali", Email "ali@example.com"
+say ali.Name
+ali.Email = "ali.new@example.com"
+
+to User.describe
+    give "[Name] ([Email])"
+
+say ali.describe
+```
+
+Fields are Capitalised. Construction is `Group Field value, ...`
+with commas. Field defaults use `=`. Inside a method, fields are
+read directly by name. Unknown or missing fields are compile
+errors with the closest name suggested. Nested group construction
+inside another construction does not parse; store the inner value
+in a variable first.
+
+## 11. Failures: try / catch / or else / fail
+
+Two kinds of failure:
+- Write errors (compile time): syntax, types, unknown names, wrong
+  argument counts, literal divide/mod by zero, literal index 0,
+  unhandled failures. Reported as Where (file/line/caret) / What /
+  Fix, first error first.
+- Run failures (live data): division by a variable zero,
+  out-of-range index, missing map key, `number from "abc"`,
+  missing file, failed request, `fail "message"`.
+
+A run failure MUST be handled: inside `try`/`catch`, with
+`or else`, or inside a task (passes to the caller, same rule).
+Unhandled at top level is a compile error. In a web route it
+becomes a 500 response.
+
+```tricks
+use files
+
+try
+    content = read file "config.txt"
+    say content
+catch problem
+    say "Could not read file: [problem]"
+
+config = read file "config.txt" or else ""
+say config
+
+to check_age age
+    if age < 0 then fail "Age cannot be negative"
+    give age
+```
+
+(`read file` needs `use files` at the top of the file.)
+
+## 12. Types and strictness
+
+Types: `number` (whole), `decimal`, `text`, `bool` (also written
+`yes-no`; values `yes`/`no`), `time`, `list of T`, maps,
+group names, `channel of T`, `nothing`.
+
+- NO automatic conversion, ever: `"5" + 1`, `yes + 1`, `1 < "2"`
+  are compile errors. Convert: `number from x`, `decimal from x`,
+  `text from x`.
+- Whole and decimal VARIABLES cannot mix in one operation; plain
+  number literals adapt (`price + 2` is fine).
+- Ordering (`> < >= <=`) works on numbers and text only. Equality
+  works on numbers, decimals, text, yes/no, time, and groups with
+  comparable fields — not lists/maps/channels.
+- `nothing` is only for `say nothing`, `give nothing`, defaults.
+  Assigning it to a typed variable is an error; use `0` or `""`.
+- Decimals are float64: `0.1 + 0.2` prints `0.3`,
+  `1 / 3` prints `0.3333333333333333`.
+- Whole arithmetic wraps past 64-bit range; oversized literals
+  are compile errors.
+
+## 13. Standard modules
+
+Opt in per file with `use <module>` at the top. Using a phrase
+without its `use` is a compile error that names the missing line.
+Phrase shapes are exact; close variations are rejected.
+
+### use files
+```tricks
+use files
+content = read file "note.txt" or else ""   -- can fail; fallback shown
+say content
+try
+    write "hello\n" to file "note.txt"      -- replaces content
+    append "- Milk\n" to file "note.txt"
+    if file "note.txt" exists
+        say "there"
+    delete file "note.txt"
+catch problem
+    say problem
+```
+There is NO directory-listing phrase yet.
+
+### use json
+```tricks
+use json
+todos = ["Buy milk"]
+data = turn todos into json or else ""  -- value -> JSON text; can fail
+back = read json data as list of text or else [] of text
+say "[data] [back.length]"
+```
+Group fields serialise with lower-case keys (`Balance` -> "balance").
+
+### use http
+```tricks
+use http
+page = fetch "https://example.com" or else ""   -- GET; can fail
+payload = "hello"
+reply = send payload to url "https://api.example.com/items" or else ""  -- POST; can fail
+say "[page] [reply]"
+```
+Status 400+ is a failure. Timeout is 30 seconds.
+
+### use time
+```tricks
+use time
+moment = now
+day = today
+say "[moment] [day]"
+wait 2 seconds
+say format time now as "2006-01-02"
+```
+`wait` requires a unit: `milliseconds`, `seconds`, `minutes`, or
+`hours` (singular forms also work). `wait 2` alone is an error.
+Time values compare with `=` and ordering operators.
+
+### use math
+```tricks
+use math
+say round 3.7                 -- 4 (whole number)
+say square root of 16         -- 4 (decimal)
+say random between 1 and 10   -- whole number, inclusive
+```
+
+### use env
+```tricks
+use env
+port_text = get setting "PORT" or else "8080"
+say port_text
+```
+Missing or empty setting is a failure, so `or else` gives a default.
+
+### use text
+```tricks
+use text
+say uppercase of "hi"         -- HI
+say lowercase of "HI"         -- hi
+say trim "  x  "              -- x
+parts = split "a,b,c" by ","
+say join parts with "-"
+```
+
+### use web (HTTP server)
+```tricks
+use web
+
+get "/"
+    give "Hello from Tricks"
+
+get "/hello/[name]"
+    name = param "name"
+    give "Hello [name]!"
+
+post "/users" needs name, age number
+    give ["name" = name, "age" = age], status 201
+
+get "/users/[id]"
+    id = number from param "id" or else 0
+    if id = 0 then fail 404 "No such user"
+    give ["id" = id]
+
+start 8080
+```
+- Routes: `get post put patch delete` + path text + indented block.
+  `[name]` in a path is a whole-segment parameter, read with
+  `param "name"`.
+- `needs name, age number` reads QUERY STRING values, validates
+  them before the handler runs; missing/empty/wrong-type replies
+  400 and the handler does not run. Type defaults to text.
+- Responses: `give value` (text = plain text, anything else =
+  JSON), `give json value` (force JSON), `give html "<h1>Hi</h1>"`
+  (interpolated values are escaped), `give value, status 201`,
+  `give nothing`, `redirect "/login"`,
+  `serve folder "public" at "/static"`.
+- Request helpers inside routes: `param "id"`, `query "search"`,
+  `header "Authorization"`, `body as map`, `body as User`.
+- `fail 404 "message"` stops the route with that status. Unhandled
+  run failures in a route reply 500; the server keeps running.
+- `before every request` block runs before each route.
+- Exactly one `start port` is required. Duplicate routes are
+  compile errors. Shared top-level values used by routes are
+  lock-guarded automatically (safe under concurrent requests).
+
+### Concurrency (no use line needed; wait needs use time)
+```tricks
+use time
+use http
+
+background
+    wait 2 seconds
+    say "Finished background job"
+
+try
+    together
+        fetch "https://api.example.com/users"
+        fetch "https://api.example.com/orders"
+catch problem
+    say "Request failed: [problem]"
+
+inbox = channel of text
+background
+    send "Report ready" to inbox
+message = receive from inbox
+say message
+```
+`background` runs a block concurrently (failure is reported, does
+not crash the program). `together` runs its lines concurrently and
+waits for all; first failure propagates. Channels are UNBUFFERED
+and typed: `send value to name`, `receive from name`.
+(`fetch` above also needs `use http`.)
+
+## 14. Projects and the tricks tool
+
+Project layout:
+```text
+my-app/
+  tricks.info     -- name "my-app" / version "0.1.0" / tricks "0.2.0" / entry "main.trx"
+  main.trx        -- entry file: top-level statements live here
+  helpers.trx     -- sibling files: tasks, groups, keep constants only
+  main_test.trx   -- tests using expect
+  build/          -- tricks build output (created for you)
+```
+Sibling `.trx` files in the entry folder are loaded automatically;
+they may only declare tasks/groups/methods/keep constants (and
+`use` lines). Top-level statements belong in the entry file only.
+
+Commands:
+- `tricks new my-app` — create starter project (refuses non-empty folder)
+- `tricks run [file-or-folder]` — compile and run (default: current folder)
+- `tricks build [target]` — standalone binary in `build/` (`build/my-app.exe` on Windows)
+- `tricks check [target]` — type-check without running
+- `tricks show-go [target]` — print generated Go (debugging/learning)
+- `tricks test [folder]` — run every `*_test.trx`; PASS/FAIL summary
+- `tricks format [target]` — format in place; `--check` only reports; `-` reads stdin
+- `tricks lsp` — language server for editors (VS Code extension exists)
+- `tricks doctor` — check install (version, Go, PATH, cache) with fixes
+- `tricks upgrade [--check]` — update Tricks itself
+- `tricks -v` / `tricks --version` / `tricks --help`
+
+Tests use `expect`:
+```tricks
+todos = ["Buy milk", "Write docs"]
+expect todos.length = 2
+expect todos[1] = "Buy milk"
+```
+
+## 15. Complete example: menu CLI (banking)
+
+```tricks
+balance = 5000
+history = ["Account opened: Rs. 5,000"]
+running = yes
+
+while running
+    say ""
+    say "TRICKS BANK"
+    say "Balance: Rs. [balance]"
+    say "1. Check balance"
+    say "2. Deposit money"
+    say "3. Withdraw money"
+    say "4. Transaction history"
+    say "5. Exit"
+    choice = ask "Choose an option: "
+    if choice = "1"
+        say "Your balance is Rs. [balance]"
+    else if choice = "2"
+        amount = number from ask "Deposit amount: Rs. " or else 0
+        if amount > 0
+            add amount to balance
+            add "Deposited Rs. [amount]" to history
+            say "Deposited. New balance: Rs. [balance]"
+        else
+            say "Please enter a valid amount."
+    else if choice = "3"
+        amount = number from ask "Withdraw amount: Rs. " or else 0
+        if amount <= 0
+            say "Please enter a valid amount."
+        else if amount > balance
+            say "Not enough balance."
+        else
+            balance = balance - amount
+            add "Withdrew Rs. [amount]" to history
+            say "Withdrawn. New balance: Rs. [balance]"
+    else if choice = "4"
+        for entry in history
+            say "- [entry]"
+    else if choice = "5"
+        say "Thank you for using TRICKS BANK."
+        running = no
+    else
+        say "Invalid option, try again."
+```
+This is `examples/bank/` in the repo. A saving version using
+`use files` + `use json` is `examples/bank-persistent/`.
+
+## 16. Complete example: JSON persistence (todo)
+
+Declarations file `todos.trx`:
+```tricks
+use files
+use json
+
+keep todos_file = "todos.json"
+
+a Todo has
+    Id number
+    Title text
+    Done = no
+
+to load_todos returns list of Todo
+    if file todos_file exists
+        content = read file todos_file
+        give read json content as list of Todo
+    give [] of Todo
+
+to save_todos todos list of Todo
+    data = turn todos into json
+    write data to file todos_file
+
+to add_todo todos list of Todo, title text returns list of Todo
+    add Todo Id todos.length + 1, Title title to todos
+    give todos
+```
+Entry `main.trx`:
+```tricks
+todos = [] of Todo
+todos = add_todo todos, "Buy milk"
+try
+    save_todos todos
+    loaded = load_todos
+    say "Loaded [loaded.length] todos"
+catch problem
+    say "Something went wrong: [problem]"
+```
+
+## 17. Complete example: web API
+
+See the `use web` section above and `examples/todo-api/` in the
+repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
+`needs title` validation, `give item, status 201`, PORT from
+`get setting "PORT" or else "8080"`, one `start port`.
+
+## 18. Does NOT exist (do not invent)
+
+- No `==`, no semicolons, no braces, no `:` block headers, no
+  parentheses call syntax, no single-quoted text.
+- No power operator (`2 to the power of 8` is rejected), no `**`.
+- No truthiness, no implicit conversion, no chained comparisons,
+  no list/map equality, no assignment expressions.
+- No database, ORM, auth, sessions, or crypto in the standard
+  library. A production bank is NOT currently possible; a simple
+  CLI banking simulator with JSON file storage is.
+- No TUI framework yet (planned). No CLI command/flag framework
+  yet (planned) — build menus with `ask` + `while` + `if`/`check`
+  as in the banking example; read settings with `use env`.
+- `use go` (raw Go escape hatch) is recognised in the spec but NOT
+  implemented. Do not generate it.
+- No directory listing, no file watching, no threads API beyond
+  `background`/`together`/channels. Channels are unbuffered.
+- No classes/inheritance; groups + methods are the data model.
+- No null; use defaults (`0`, `""`, `[] of text`) and `or else`.
+
+## 19. Common AI mistakes and corrections
+
+- `if x == 5` -> `if x = 5` (comparison is single `=`).
+- `print("hi")` / `console.log` -> `say "hi"`.
+- `let x = 5` / `var x` -> `x = 5`.
+- `greet("Zain")` -> `greet "Zain"` (no call parentheses).
+- `tasks[0]` -> `tasks[1]` (1-based).
+- `[]` -> `[] of text` (empty list needs a type).
+- `"5" + 1` -> `number from "5" + 1` is still wrong shape; write
+  `n = number from "5" or else 0` then `n + 1`.
+- `if 1 < x < 3` -> `if 1 < x and x < 3`.
+- Tabs or 2-space indent -> exactly 4 spaces.
+- `Say "hi"` -> keywords are lower-case: `say "hi"`.
+- Forgetting `use files` before `read file` -> add the use line.
+- Unhandled `read file` at top level -> wrap in `try` or `or else`.
+- `add amount and tax to balance` -> `add amount + tax to balance`.
+- `add 2 to xs[1]` -> `xs[1] = xs[1] + 2` (add needs a plain name).
+- Inventing `use database`, `use tui`, `command "add"` -> these do
+  not exist yet; say so and use the documented patterns.
+
+## 20. Links
+
+- Repository: https://github.com/mubasher-chaudhary/Tricks
+- Website and docs: https://tricks-lang.vercel.app
+- Formal grammar: docs/grammar.md in the repo
+- Spec: docs/spec-v1.1.md in the repo
+- Cookbook: docs/cookbook/ in the repo
+- Creator: Mubashir Chaudhary. License: Apache-2.0. Version: 0.2.0.

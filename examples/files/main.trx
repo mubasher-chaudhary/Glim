@@ -1,0 +1,19 @@
+-- File manager basics: write a note, append to it, read it
+-- back, check it exists, then delete it.
+use files
+
+try
+    write "Shopping list\n" to file "note.txt"
+    append "- Milk\n" to file "note.txt"
+    append "- Bread\n" to file "note.txt"
+    if file "note.txt" exists
+        say "note.txt exists. Its content:"
+        content = read file "note.txt"
+        say content
+    delete file "note.txt"
+    if file "note.txt" exists
+        say "Still there?"
+    else
+        say "Deleted note.txt."
+catch problem
+    say "File problem: [problem]"

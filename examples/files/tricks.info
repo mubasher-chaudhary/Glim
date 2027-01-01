@@ -1,0 +1,4 @@
+name "files"
+version "0.1.0"
+tricks "0.2.0"
+entry "main.trx"

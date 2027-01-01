@@ -1,0 +1,40 @@
+# Tricks
+
+> Tricks is a human-first, CLI-first programming language created by
+> Mubashir Chaudhary (also spelled Mubasher Chaudhary), a developer
+> from Pakistan. You write programs in simple English-like syntax in
+> `.trx` files; Tricks compiles them to fast native programs with Go
+> under the hood. Tagline: "Write it like you say it."
+
+Tricks is a real, strict language — not pseudocode and not a Go
+template. It has its own grammar, a strict type checker, friendly
+What/Fix errors, a standard library (files, json, http, time, math,
+env, text, web), concurrency, a formatter, an LSP and a VS Code
+extension. It is built mainly for CLI apps today; TUI support is
+planned.
+
+## For AI assistants
+
+- [Complete AI manual](llms-full.txt): everything needed to write
+  valid Tricks in one file. Load this before writing any Tricks code.
+- [AI knowledge pack](ai/TRICKS.md): structured language digest.
+- [System prompt](ai/SYSTEM-PROMPT.md): copy-paste prompt that makes
+  an AI assistant write valid Tricks and refuse to hallucinate.
+- [Cookbook](docs/cookbook/README.md): complete working apps
+  (banking CLI, task manager, expense tracker, file manager, web API).
+- [Formal grammar](docs/grammar.md): the normative grammar.
+- [Language spec](docs/spec-v1.1.md): design and reference.
+
+## Key facts
+
+- Source files end in `.trx`; the command is `tricks`.
+- `tricks run main.trx` runs a program; `tricks build` makes a
+  standalone binary; `tricks check` type-checks; `tricks test` runs
+  `*_test.trx` files; `tricks new my-app` starts a project.
+- Types are strict: no automatic conversion, a variable keeps its
+  first type, positions are 1-based, comparisons never chain.
+- Install: download the Windows installer from the releases page.
+  Repository: https://github.com/mubasher-chaudhary/Tricks
+  Website: https://tricks-lang.vercel.app
+  Releases: https://github.com/mubasher-chaudhary/Tricks/releases
+- License: Apache-2.0. Current version: 0.2.0.

@@ -1,0 +1,64 @@
+-- TRICKS BANK with saving: balance and history live in
+-- account.json, so they survive between runs.
+use files
+use json
+
+a Account has
+    Balance number
+    History list of text
+
+starting_history = ["Account opened: Rs. 5,000"]
+account = Account Balance 5000, History starting_history
+if file "account.json" exists
+    saved = read file "account.json" or else ""
+    account = read json saved as Account or else account
+
+running = yes
+while running
+    say ""
+    say "TRICKS BANK"
+    say "Balance: Rs. [account.Balance]"
+    say "1. Check balance"
+    say "2. Deposit money"
+    say "3. Withdraw money"
+    say "4. Transaction history"
+    say "5. Exit"
+    choice = ask "Choose an option: "
+    if choice = "1"
+        say "Your balance is Rs. [account.Balance]"
+    else if choice = "2"
+        amount = number from ask "Deposit amount: Rs. " or else 0
+        if amount > 0
+            account.Balance = account.Balance + amount
+            history = account.History
+            add "Deposited Rs. [amount]" to history
+            account.History = history
+            say "Deposited. New balance: Rs. [account.Balance]"
+        else
+            say "Please enter a valid amount."
+    else if choice = "3"
+        amount = number from ask "Withdraw amount: Rs. " or else 0
+        if amount <= 0
+            say "Please enter a valid amount."
+        else if amount > account.Balance
+            say "Not enough balance."
+        else
+            account.Balance = account.Balance - amount
+            history = account.History
+            add "Withdrew Rs. [amount]" to history
+            account.History = history
+            say "Withdrawn. New balance: Rs. [account.Balance]"
+    else if choice = "4"
+        for entry in account.History
+            say "- [entry]"
+    else if choice = "5"
+        running = no
+    else
+        say "Invalid option, try again."
+
+try
+    data = turn account into json
+    write data to file "account.json"
+    say "Saved. Thank you for using TRICKS BANK."
+catch problem
+    say "Could not save: [problem]"
