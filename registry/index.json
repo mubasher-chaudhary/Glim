@@ -13,11 +13,36 @@
         "hello",
         "official"
       ],
+      "official": true,
       "versions": [
         {
           "version": "1.0.0",
           "ref": "main",
           "checksum": "bc43b461090d49859932ca00fcacc2c23ccb4ea9d5c4a73587840250faafbd11"
+        }
+      ]
+    },
+    {
+      "name": "web",
+      "description": "The official Tricks web framework: routes in plain words, automatic validation, and FastAPI-style docs at /docs.",
+      "repo": "mubasher-chaudhary/Tricks",
+      "path": "libs/web",
+      "docs": "https://github.com/mubasher-chaudhary/Tricks/blob/main/libs/web/README.md",
+      "keywords": [
+        "web",
+        "api",
+        "server",
+        "http",
+        "framework",
+        "official"
+      ],
+      "native": true,
+      "official": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "ref": "main",
+          "checksum": "be507c46aeae7faa19832b76cdafadf1667e62fc3b061fedf24fc3c2e885624d"
         }
       ]
     }

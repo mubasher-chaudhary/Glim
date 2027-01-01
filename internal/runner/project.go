@@ -120,7 +120,9 @@ func (p *project) entrySource() []byte {
 
 // generate transpiles the program to Go, checking it first.
 func (p *project) generate() (string, error) {
-	return codegen.GenerateWithNativeLibs(p.entryPath, string(p.entrySource()), p.program, p.libs, p.checkerNativeLibs())
+	return codegen.GenerateWithOptions(p.entryPath, string(p.entrySource()), p.program, codegen.Options{
+		Libs: p.libs, Native: p.checkerNativeLibs(), Title: p.name,
+	})
 }
 
 // checkerNativeLibs names the native libraries for the checker:
@@ -291,10 +293,12 @@ func loadProject(target string) (*project, error) {
 	return loadFiles(target, dir, entryPath, info, siblings)
 }
 
-// builtinModules are the use lines the compiler itself provides;
-// any other use line names an installed Tiki library.
+// builtinModules are the Standard Library use lines the
+// compiler itself provides; any other use line names an
+// installed Tiki library. web is an Official Library, so it
+// resolves through tiki_libs like any other library.
 var builtinModules = map[string]bool{
-	"web": true, "files": true, "json": true, "http": true,
+	"files": true, "json": true, "http": true,
 	"time": true, "math": true, "env": true, "text": true, "uuid": true, "go": true,
 }
 
@@ -355,6 +359,11 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 			libDir, libInfo, libPaths, libErr := tiki.InstalledLib(dir, use.name)
 			if libErr != nil {
 				if libErr.Error() == "missing" {
+					if tiki.IsOfficialName(use.name) {
+						return nil, nil, nil, diag.New(path, string(source), use.line, 1,
+							fmt.Sprintf("%s is an Official Tricks library, but it is not installed in this project.", use.name),
+							fmt.Sprintf("Install it with: tiki install %s", use.name))
+					}
 					return nil, nil, nil, diag.New(path, string(source), use.line, 1,
 						fmt.Sprintf("This program uses the library %s, but it is not installed in this project.", use.name),
 						fmt.Sprintf("Install it with: tricks tiki install %s", use.name))
@@ -367,14 +376,18 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 				// only run when tricks.lock records the explicit
 				// --allow-native consent. A hand-copied folder is
 				// not consent.
+				fix := fmt.Sprintf("Install it explicitly with: tricks tiki install %s --allow-native", use.name)
+				if tiki.IsOfficialName(use.name) {
+					fix = fmt.Sprintf("Install the official library with: tiki install %s", use.name)
+				}
 				return nil, nil, nil, diag.New(path, string(source), use.line, 1,
-					fmt.Sprintf("The library %s is native Go code, but tricks.lock does not record it as installed with consent.", use.name),
-					fmt.Sprintf("Install it explicitly with: tricks tiki install %s --allow-native", use.name))
+					fmt.Sprintf("The library %s is native Go code, but tricks.lock does not record it as installed.", use.name),
+					fix)
 			}
 			if locked && entry.Native != libInfo.Native {
 				return nil, nil, nil, diag.New(path, string(source), use.line, 1,
 					fmt.Sprintf("The installed library %s does not match tricks.lock: the lock and the library disagree about whether it is native Go code.", use.name),
-					fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s --allow-native", use.name, use.name))
+					fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then %s", use.name, reinstallCommand(use.name)))
 			}
 			if locked {
 				checksum, sumErr := tiki.ChecksumDir(libDir)
@@ -382,8 +395,8 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 					return nil, nil, nil, sumErr
 				}
 				if checksum != entry.Checksum {
-					fix := fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s", use.name, use.name)
-					if entry.Native {
+					fix := fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then %s", use.name, reinstallCommand(use.name))
+					if entry.Native && !entry.Official {
 						fix += " --allow-native"
 					}
 					return nil, nil, nil, diag.New(path, string(source), use.line, 1,
@@ -406,6 +419,15 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 	sort.Strings(names)
 	sort.Slice(native, func(i, j int) bool { return native[i].Name < native[j].Name })
 	return names, files, native, nil
+}
+
+// reinstallCommand is the install command for a library: the
+// simple official form, or the plain Tiki form.
+func reinstallCommand(name string) string {
+	if tiki.IsOfficialName(name) {
+		return "tiki install " + name
+	}
+	return "tricks tiki install " + name
 }
 
 // loadFiles reads, parses and joins the entry and sibling files,
@@ -519,6 +541,18 @@ func validBuildName(name string) bool {
 // tricks.info (tricks new). It refuses a folder that already holds
 // files, so it never overwrites work.
 func NewProject(name string) (string, error) {
+	return NewProjectTemplate(name, "")
+}
+
+// NewProjectTemplate is NewProject with a starter template:
+// "" for the plain hello program, "web" for the smallest web
+// API (the official web library, installed with tiki install
+// web). The template's needs line is written into tricks.info;
+// installing stays an explicit, visible step.
+func NewProjectTemplate(name, template string) (string, error) {
+	if template != "" && template != "web" {
+		return "", fmt.Errorf("Oops — I don't know the template %q.\nFix: the templates are: web. Write it like: tricks new my-api --template web", template)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("Oops — tricks new needs a project name.\nFix: write it like: tricks new my-app")
@@ -542,10 +576,22 @@ func NewProject(name string) (string, error) {
 		return "", fmt.Errorf("Oops — I could not create the folder %q: %w", name, err)
 	}
 	main := fmt.Sprintf("-- %s — a Tricks program. Write it like you say it.\n\nsay \"Hello from %s!\"\n", base, base)
+	if template == "web" {
+		main = "-- " + base + " — a Tricks web API. Write it like you say it.\n" +
+			"-- Install the web library once: tiki install web\n" +
+			"-- Then: tricks run, and open http://localhost:8080/docs\n" +
+			"use web\n\n" +
+			"get \"/\"\n" +
+			"    give \"Hello from " + base + "!\"\n\n" +
+			"start 8080\n"
+	}
 	if err := os.WriteFile(filepath.Join(name, "main.trx"), []byte(main), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write main.trx in %q: %w", name, err)
 	}
 	info := fmt.Sprintf("name %q\nversion \"0.1.0\"\ntricks %q\nentry \"main.trx\"\n", base, version.Version)
+	if template == "web" {
+		info += "needs web \"1.0.0\"\n"
+	}
 	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)
 	}

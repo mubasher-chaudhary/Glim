@@ -181,10 +181,10 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 			"}",
 		}
 	case ctxRoute:
-		g.useHelper("tricksWebErrorResponse")
+		g.useWeb()
 		return []string{
 			fmt.Sprintf("if %s != nil {", errVar),
-			fmt.Sprintf("\ttricksWebErrorResponse(%s, %s)", g.routeWriter, errVar),
+			fmt.Sprintf("\tweb.ErrorResponse(%s, %s)", g.routeWriter, errVar),
 			"\treturn",
 			"}",
 		}
@@ -814,8 +814,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		if s.Status != 0 {
 			// fail 404 "msg" answers that status, including from
 			// a task a route calls: the status rides the error.
-			g.useHelper("tricksWebErrorResponse")
-			errCode := fmt.Sprintf("&tricksWebError{Status: %d, Message: %s}", s.Status, message.code)
+			g.useWeb()
+			errCode := fmt.Sprintf("&web.Error{Status: %d, Message: %s}", s.Status, message.code)
 			switch ctx.kind {
 			case ctxTry:
 				g.line(b, level, fmt.Sprintf("%s = %s", ctx.problemVar, message.code))
@@ -838,8 +838,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 				g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
 				g.line(b, level, "return")
 			case ctxRoute:
-				g.useHelper("tricksWebErrorJSON")
-				g.line(b, level, fmt.Sprintf("tricksWebErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
+				g.useWeb()
+				g.line(b, level, fmt.Sprintf("web.ErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
 				g.line(b, level, "return")
 			default:
 				g.needsFmt = true
@@ -873,8 +873,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
 			g.line(b, level, "return")
 		case ctxRoute:
-			g.useHelper("tricksWebErrorJSON")
-			g.line(b, level, fmt.Sprintf("tricksWebErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
+			g.useWeb()
+			g.line(b, level, fmt.Sprintf("web.ErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
 			g.line(b, level, "return")
 		default:
 			// The checker requires fail to be handled or inside

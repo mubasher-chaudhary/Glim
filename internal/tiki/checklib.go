@@ -70,6 +70,10 @@ func CheckLib(opts Options, folder, repo, path string) (string, error) {
 		Repo:        repo,
 		Path:        path,
 		Native:      info.Native,
+		// An official name in the Tricks repository is the
+		// Official Library; anywhere else it cannot claim the
+		// name (install refuses it, registry validation too).
+		Official: IsOfficialName(info.Name) && repo == OfficialRepo,
 		Versions: []RegistryVersion{{
 			Version:  info.Version,
 			Ref:      "v" + info.Version,
@@ -82,7 +86,9 @@ func CheckLib(opts Options, folder, repo, path string) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s is ready for the registry.\n", info.Name, info.Version)
-	if info.Native {
+	if entry.Official {
+		b.WriteString("Official Library: users install it with a simple tiki install " + info.Name + " — no --allow-native flag.\n")
+	} else if info.Native {
 		b.WriteString("Native: yes — api.trx declarations matched the Go package statically (parsed, never run); no cgo, standard library only. Users install it with --allow-native.\n")
 	}
 	fmt.Fprintf(&b, "Checksum: %s\n\n", checksum)

@@ -23,8 +23,12 @@ type LockEntry struct {
 	Source   string
 	Checksum string
 	// Native records that this library is native Go code and
-	// that installing it was explicitly allowed (--allow-native).
+	// that installing it was explicitly allowed (--allow-native),
+	// or that it is an official native library.
 	Native bool
+	// Official records an Official Library: reviewed, shipped
+	// with Tricks, installed with a simple tiki install <name>.
+	Official bool
 }
 
 // LockFileName is the lock file in a project folder.
@@ -47,14 +51,25 @@ func ParseLock(path string, content []byte) ([]LockEntry, error) {
 			continue
 		}
 		fields, err := splitQuoted(line)
-		if err != nil || (len(fields) != 7 && len(fields) != 9) || fields[0] != "lib" ||
-			fields[3] != "from" || fields[5] != "checksum" ||
-			(len(fields) == 9 && (fields[7] != "native" || fields[8] != "yes")) {
+		// Trailing flags: "native yes" and/or "official yes",
+		// in that order.
+		flags := fields
+		native, official := false, false
+		if len(flags) >= 9 && flags[len(flags)-2] == "official" && flags[len(flags)-1] == "yes" {
+			official = true
+			flags = flags[:len(flags)-2]
+		}
+		if len(flags) >= 9 && flags[len(flags)-2] == "native" && flags[len(flags)-1] == "yes" {
+			native = true
+			flags = flags[:len(flags)-2]
+		}
+		if err != nil || len(flags) != 7 || fields[0] != "lib" ||
+			fields[3] != "from" || fields[5] != "checksum" {
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("This tricks.lock line is not one Tiki wrote: %s", line),
 				"Do not edit tricks.lock by hand. Delete it and run tricks tiki install to rebuild it.")
 		}
-		entry := LockEntry{Name: fields[1], Version: fields[2], Source: fields[4], Checksum: fields[6], Native: len(fields) == 9}
+		entry := LockEntry{Name: fields[1], Version: fields[2], Source: fields[4], Checksum: fields[6], Native: native, Official: official}
 		if !ValidLibName(entry.Name) {
 			return nil, diag.New(path, string(content), index+1, 1,
 				fmt.Sprintf("%q is not a library name Tiki can use.", entry.Name),
@@ -100,6 +115,9 @@ func FormatLock(entries []LockEntry) string {
 			strconv.Quote(entry.Source), strconv.Quote(entry.Checksum))
 		if entry.Native {
 			b.WriteString(" native yes")
+		}
+		if entry.Official {
+			b.WriteString(" official yes")
 		}
 		b.WriteString("\n")
 	}

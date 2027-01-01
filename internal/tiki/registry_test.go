@@ -130,16 +130,19 @@ func TestRegistryIndexValidation(t *testing.T) {
 		t.Errorf("index = %+v", index.Libraries[0])
 	}
 	for name, bad := range map[string]string{
-		"not json":       `{`,
-		"wrong version":  `{"version":2,"libraries":[]}`,
-		"reserved name":  `{"version":1,"libraries":[{"name":"web","description":"x","repo":"o/r","versions":["1.0.0"]}]}`,
-		"duplicate name": `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":["1.0.0"]},{"name":"greet","description":"y","repo":"o/r","versions":["1.0.0"]}]}`,
-		"bad repo":       `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"justname","versions":["1.0.0"]}]}`,
-		"escaping path":  `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","path":"../evil","versions":["1.0.0"]}]}`,
-		"bad version":    `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":["1.0"]}]}`,
-		"bad checksum":   `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":[{"version":"1.0.0","checksum":"short"}]}]}`,
-		"no versions":    `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":[]}]}`,
-		"unknown field":  `{"version":1,"libraries":[],"surprise":true}`,
+		"not json":                   `{`,
+		"wrong version":              `{"version":2,"libraries":[]}`,
+		"reserved name":              `{"version":1,"libraries":[{"name":"json","description":"x","repo":"o/r","versions":["1.0.0"]}]}`,
+		"official name not official": `{"version":1,"libraries":[{"name":"web","description":"x","repo":"o/r","versions":["1.0.0"]}]}`,
+		"official wrong repo":        `{"version":1,"libraries":[{"name":"web","description":"x","repo":"evil/web","official":true,"versions":[{"version":"1.0.0","checksum":"` + strings.Repeat("a", 64) + `"}]}]}`,
+		"official no checksum":       `{"version":1,"libraries":[{"name":"web","description":"x","repo":"mubasher-chaudhary/Tricks","path":"libs/web","official":true,"versions":["1.0.0"]}]}`,
+		"duplicate name":             `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":["1.0.0"]},{"name":"greet","description":"y","repo":"o/r","versions":["1.0.0"]}]}`,
+		"bad repo":                   `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"justname","versions":["1.0.0"]}]}`,
+		"escaping path":              `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","path":"../evil","versions":["1.0.0"]}]}`,
+		"bad version":                `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":["1.0"]}]}`,
+		"bad checksum":               `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":[{"version":"1.0.0","checksum":"short"}]}]}`,
+		"no versions":                `{"version":1,"libraries":[{"name":"greet","description":"x","repo":"o/r","versions":[]}]}`,
+		"unknown field":              `{"version":1,"libraries":[],"surprise":true}`,
 	} {
 		if _, err := ParseRegistryIndex([]byte(bad)); err == nil {
 			t.Errorf("%s: ParseRegistryIndex succeeded, want error", name)
@@ -155,7 +158,7 @@ func TestRegistryIndexValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shipped registry/index.json: %v", err)
 	}
-	for _, name := range []string{"greet"} {
+	for _, name := range []string{"greet", "web"} {
 		lib, ok := shipped.Find(name)
 		if !ok || len(lib.Versions) != 1 {
 			t.Fatalf("shipped index %s = %+v", name, lib)
@@ -168,6 +171,11 @@ func TestRegistryIndexValidation(t *testing.T) {
 			t.Errorf("registry %s checksum %s != libs/%s checksum %s; update registry/index.json",
 				name, lib.Versions[0].Checksum, name, actual)
 		}
+	}
+	// web is the official framework: native, official, and
+	// installable with a simple tiki install web.
+	if web, ok := shipped.Find("web"); !ok || !web.Native || !web.Official {
+		t.Errorf("shipped index web = %+v, want native official entry", web)
 	}
 	// uuid is standard library now: it must not be in the
 	// registry, or tiki install uuid would find it there.
@@ -520,7 +528,7 @@ func TestCheckLib(t *testing.T) {
 		},
 		"reserved name": func(dir string) {
 			os.WriteFile(filepath.Join(dir, "tricks.info"),
-				[]byte("name \"web\"\nversion \"1.0.0\"\nentry \"greet.trx\"\ndescription \"x\"\n"), 0o644)
+				[]byte("name \"json\"\nversion \"1.0.0\"\nentry \"greet.trx\"\ndescription \"x\"\n"), 0o644)
 		},
 	}
 	for name, spoil := range cases {

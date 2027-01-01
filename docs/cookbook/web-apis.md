@@ -1,23 +1,32 @@
 # Cookbook: Web APIs (Todo REST API)
 
-A JSON REST API with validation, status codes, and safe shared
-state. Source: `examples/todo-api/`. Smallest server:
-`examples/hello-web/`.
+A JSON REST API with validation, status codes, safe shared
+state, and automatic FastAPI-style documentation at `/docs`.
+Source: `examples/todo-api/`. Smallest server:
+`examples/hello-web/`. `web` is an Official Library: install
+it once per project with the simple command `tiki install web`
+(no flags), then `use web`. Its own docs live in
+`libs/web/docs/`.
 
 ## Folder structure
 
 ```text
 examples/todo-api/
-  tricks.info
+  tricks.info      (needs web "1.0.0")
   main.trx
+  tiki_libs/web/   (after tiki install web)
 ```
 
 ## Complete source
 
 ```tricks
 -- The Todo API from the Tricks spec (section 6.3), plus a root
--- route and a get-one route. Run it with:
---     tricks run examples/todo-api
+-- route and a get-one route. web is an Official Library:
+-- install it once, then run:
+--     cd examples/todo-api
+--     tiki install web
+--     tricks run
+-- API docs: http://localhost:8080/docs
 -- Then, in another terminal:
 --     curl http://localhost:8080/
 --     curl -X POST "http://localhost:8080/todos?title=Buy+milk"
@@ -63,8 +72,12 @@ start port
 
 ## Constructs used
 
-- `use web` routes: `get "/todos"`, `post "/todos" needs title`,
+- `tiki install web` once, then `use web` routes:
+  `get "/todos"`, `post "/todos" needs title`,
   `get "/todos/[id]"` with `param "id"`.
+- Automatic docs: `GET /docs` lists every route;
+  `GET /openapi.json` is the OpenAPI 3 version. Your own
+  `get "/docs"` route wins.
 - `needs` validates query values before the handler; missing or
   wrong-type input replies 400 automatically.
 - Responses: `give todos` (JSON), `give item, status 201`,
@@ -83,7 +96,9 @@ start port
 ## Run it
 
 ```text
-tricks run examples/todo-api
+cd examples/todo-api
+tiki install web
+tricks run
 ```
 
 Then, in another terminal:
@@ -109,12 +124,16 @@ Todo API is running. Try GET /todos, or POST /todos?title=Buy+milk
 ## Tests
 
 ```text
-tricks check examples/todo-api
-tricks check examples/hello-web
+cd examples/todo-api && tiki install web && tricks check
+cd examples/hello-web && tiki install web && tricks check
 ```
 
 ## Common mistakes
 
+- `use web` without installing: web is an Official Library,
+  not standard library. Run `tiki install web` in the project
+  (simple command, no `--allow-native`). The http *client*
+  (`use http`) is standard library and needs no install.
 - Reading `needs` values from the body: `needs` reads the QUERY
   string. Use `body as map` / `body as User` for request bodies.
 - Forgetting the single `start port`, or declaring duplicate routes

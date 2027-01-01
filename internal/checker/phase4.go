@@ -145,11 +145,13 @@ type presetState struct {
 	globals map[string]Type
 }
 
-// knownModules are the use lines Tricks recognises (spec 4.2).
-// files, json, http, time, math, env and text are implemented
-// (modules.go); web arrives in the web phase and use go is a
-// recognised escape hatch that is not implemented yet.
-var knownModules = []string{"web", "files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
+// knownModules are the Standard Library use lines (spec 4.2):
+// they ship with the language and need no install. web is not
+// here: it is an Official Library, installed per project with
+// tiki install web, so use web is accepted only when the web
+// library is installed (it then arrives through libs). use go
+// is a recognised escape hatch that is not implemented yet.
+var knownModules = []string{"files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
 
 // run is one inference pass. It returns what it learned, whether
 // that differs from the preset it started with, and any error.
@@ -288,10 +290,15 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 			known = true
 		}
 	}
+	if !known && st.Module == "web" {
+		return c.errorAt(st.Line, st.Column,
+			"web is an Official Tricks library, but it is not installed in this project.",
+			"Install it with: tiki install web — then use web and the routes work exactly as written.")
+	}
 	if !known {
-		fix := "Available modules are: " + strings.Join(knownModules, ", ") + ". Write it like: use files. For a library, install it first: tricks tiki install " + st.Module
+		fix := "Standard library modules are: " + strings.Join(knownModules, ", ") + ". Write it like: use files. For a library, install it first: tricks tiki install " + st.Module
 		if suggestion := closestName(st.Module, knownModules); suggestion != "" {
-			fix = fmt.Sprintf("Did you mean use %s? Available modules are: %s.", suggestion, strings.Join(knownModules, ", "))
+			fix = fmt.Sprintf("Did you mean use %s? Standard library modules are: %s.", suggestion, strings.Join(knownModules, ", "))
 		}
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("I don't know a module or installed library called %q.", st.Module), fix)

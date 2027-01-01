@@ -19,10 +19,11 @@ Phase 1 covers **pure-Tricks libraries**: libraries written in
 Tricks itself. Phase 2 adds the central registry, so libraries
 install by name, pip-style. Phase 3 adds **native libraries**:
 Tricks declarations in `api.trx` implemented by a Go package,
-behind explicit install consent. That bridge is how `web`,
-`tui` and `cli` become separate official libraries instead of
-compiler built-ins; web is still built in until Phase B
-extracts it.
+behind explicit install consent. Phase B used that bridge to
+extract `web` as the first big Official Library:
+`tiki install web`, its own docs in `libs/web/docs/`, and
+automatic FastAPI-style API documentation at `/docs` in every
+app. `cli` and `tui` follow the same path.
 
 ## Using a library
 
@@ -48,12 +49,14 @@ Phase 1, so names must not collide: if your project and a
 library both define a task called `greet`, the compiler error
 names both files and tells you to rename one.
 
-Built-in module names are reserved and can never be a library:
-`web`, `files`, `json`, `http`, `time`, `math`, `env`, `text`,
-`uuid`, `go`. The standard library ones are never installed:
-`tiki install uuid` refuses and points at `use uuid`. `use web`
-means the built-in today, and the official library after
-Phase B.
+Standard library names are reserved and can never be a
+library: `files`, `json`, `http`, `time`, `math`, `env`,
+`text`, `uuid`, `go`. They are never installed:
+`tiki install uuid` refuses and points at `use uuid`.
+Official Library names (`web`) belong to the official library
+only: a third-party folder calling itself `web` refuses to
+install under that name, so `use web` always means the
+official framework.
 
 If a program uses a library that is not installed, every
 command (`run`, `check`, `test`, `build`, the editor) fails
@@ -76,7 +79,7 @@ are identical.
 
 | Command | What it does |
 | :--- | :--- |
-| `tricks tiki install <lib>` | Install one library by name (see sources below). A native library also needs `--allow-native` |
+| `tricks tiki install <lib>` | Install one library by name (see sources below). Official libraries (`tiki install web`) need no flag; a third-party native library also needs `--allow-native` |
 | `tricks tiki install` | Reproduce the project: install everything in `tricks.lock`, verified by checksum; with no lock, everything in the `needs` lines. Never consults the registry when the lock and cache suffice |
 | `tricks tiki search <word>` | Search the registry by name, description and keywords |
 | `tricks tiki list` | List installed libraries with versions and sources |
@@ -87,8 +90,10 @@ are identical.
 
 `--refresh` on install/search/info/update forces a fresh
 registry index instead of the cached one. `--allow-native`
-on install/update is the explicit consent a native library
-needs (see Native libraries).
+on install/update is the explicit consent a third-party
+native library needs (see Native libraries). Official
+Libraries never need it: `tiki install web` is the whole
+command.
 
 Installing never runs code — not even for a native library,
 whose Go source is only parsed and checked at install time.
@@ -130,14 +135,16 @@ non-tag ref as `#ref`) as its lock source, so a locked project
 keeps reproducing even if the index later moves or vanishes.
 
 Bundled official libraries ship in a `libs/` folder beside the
-`tricks` program (or wherever `TRICKS_LIBS` points). In this
-repository they live in `libs/` — `libs/greet` is the first
-pure library. (UUIDs were the first native library; since
-Phase A they are standard library, and that folder survives
-renamed as the native author example,
-`examples/native-lib-example/stamp`.) Bundled
-native libraries still need `--allow-native`, for consistency:
-consent is about the code running, not where it came from.
+`tricks` program (or wherever `TRICKS_LIBS` points), so
+`tiki install web` works offline. In this repository they
+live in `libs/` — `libs/greet` (pure) and `libs/web` (the
+official framework). (UUIDs were the first native library;
+since Phase A they are standard library, and that folder
+survives renamed as the native author example,
+`examples/native-lib-example/stamp`.) An official native
+library needs no `--allow-native` flag — it is reviewed and
+shipped with Tricks, like FastAPI for Python. A bundled
+third-party native library still does.
 
 ## Project files
 
@@ -194,7 +201,8 @@ lock guarantees the same bytes. A native library's lock line
 ends in `native yes` — that record is the consent: reproducing
 a locked project needs no flag, but a hand-copied native folder
 with no lock entry is refused at load until it is installed
-with `--allow-native`.
+properly. An Official Library's line ends in
+`native yes official yes`.
 
 ## Writing a library
 
@@ -350,13 +358,18 @@ network. So:
 
 - `tricks tiki install stamp` **refuses**, explains, and
   installs nothing. `tricks tiki install stamp --allow-native`
-  is the explicit consent. Bundled official libraries follow
-  the same rule. (Standard library modules like `uuid` are
-  never installed at all — see stdlib.md.)
-- The lock records `native yes`. Reproducing a locked project
+  is the explicit consent. Official Libraries are the
+  exception: `tiki install web` is simple, no flag, because
+  the code is reviewed and shipped with Tricks — and the name
+  is reserved, so nothing else can install as `web`.
+  (Standard library modules like `uuid` are never installed
+  at all — see stdlib.md.)
+- The lock records `native yes` (plus `official yes` for an
+  Official Library). Reproducing a locked project
   (`tricks tiki install` with no arguments) needs no flag —
-  the consent is already recorded — but updating to a new
-  native version does.
+  the consent is already recorded — but updating a
+  third-party native library to a new version does. Official
+  updates are simple too.
 - Installing still executes nothing. Validation parses the Go
   source and checks names, signatures, structs, imports
   (standard library only), cgo and portability. It does
@@ -376,12 +389,15 @@ network. So:
 
 ### Migration path
 
-The bridge exists so the compiler can shrink. Next, one at a
-time and each behind its own Windows test: `cli`, `tui` and
-`web` become official native libraries with their own docs
-and versions (`tiki install web`), and their hard-coded
-compiler support is removed. Until a module moves, its
-built-in `use` name stays reserved.
+The bridge exists so the compiler can shrink. Phase B moved
+`web`: the runtime (mux, /docs, /openapi.json, response
+writers, body decoding, server start) lives in
+`libs/web/go`; the compiler still owns the route syntax,
+checker rules and handler generation, because those touch the
+program's own types and shared-state lock. Next, one at a
+time and each behind its own Windows test: Phase C `cli`,
+Phase D `tui`, each an official native library with its own
+docs and version.
 
 ## The registry
 
@@ -447,8 +463,13 @@ stops before 2.0.0). Prereleases are never update targets.
   must match; a mismatch is a hard error and nothing installs).
   Reviewed entries carry a checksum.
 - Names are unique, valid library names, and never a reserved
-  built-in name. The client validates all of this on every
-  load and rejects an index that breaks the rules.
+  standard-library name. `"official": true` marks an Official
+  Library: the client only accepts it for entries living in
+  the Tricks repository itself with a checksum on every
+  version, and an Official Library name (`web`) without the
+  mark is rejected — the flag cannot be claimed by a
+  third-party entry. The client validates all of this on
+  every load and rejects an index that breaks the rules.
 
 ### Publishing a library
 
@@ -491,9 +512,12 @@ not secured by cryptography. What protects you today:
   rejected, so a bad pure library can only ever be Tricks
   declarations your program chooses to `use`;
 - a native library is marked `"native": true` in the index
-  and in search results, and installing one needs explicit
-  `--allow-native` consent, recorded in the lock. The index
-  flag is advisory; the downloaded library's own
+  and in search results, and installing a third-party one
+  needs explicit `--allow-native` consent, recorded in the
+  lock. An `"official": true` entry installs simply
+  (`tiki install web`); validation pins official entries to
+  the Tricks repository with checksums, so the simple path
+  cannot be borrowed. The downloaded library's own
   `tricks.info` is authoritative at install time.
 
 What it does not do yet: sign the index, or verify who
@@ -519,8 +543,12 @@ pull request and not by upload.
   split made explicit — `use uuid` with no install,
   docs/stdlib.md, registry cleaned, native example renamed
   to `examples/native-lib-example/stamp`.
-- **Next:** Phase B extracts `web` as an official native
-  library (`tiki install web`), then Phase C `cli`, Phase D
-  `tui`, each with its own docs and version, shrinking the
-  compiler core. A signed registry index, and namespace
-  prefixes for library names, belong with that hardening.
+- **Phase B (done):** `web` is an Official Library —
+  `tiki install web` with no flag, runtime in `libs/web/go`,
+  own docs in `libs/web/docs/`, automatic `/docs` +
+  `/openapi.json` in every app, official-name impersonation
+  refused, lock records `native yes official yes`.
+- **Next:** Phase C `cli`, Phase D `tui`, each with its own
+  docs and version, shrinking the compiler core. A signed
+  registry index, and namespace prefixes for library names,
+  belong with that hardening.

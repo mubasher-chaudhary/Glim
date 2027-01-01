@@ -197,10 +197,11 @@ say "[name] is [text from age]"
 
 ## Not standard library
 
-- **web** — still built into the compiler today, but it is an
-  Official Library in the architecture and moves to
-  `tiki install web` in Phase B. Until then `use web` works
-  as documented in `llms-full.txt`.
+- **web** — the Official web framework (Phase B). Install it
+  once per project with the simple command `tiki install web`,
+  then `use web`. Routes, validation, automatic `/docs` and
+  `/openapi.json`. Own docs: `libs/web/docs/`. The http
+  *client* above stays standard library.
 - **cli, tui, gui, database** — planned Official Libraries,
   installed via Tiki with their own docs and versions. They
   do not exist yet; do not invent `use cli` / `use tui`.

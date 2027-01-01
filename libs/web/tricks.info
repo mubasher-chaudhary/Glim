@@ -1,0 +1,6 @@
+name "web"
+version "1.0.0"
+tricks "0.6.0"
+entry "api.trx"
+description "The official Tricks web framework: routes in plain words, automatic validation, and FastAPI-style docs at /docs."
+native yes

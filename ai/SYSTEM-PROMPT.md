@@ -74,7 +74,10 @@ STANDARD MODULES (each needs its use line at the top of the file)
 - use uuid: new_uuid, is_uuid value, normalize_uuid value
   (can fail). Standard library — never tiki install uuid,
   files, json, http, time, math, env or text.
-- use web: get/post/put/patch/delete "/path/[id]" route blocks,
+- use web (Official Library: run tiki install web once in the
+  project first, simple command, no flag; automatic API docs
+  at GET /docs and /openapi.json): get/post/put/patch/delete
+  "/path/[id]" route blocks,
   needs name, age number (query values, validated, 400 on bad
   input), param "id", query "q", header "Authorization",
   body as map, body as User, give value / give json value /

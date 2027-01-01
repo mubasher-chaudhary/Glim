@@ -70,9 +70,13 @@ func ValidateNativeLib(dir string, info *Info) error {
 			}
 		}
 	}
-	if len(decls) == 0 {
-		return fmt.Errorf("Oops — the native library %s declares no native tasks in api.trx.\nFix: declare them like: native to new_stamp returns text — or remove native yes from tricks.info if it is a pure library.", info.Name)
-	}
+	// A native library may declare no tasks at all: a runtime
+	// library like the official web framework, whose surface is
+	// language syntax the compiler generates calls for, not
+	// tasks a program calls. Its Go package is still parsed and
+	// held to every rule below (package name, no cgo, standard
+	// library only), and installing it still needs consent
+	// unless it is official.
 	pkg, err := parseNativePackage(goDir, info.Name)
 	if err != nil {
 		return err

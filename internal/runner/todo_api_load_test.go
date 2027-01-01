@@ -11,10 +11,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mubasher-chaudhary/Tricks/internal/tiki"
 )
 
 // syncBuffer collects server output safely while the server runs.
@@ -49,13 +52,44 @@ type todoJSON struct {
 // server must report no data race.
 func TestTodoAPIUnderLoad(t *testing.T) {
 	goPath := requireGo(t)
-	goSource, err := ShowGo(filepath.Join("..", "..", "examples", "todo-api"))
+	// web is an Official Library: copy the example to a temp
+	// project and install web into it (bundled, no flag), the
+	// way a user would, then generate from that project.
+	project := filepath.Join(t.TempDir(), "todo-api")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"main.trx", "tricks.info"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "examples", "todo-api", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(project, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tiki.Install(tiki.Options{
+		ProjectDir: project, CacheDir: filepath.Join(t.TempDir(), "tiki-cache"),
+		BundledDir: filepath.Join("..", "..", "libs"), Stdout: &bytes.Buffer{},
+	}, []string{"web"}); err != nil {
+		t.Fatalf("tiki install web: %v", err)
+	}
+	goSource, err := ShowGo(project)
 	if err != nil {
 		t.Fatalf("ShowGo todo-api: %v", err)
 	}
 	dir := t.TempDir()
 	mainGo := filepath.Join(dir, "main.go")
 	if err := os.WriteFile(mainGo, []byte(goSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	webGo, err := filepath.Abs(filepath.Join(project, "tiki_libs", "web", "go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goMod := "module tricks.local/program\n\ngo 1.22\n\nrequire tiki.local/web v0.0.0\n\nreplace tiki.local/web => " +
+		strconv.Quote(filepath.ToSlash(webGo)) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	exeName := "todo-api"
@@ -72,7 +106,8 @@ func TestTodoAPIUnderLoad(t *testing.T) {
 	}
 	args = append(args, "-o", exe, mainGo)
 	build := exec.Command(goPath, args...)
-	build.Env = append(os.Environ(), cgo, "GOTOOLCHAIN=local",
+	build.Dir = dir
+	build.Env = append(os.Environ(), cgo, "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod", "GOPROXY=off",
 		"GOCACHE="+filepath.Join(testCacheRoot(), "go-build-cache"))
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building todo-api (race=%v): %v\n%s", race, err, output)

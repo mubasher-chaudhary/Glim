@@ -56,6 +56,8 @@ type generator struct {
 	needsSync       bool
 	needsHTML       bool
 	needsCryptoRand bool
+	needsWeb        bool   // import the official web library
+	webTitle        string // app title for /docs (project name)
 	helpers         map[string]bool
 	nativeImports   map[string]string // alias -> module path, native libraries
 	repeatCount     int
@@ -94,16 +96,35 @@ func GenerateWithLibs(file, source string, program *parser.Program, libs []strin
 // native Tiki libraries: native declarations become wrappers
 // calling each library's Go package.
 func GenerateWithNativeLibs(file, source string, program *parser.Program, libs []string, native []checker.NativeLib) (string, error) {
-	info, err := checker.CheckWithNativeLibs(file, source, program, libs, native)
+	return GenerateWithOptions(file, source, program, Options{Libs: libs, Native: native})
+}
+
+// Options controls generation beyond the program itself.
+type Options struct {
+	Libs   []string // installed Tiki libraries the program uses
+	Native []checker.NativeLib
+	// Title names the web application on its automatic /docs
+	// page (the project name). Empty means "Tricks API".
+	Title string
+}
+
+// GenerateWithOptions is GenerateWithNativeLibs with a web app
+// title.
+func GenerateWithOptions(file, source string, program *parser.Program, opts Options) (string, error) {
+	info, err := checker.CheckWithNativeLibs(file, source, program, opts.Libs, opts.Native)
 	if err != nil {
 		return "", err
 	}
-	return GenerateChecked(program, info)
+	return generateChecked(program, info, opts.Title)
 }
 
 // GenerateChecked produces formatted Go for an already-checked program.
 func GenerateChecked(program *parser.Program, info *checker.Info) (string, error) {
-	g := &generator{info: info, helpers: map[string]bool{}, mutates: map[string]bool{}}
+	return generateChecked(program, info, "")
+}
+
+func generateChecked(program *parser.Program, info *checker.Info, title string) (string, error) {
+	g := &generator{info: info, helpers: map[string]bool{}, mutates: map[string]bool{}, webTitle: title}
 	g.noteInfoTypes()
 	g.computeMutates(program)
 	for _, stmt := range program.Statements {
@@ -124,8 +145,8 @@ func GenerateChecked(program *parser.Program, info *checker.Info) (string, error
 	var body strings.Builder
 	g.pushContext(errContext{kind: ctxMain})
 	if info.HasWeb || g.hasStart {
-		g.needsHTTP = true
-		g.line(&body, 1, "_tricksMux := http.NewServeMux()")
+		g.useWeb()
+		g.line(&body, 1, fmt.Sprintf("_tricksApp := web.NewApp(%q)", g.webTitle))
 	}
 	for _, stmt := range program.Statements {
 		switch stmt.(type) {
@@ -240,6 +261,11 @@ func (g *generator) imports() []string {
 	if g.needsHTML {
 		imports = append(imports, "\"html\"")
 	}
+	if g.needsWeb {
+		// The official web library, installed by Tiki into
+		// tiki_libs/web and replaced at build time.
+		imports = append(imports, "web \"tiki.local/web\"")
+	}
 	if g.needsCryptoRand {
 		// Aliased: math/rand/v2 above also imports as rand.
 		imports = append(imports, "cryptorand \"crypto/rand\"")
@@ -249,6 +275,13 @@ func (g *generator) imports() []string {
 	}
 	sort.Strings(imports)
 	return imports
+}
+
+// useWeb records that the program uses the official web
+// library, so its package is imported.
+func (g *generator) useWeb() {
+	g.needsWeb = true
+	g.needsHTTP = true
 }
 
 func (g *generator) useHelper(name string) {
@@ -309,45 +342,6 @@ func (g *generator) useHelper(name string) {
 	case "tricksNormalizeUUID":
 		g.needsStrings = true
 		g.needsErrors = true
-	case "tricksWebError":
-		// No imports needed.
-	case "tricksWebJSON":
-		g.useHelper("tricksWebErrorJSON")
-		g.needsJSON = true
-		g.needsHTTP = true
-		g.needsFmt = true
-	case "tricksWebErrorJSON":
-		g.needsJSON = true
-		g.needsHTTP = true
-		g.needsFmt = true
-	case "tricksWebErrorResponse":
-		g.useHelper("tricksWebError")
-		g.useHelper("tricksWebErrorJSON")
-		g.needsJSON = true
-		g.needsHTTP = true
-		g.needsFmt = true
-		g.needsErrors = true
-	case "tricksWebText", "tricksWebHTML":
-		g.needsHTTP = true
-		g.needsFmt = true
-	case "tricksBodyAs":
-		g.useHelper("tricksWebError")
-		g.needsHTTP = true
-		g.needsIO = true
-		g.needsJSON = true
-		g.needsFmt = true
-	case "tricksNeedsDecimal":
-		g.needsStrconv = true
-		g.needsMath = true
-		g.needsFmt = true
-	case "tricksNeedsBool":
-		g.needsStrings = true
-		g.needsFmt = true
-	case "tricksServe":
-		g.needsHTTP = true
-		g.needsFmt = true
-		g.needsOs = true
-		g.needsStrings = true
 	default:
 		g.needsFmt = true
 		g.needsOs = true
@@ -374,7 +368,7 @@ func goName(name string) string {
 		"struct", "switch", "type", "var",
 		"fmt", "os", "strings", "utf8", "main", "errors", "bufio",
 		"strconv", "reflect", "json", "http", "time", "math", "rand",
-		"io", "bytes",
+		"io", "bytes", "web",
 		"tricksAt", "tricksSetAt", "tricksFirst", "tricksLast", "tricksMapAt",
 		"tricksRemove", "tricksContains", "tricksHasKey", "tricksIsEmpty",
 		"tricksLength", "tricksIndex", "tricksAsk", "tricksInput",
@@ -388,9 +382,6 @@ func goName(name string) string {
 		"tricksGetSetting", "tricksToday", "tricksTimeText",
 		"tricksRandomNumber", "tricksRandomDecimal",
 		"tricksNewUUID", "tricksIsUUID", "tricksNormalizeUUID", "cryptorand",
-		"tricksWebError", "tricksWebJSON", "tricksWebText", "tricksWebHTML",
-		"tricksWebErrorJSON", "tricksWebErrorResponse", "tricksBodyAs",
-		"tricksNeedsDecimal", "tricksNeedsBool", "tricksServe",
 		"sync", "html":
 		return name + "_"
 	}

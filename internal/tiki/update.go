@@ -84,7 +84,7 @@ func Update(opts Options, name string) error {
 	// anything is installed so an update never half-applies.
 	if !opts.AllowNative {
 		for _, update := range pending {
-			if update.entry.Native || update.lib.Native {
+			if (update.entry.Native || update.lib.Native) && !update.lib.Official && !update.entry.Official {
 				return fmt.Errorf("Oops — updating %s would install new native Go code, which will run with your program. Nothing was updated.\nFix: only update native libraries from sources you trust, and say so explicitly: tricks tiki update %s --allow-native", update.entry.Name, update.entry.Name)
 			}
 		}
@@ -96,6 +96,7 @@ func Update(opts Options, name string) error {
 			constraint: update.selected.Version, source: update.lib.Source(),
 			explicit: true, ref: update.selected.Ref,
 			expectedChecksum: update.selected.Checksum,
+			official:         update.lib.Official,
 		})
 		if err != nil {
 			return err

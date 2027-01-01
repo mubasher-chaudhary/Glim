@@ -266,3 +266,24 @@ func TestCheckChannelJSONRejected(t *testing.T) {
 		"use json\ndata = \"{}\"\ninbox = read json data as channel of text or else channel of text\nsay \"hi\"\n",
 		"cannot be read as a channel")
 }
+
+// use web without the installed Official Library is its own
+// friendly error naming the one simple install command. (The
+// check helpers simulate an installed web; this test does not.)
+func TestCheckWebNotInstalled(t *testing.T) {
+	source := "use web\nget \"/\"\n    give \"hi\"\nstart 8080\n"
+	program, err := parser.Parse("main.trx", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Check("main.trx", source, program)
+	if err == nil ||
+		!strings.Contains(err.Error(), "Official Tricks library") ||
+		!strings.Contains(err.Error(), "tiki install web") {
+		t.Errorf("err = %v, want official-library install error", err)
+	}
+	// With the library installed (libs says so) it checks clean.
+	if _, err := CheckWithLibs("main.trx", source, program, []string{"web"}); err != nil {
+		t.Errorf("with web installed: %v", err)
+	}
+}

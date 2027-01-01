@@ -131,20 +131,40 @@ func showGo(args []string) int {
 	return 0
 }
 
-// newProject implements: tricks new <name>
+// newProject implements: tricks new <name> [--template web]
 func newProject(args []string) int {
-	if len(args) == 0 {
+	name, template := "", ""
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--template" {
+			if i+1 >= len(args) {
+				fmt.Fprintln(os.Stderr, "Oops — --template needs a template name after it.")
+				fmt.Fprintln(os.Stderr, "Fix: write it like: tricks new my-api --template web")
+				return 1
+			}
+			i++
+			template = args[i]
+			continue
+		}
+		if name == "" {
+			name = args[i]
+		}
+	}
+	if name == "" {
 		fmt.Fprintln(os.Stderr, "Oops — tricks new needs a project name.")
-		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks new my-app")
+		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks new my-app, or tricks new my-api --template web")
 		return 1
 	}
-	path, err := runner.NewProject(args[0])
+	path, err := runner.NewProjectTemplate(name, template)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	fmt.Printf("Created %s with main.trx and tricks.info.\n", path)
-	fmt.Printf("Run it with:\n  cd %s\n  tricks run\n", path)
+	if template == "web" {
+		fmt.Printf("Run it with:\n  cd %s\n  tiki install web\n  tricks run\nThen open http://localhost:8080/docs\n", path)
+	} else {
+		fmt.Printf("Run it with:\n  cd %s\n  tricks run\n", path)
+	}
 	return 0
 }
 
@@ -246,6 +266,7 @@ func printHelp() {
 
 Usage:
   tricks new <name>        Create a starter project (main.trx + tricks.info)
+                         --template web makes a web API starter
   tricks run [target]      Run a program: a .trx file or a project folder
                          (default: the current folder)
   tricks check [target]    Check types without running
@@ -254,7 +275,8 @@ Usage:
   tricks test [folder]     Run every *_test.trx file in a folder
   tricks format [target]   Format .trx files in place (--check only reports)
   tricks tiki install [lib...]  Install libraries by name (no lib: from tricks.lock)
-                         Native (Go) libraries also need --allow-native
+                         Official libraries (tiki install web) need no flag;
+                         third-party native (Go) libraries need --allow-native
   tricks tiki search <word>     Search the registry for libraries
   tricks tiki list         List installed libraries
   tricks tiki update [lib] Update libraries to the newest registry version
@@ -277,10 +299,11 @@ A project folder holds main.trx (or the entry named in
 tricks.info) plus sibling .trx files with tasks, groups and keep
 constants. Test files end in _test.trx and use expect checks.
 
-Web servers and concurrency arrived in Phase 5 (use web,
-background, together, channels). Editor tools arrived in Phase 6: tricks format, tricks lsp and
-the VS Code extension, so errors appear while typing.
-Phase 7 adds tricks upgrade, tricks doctor and the docs site.
+The standard library (files, json, http, time, math, env, text,
+uuid) ships with the language. Official libraries install with
+Tiki: tiki install web gives routes, validation and automatic
+API docs at /docs. Concurrency (background, together, channels)
+is built in.
 `, version.Version)
 }
 
@@ -340,7 +363,9 @@ func tikiCommand(args []string) int {
 				version = "prerelease"
 			}
 			native := ""
-			if result.Native {
+			if result.Official {
+				native = " [official library — tiki install " + result.Name + "]"
+			} else if result.Native {
 				native = " [native Go library — install needs --allow-native]"
 			}
 			fmt.Printf("%s %s — %s%s\n", result.Name, version, result.Description, native)
@@ -360,7 +385,9 @@ func tikiCommand(args []string) int {
 		}
 		for _, entry := range entries {
 			native := ""
-			if entry.Native {
+			if entry.Official {
+				native = " [official]"
+			} else if entry.Native {
 				native = " [native]"
 			}
 			fmt.Printf("%s %s (from %s)%s\n", entry.Name, entry.Version, entry.Source, native)

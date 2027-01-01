@@ -149,7 +149,7 @@ func (s *Server) checkProject(changed *document) *checkResult {
 	libNames := map[string]bool{}
 	var nativeLibs []checker.NativeLib
 	{
-		builtin := map[string]bool{"web": true, "files": true, "json": true,
+		builtin := map[string]bool{"files": true, "json": true,
 			"http": true, "time": true, "math": true, "env": true,
 			"text": true, "uuid": true, "go": true}
 		seenPaths := map[string]bool{}

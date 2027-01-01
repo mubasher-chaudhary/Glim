@@ -43,10 +43,32 @@ func IsStdlib(name string) bool {
 }
 
 // ReservedNames are the built-in module names. A library may not
-// use one, so use uuid always means the standard library and
-// use web always means the built-in web module (an official
-// library once Phase B extracts it).
-var ReservedNames = []string{"web", "files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
+// use one, so use uuid always means the standard library.
+var ReservedNames = []string{"files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
+
+// OfficialNames are the Official Library names: reviewed
+// libraries that ship with Tricks (bundled, and in the registry
+// with "official": true) and install with a simple
+// tiki install <name> — no --allow-native flag, even though
+// they are native Go code. The name itself is reserved for the
+// official library: a third-party library may not call itself
+// web, so use web always means the official framework.
+var OfficialNames = []string{"web"}
+
+// IsOfficialName reports whether name belongs to an Official
+// Library.
+func IsOfficialName(name string) bool {
+	for _, official := range OfficialNames {
+		if name == official {
+			return true
+		}
+	}
+	return false
+}
+
+// OfficialRepo is the only repository an official registry
+// entry may point at.
+const OfficialRepo = "mubasher-chaudhary/Tricks"
 
 // IsReserved reports whether name is a built-in module name.
 func IsReserved(name string) bool {

@@ -154,9 +154,9 @@ The **Standard Library** ships with Tricks by default —
 `files`, `json`, `http`, `time`, `math`, `env`, `text`,
 `uuid` — opt-in with one `use` line per file, never installed
 (see [docs/stdlib.md](docs/stdlib.md)). Big frameworks are
-**Official Libraries**, installed with Tiki when wanted
-(`web` is still built in today and becomes
-`tiki install web` in Phase B; `cli`/`tui` follow):
+**Official Libraries**, installed with Tiki when wanted —
+`web` today (`tiki install web`, simple, no flags), `cli` and
+`tui` as planned phases:
 
 ```tricks
 use files
@@ -207,11 +207,14 @@ tricks build examples/todo
 tricks test examples/todo
 ```
 
-## Phase 5: web servers and concurrency
+## Web servers: the official web library
 
-`use web` turns routes into a real HTTP server (Go's
-`net/http`). The smallest server, in
-[examples/hello-web](examples/hello-web):
+`web` is an Official Library, FastAPI-style. Install it once
+per project — simple command, no flags — then `use web` turns
+routes into a real HTTP server (Go's `net/http` under the
+hood), with automatic API documentation at `/docs`. The
+smallest server, in [examples/hello-web](examples/hello-web)
+(or `tricks new my-api --template web`):
 
 ```tricks
 use web
@@ -227,8 +230,11 @@ start 8080
 ```
 
 ```powershell
-tricks run examples/hello-web
+cd examples/hello-web
+tiki install web
+tricks run
 # open http://localhost:8080/ and http://localhost:8080/hello/Mubashir
+# API docs: http://localhost:8080/docs
 ```
 
 Routes are `get`, `post`, `put`, `patch` and `delete` with a
@@ -411,13 +417,15 @@ installs into `tiki_libs/`. Libraries install by name from
 the central registry (`registry/index.json`, curated by pull
 request), or directly from local folders and GitHub. Design,
 sources, the library format and the publish flow:
-[docs/tiki.md](docs/tiki.md). The first official library is
-[libs/greet](libs/greet); see `examples/tiki-demo`.
+[docs/tiki.md](docs/tiki.md). Official libraries live in [libs/](libs): `greet` (pure;
+see `examples/tiki-demo`) and `web`, the framework.
 
 Libraries can also be **native**: Tricks declarations in
 `api.trx` implemented by a Go package. Because that Go code
-runs with your program, installing one needs explicit consent
-(`--allow-native`). The reference example is
+runs with your program, installing a third-party one needs
+explicit consent (`--allow-native`). Official Libraries are
+the exception — reviewed and shipped with Tricks, they install
+simply: `tiki install web`. The reference example is
 [examples/native-lib-example/stamp](examples/native-lib-example/stamp);
 see the native author guide in [docs/tiki.md](docs/tiki.md).
 Only install native libraries from sources you trust.

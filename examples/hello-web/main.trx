@@ -1,6 +1,10 @@
--- The smallest Tricks web server. Run it with:
---     tricks run examples/hello-web
+-- The smallest Tricks web server. web is an Official Library:
+-- install it once, then run:
+--     cd examples/hello-web
+--     tiki install web
+--     tricks run
 -- Then open http://localhost:8080/ or http://localhost:8080/hello/Mubashir
+-- Your API docs are at http://localhost:8080/docs
 use web
 
 get "/"

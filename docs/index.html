@@ -259,6 +259,11 @@ tricks test           # run every *_test.trx file</code></pre>
 
 <section id="web">
   <h2>Web servers and concurrency</h2>
+  <p><code>web</code> is an Official Library: install it once per project
+  with the simple command <code>tiki install web</code> (or scaffold with
+  <code>tricks new my-api --template web</code>), then
+  <code>use web</code>. Every app automatically serves API documentation
+  at <code>GET /docs</code> and <code>GET /openapi.json</code>.</p>
   <pre><code>use web
 
 get "/"

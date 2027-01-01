@@ -143,7 +143,7 @@ func TestChecksumDirStableAndSensitive(t *testing.T) {
 func TestValidateLibRejects(t *testing.T) {
 	base := t.TempDir()
 	// Reserved name.
-	reserved := writeLib(t, filepath.Join(base, "web"), "web", "1.0.0", "to x\n    give 1\n")
+	reserved := writeLib(t, filepath.Join(base, "json"), "json", "1.0.0", "to x\n    give 1\n")
 	if _, err := ValidateLib(reserved); err == nil || !strings.Contains(err.Error(), "built-in") {
 		t.Errorf("reserved name err = %v", err)
 	}
@@ -359,9 +359,14 @@ func TestInstallUnknownAndReserved(t *testing.T) {
 		!strings.Contains(err.Error(), "registry has no library") {
 		t.Errorf("unknown lib err = %v", err)
 	}
+	// web is an Official Library now: with no bundled copy and
+	// an empty registry it is simply not found, not built-in.
 	if _, err := Install(opts, []string{"web"}); err == nil ||
-		!strings.Contains(err.Error(), "built-in") {
-		t.Errorf("reserved lib err = %v", err)
+		!strings.Contains(err.Error(), "registry has no library") {
+		t.Errorf("web lib err = %v", err)
+	}
+	if IsReserved("web") || !IsOfficialName("web") {
+		t.Errorf("web must be an official library name, not reserved")
 	}
 	// Standard library modules are never installed: the message
 	// says so and names the use line (Phase A: uuid included).

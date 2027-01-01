@@ -29,11 +29,13 @@ All can fail: `try`/`catch` or `or else`. No directory listing yet.
 Recipe: [file manager](../docs/cookbook/file-manager.md).
 
 ## "Build a REST API"
-`use web`: routes `get/post/put/patch/delete "/path/[id]"`,
+First `tiki install web` in the project (Official Library,
+simple command). Then `use web`: routes `get/post/put/patch/delete "/path/[id]"`,
 `needs name, age number` for validated query input (400 on bad
 input), `param "id"`, `body as map` / `body as User`,
 `give value, status 201`, `fail 404 "message"`, one `start port`.
-Shared state is lock-guarded automatically.
+Shared state is lock-guarded automatically. API docs are
+automatic at GET /docs (+ /openapi.json).
 Recipe: [web APIs](../docs/cookbook/web-apis.md).
 
 ## "Call an external API"

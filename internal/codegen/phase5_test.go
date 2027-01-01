@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,36 +63,36 @@ start 8080
 func TestGenerateWebRoutes(t *testing.T) {
 	out := generate(t, webProgram)
 	for _, want := range []string{
-		`_tricksMux := http.NewServeMux()`,
-		`HandleFunc("GET /{$}"`,
-		`HandleFunc("GET /users/{id}"`,
-		`HandleFunc("POST /todos"`,
-		`HandleFunc("DELETE /todos/{id}"`,
+		`_tricksApp := web.NewApp("")`,
+		`_tricksApp.Route("get", "/", nil,`,
+		`_tricksApp.Route("get", "/users/[id]", nil,`,
+		`_tricksApp.Route("post", "/todos", []web.Need{{Name: "title", Type: "text"}, {Name: "age", Type: "number"}, {Name: "score", Type: "decimal"}, {Name: "active", Type: "yes-no"}},`,
+		`_tricksApp.Route("delete", "/todos/[id]", nil,`,
 		`title := _tricksRequest.URL.Query().Get("title")`,
-		`tricksWebErrorJSON(_tricksResponse, 400, "title is required")`,
+		`web.ErrorJSON(_tricksResponse, 400, "title is required")`,
 		`strconv.Atoi(_tricksNeeds_age)`,
-		`tricksNeedsDecimal(_tricksNeeds_score)`,
-		`tricksNeedsBool(_tricksNeeds_active)`,
+		`web.NeedsDecimal(_tricksNeeds_score)`,
+		`web.NeedsBool(_tricksNeeds_active)`,
 		`var _tricksMu sync.Mutex`,
 		`_tricksMu.Lock()`,
 		`defer _tricksMu.Unlock()`,
 		`_tricksRequest.Header.Get("Authorization")`,
-		`tricksWebErrorJSON(_tricksResponse, 401, "Log in first")`,
+		`web.ErrorJSON(_tricksResponse, 401, "Log in first")`,
 		`_tricksRequest.PathValue("id")`,
-		`tricksWebErrorResponse(_tricksResponse,`,
-		`tricksWebErrorJSON(_tricksResponse, 404, "Not found")`,
+		`web.ErrorResponse(_tricksResponse,`,
+		`web.ErrorJSON(_tricksResponse, 404, "Not found")`,
 		`html.EscapeString(fmt.Sprint(id))`,
-		`tricksWebHTML(_tricksResponse, 200,`,
-		`tricksWebJSON(_tricksResponse, 201,`,
-		`tricksBodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, User{IsAdmin: false})`,
-		`tricksBodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, map[string]any{})`,
+		`web.HTML(_tricksResponse, 200,`,
+		`web.JSON(_tricksResponse, 201,`,
+		`web.BodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, User{IsAdmin: false})`,
+		`web.BodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, map[string]any{})`,
 		`_tricksRequest.URL.Query().Get("search")`,
-		`tricksWebText(_tricksResponse, 200, term)`,
+		`web.Text(_tricksResponse, 200, term)`,
 		`http.Redirect(_tricksResponse, _tricksRequest, "/", http.StatusFound)`,
 		`_tricksResponse.WriteHeader(204)`,
-		`_tricksMux.Handle("/static/", http.StripPrefix("/static", http.FileServer(http.Dir("public"))))`,
-		`Tricks web server listening on http://localhost:%d`,
-		`http.ListenAndServe(fmt.Sprintf(":%d", 8080), _tricksMux)`,
+		`_tricksApp.ServeFolder("public", "/static")`,
+		`web "tiki.local/web"`,
+		`_tricksApp.Start(8080)`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
@@ -104,13 +105,14 @@ func TestGenerateStatelessRouteHasNoMutex(t *testing.T) {
 	if strings.Contains(out, "_tricksMu.") || strings.Contains(out, "sync.Mutex") || strings.Contains(out, `"sync"`) {
 		t.Errorf("stateless route should not generate a mutex:\n%s", out)
 	}
-	if !strings.Contains(out, `tricksWebText(_tricksResponse, 200, "hi")`) {
+	if !strings.Contains(out, `web.Text(_tricksResponse, 200, "hi")`) {
 		t.Errorf("generated Go missing plain-text give:\n%s", out)
 	}
 }
 
 // The generated web program must compile as one piece: handlers,
-// helpers, imports and the mutex together.
+// the mutex, and the official web library package it imports
+// (replaced with libs/web/go, as Tiki builds arrange).
 func TestGenerateWebProgramCompiles(t *testing.T) {
 	goPath, err := exec.LookPath("go")
 	if err != nil {
@@ -122,8 +124,18 @@ func TestGenerateWebProgramCompiles(t *testing.T) {
 	if err := os.WriteFile(mainGo, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	webGo, err := filepath.Abs(filepath.Join("..", "..", "libs", "web", "go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goMod := "module tricks.local/program\n\ngo 1.22\n\nrequire tiki.local/web v0.0.0\n\nreplace tiki.local/web => " +
+		strconv.Quote(filepath.ToSlash(webGo)) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	build := exec.Command(goPath, "build", "-o", filepath.Join(dir, "program"), mainGo)
-	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod", "GOPROXY=off")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go does not compile: %v\n%s\n%s", err, output, out)
 	}
@@ -278,8 +290,8 @@ catch problem
 func TestGenerateTogetherFailStatusInRoute(t *testing.T) {
 	out := generate(t, "use web\nget \"/thing\"\n    together\n        fail 404 \"Not found\"\n        say \"other\"\n    give \"ok\"\nstart 8080\n")
 	for _, want := range []string{
-		`return &tricksWebError{Status: 404, Message: "Not found"}`,
-		`tricksWebErrorResponse(_tricksResponse,`,
+		`return &web.Error{Status: 404, Message: "Not found"}`,
+		`web.ErrorResponse(_tricksResponse,`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)

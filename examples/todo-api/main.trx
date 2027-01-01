@@ -1,6 +1,10 @@
 -- The Todo API from the Tricks spec (section 6.3), plus a root
--- route and a get-one route. Run it with:
---     tricks run examples/todo-api
+-- route and a get-one route. web is an Official Library:
+-- install it once, then run:
+--     cd examples/todo-api
+--     tiki install web
+--     tricks run
+-- API docs: http://localhost:8080/docs
 -- Then, in another terminal:
 --     curl http://localhost:8080/
 --     curl -X POST "http://localhost:8080/todos?title=Buy+milk"

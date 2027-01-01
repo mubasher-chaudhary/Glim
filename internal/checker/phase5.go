@@ -1,4 +1,5 @@
-// Phase 5 checking (spec 3.10, 3.11, 4.1, 6.3, 6.4): use web
+// Phase 5 checking (spec 3.10, 3.11, 4.1, 6.3, 6.4): the web
+// Official Library (use web after tiki install web):
 // routes with needs inputs, start/serve/before/redirect, request
 // helpers, and concurrency — background, together and channels.
 //
@@ -96,14 +97,15 @@ func (c *checker) afterStartError(stmt parser.Statement) error {
 }
 
 // requireWeb asks for the use web line, exactly like the module
-// phrases ask for theirs.
+// phrases ask for theirs. web is an Official Library: the use
+// line plus one tiki install web per project.
 func (c *checker) requireWeb(line, column int, what string) error {
 	if c.fileUses[c.file]["web"] {
 		return nil
 	}
 	return c.errorAt(line, column,
-		fmt.Sprintf("%s needs the web module, which %s does not use yet.", what, c.file),
-		fmt.Sprintf("Add use web at the very top of %s. Each file that uses a module needs its own use line.", c.file))
+		fmt.Sprintf("%s needs the web library, which %s does not use yet.", what, c.file),
+		fmt.Sprintf("Add use web at the very top of %s, and install the library once in this project: tiki install web", c.file))
 }
 
 // requireTopLevel restricts routes, start, serve and before to the

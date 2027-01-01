@@ -1,0 +1,13 @@
+-- web is an official Tricks library. Its surface is the route
+-- language itself, not tasks:
+--
+--     use web
+--
+--     get "/"
+--         give "Hello!"
+--
+--     start 8080
+--
+-- Install it once per project with: tiki install web
+-- Every app also serves its own docs at /docs and the machine
+-- readable route list at /openapi.json.

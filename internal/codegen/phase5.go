@@ -1,21 +1,26 @@
-// Phase 5 code generation (spec 3.10, 4.1, 6.2, 6.3): use web
-// routes on Go 1.22 net/http patterns, needs validation, give
-// responses, request helpers, static files, the before hook and
-// start. Concurrency generation (background, together, channels)
-// is in phase5_concurrency.go.
+// Phase 5 code generation (spec 3.10, 4.1, 6.2, 6.3): the web
+// Official Library. use web (after tiki install web) routes,
+// needs validation, give responses, request helpers, static
+// files, the before hook and start. Concurrency generation
+// (background, together, channels) is in phase5_concurrency.go.
 //
-// A route becomes a handler closure registered on a mux:
+// The runtime lives in the library's Go package (libs/web/go):
+// the mux, route metadata, automatic /docs and /openapi.json,
+// response writers, body decoding and starting the server. What
+// is generated here is only what touches the program's own
+// values. A route becomes a handler closure registered on the
+// app, with its needs inputs as metadata for /docs:
 //
-//	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
+//	_tricksApp.Route("post", "/todos", []web.Need{{Name: "title", Type: "text"}}, func(w http.ResponseWriter, r *http.Request) {
 //	    title := r.URL.Query().Get("title")
 //	    if title == "" {
-//	        tricksWebErrorJSON(w, 400, "title is required")
+//	        web.ErrorJSON(w, 400, "title is required")
 //	        return
 //	    }
 //	    _tricksMu.Lock()
 //	    defer _tricksMu.Unlock()
 //	    ...
-//	    tricksWebJSON(w, 201, item)
+//	    web.JSON(w, 201, item)
 //	    return
 //	})
 //
@@ -79,7 +84,7 @@ func (g *generator) phase5Statement(b *strings.Builder, stmt parser.Statement, l
 			return true, err
 		}
 		g.emitPrelude(b, level, target.prelude)
-		g.needsHTTP = true
+		g.useWeb()
 		g.line(b, level, fmt.Sprintf("http.Redirect(%s, %s, %s, http.StatusFound)",
 			g.routeWriter, g.routeRequest, target.code))
 		g.line(b, level, "return")
@@ -90,25 +95,29 @@ func (g *generator) phase5Statement(b *strings.Builder, stmt parser.Statement, l
 	return false, nil
 }
 
-// goPattern turns a Tricks route into a Go 1.22 mux pattern:
-// get "/users/[id]" -> "GET /users/{id}", get "/" -> "GET /{$}".
-func goPattern(route *parser.RouteStatement) string {
-	method := strings.ToUpper(route.Method)
-	if route.Path == "/" {
-		return method + " /{$}"
+// needsMetadata renders a route's needs inputs as web.Need
+// values, so the library can list them on /docs and in
+// /openapi.json. The validation itself is generated in the
+// handler (needsInput), because the values become typed
+// variables in the route body.
+func needsMetadata(route *parser.RouteStatement) string {
+	if len(route.Needs) == 0 {
+		return "nil"
 	}
-	segments := strings.Split(route.Path, "/")
-	for i, segment := range segments {
-		if strings.HasPrefix(segment, "[") && strings.HasSuffix(segment, "]") {
-			segments[i] = "{" + segment[1:len(segment)-1] + "}"
+	parts := make([]string, len(route.Needs))
+	for i, need := range route.Needs {
+		typeName := need.TypeName
+		if typeName == "bool" {
+			typeName = "yes-no"
 		}
+		parts[i] = fmt.Sprintf("{Name: %q, Type: %q}", need.Name, typeName)
 	}
-	return method + " " + strings.Join(segments, "/")
+	return "[]web.Need{" + strings.Join(parts, ", ") + "}"
 }
 
 // routeStatement registers one handler on the mux.
 func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatement, level int) error {
-	g.needsHTTP = true
+	g.useWeb()
 	savedWriter, savedRequest, savedInRoute := g.routeWriter, g.routeRequest, g.inRoute
 	savedLockHeld := g.lockHeld
 	g.routeWriter, g.routeRequest, g.inRoute = "_tricksResponse", "_tricksRequest", true
@@ -117,8 +126,8 @@ func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatem
 		g.lockHeld = savedLockHeld
 	}()
 
-	g.line(b, level, fmt.Sprintf("_tricksMux.HandleFunc(%q, func(%s http.ResponseWriter, %s *http.Request) {",
-		goPattern(route), g.routeWriter, g.routeRequest))
+	g.line(b, level, fmt.Sprintf("_tricksApp.Route(%q, %q, %s, func(%s http.ResponseWriter, %s *http.Request) {",
+		route.Method, route.Path, needsMetadata(route), g.routeWriter, g.routeRequest))
 	bodyLevel := level + 1
 
 	// needs inputs are read and validated first: a missing, empty
@@ -173,12 +182,12 @@ func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatem
 // input, answering 400 without running the route when it is
 // missing, empty or the wrong type.
 func (g *generator) needsInput(b *strings.Builder, route *parser.RouteStatement, need parser.NeedDecl, level int) error {
-	g.useHelper("tricksWebErrorJSON")
+	g.useWeb()
 	name := goName(need.Name)
 	raw := "_tricksNeeds_" + need.Name
 	query := fmt.Sprintf("%s.URL.Query().Get(%q)", g.routeRequest, need.Name)
 	reject := func(message string) {
-		g.line(b, level+1, fmt.Sprintf("tricksWebErrorJSON(%s, 400, %q)", g.routeWriter, message))
+		g.line(b, level+1, fmt.Sprintf("web.ErrorJSON(%s, 400, %q)", g.routeWriter, message))
 		g.line(b, level+1, "return")
 		g.line(b, level, "}")
 	}
@@ -195,17 +204,17 @@ func (g *generator) needsInput(b *strings.Builder, route *parser.RouteStatement,
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be a whole number")
 	case "decimal":
-		g.useHelper("tricksNeedsDecimal")
+		g.useWeb()
 		errVar := g.errTemp()
 		g.line(b, level, fmt.Sprintf("%s := %s", raw, query))
-		g.line(b, level, fmt.Sprintf("%s, %s := tricksNeedsDecimal(%s)", name, errVar, raw))
+		g.line(b, level, fmt.Sprintf("%s, %s := web.NeedsDecimal(%s)", name, errVar, raw))
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be a decimal number")
 	case "bool":
-		g.useHelper("tricksNeedsBool")
+		g.useWeb()
 		errVar := g.errTemp()
 		g.line(b, level, fmt.Sprintf("%s := %s", raw, query))
-		g.line(b, level, fmt.Sprintf("%s, %s := tricksNeedsBool(%s)", name, errVar, raw))
+		g.line(b, level, fmt.Sprintf("%s, %s := web.NeedsBool(%s)", name, errVar, raw))
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be yes or no")
 	}
@@ -409,7 +418,7 @@ func (g *generator) routeGive(b *strings.Builder, s *parser.GiveStatement, level
 		if status == 0 {
 			status = 204
 		}
-		g.needsHTTP = true
+		g.useWeb()
 		g.line(b, level, fmt.Sprintf("%s.WriteHeader(%d)", g.routeWriter, status))
 		g.line(b, level, "return")
 		return nil
@@ -423,8 +432,8 @@ func (g *generator) routeGive(b *strings.Builder, s *parser.GiveStatement, level
 			return err
 		}
 		g.emitPrelude(b, level, prelude)
-		g.useHelper("tricksWebHTML")
-		g.line(b, level, fmt.Sprintf("tricksWebHTML(%s, %d, %s)", g.routeWriter, status, code))
+		g.useWeb()
+		g.line(b, level, fmt.Sprintf("web.HTML(%s, %d, %s)", g.routeWriter, status, code))
 		g.line(b, level, "return")
 		return nil
 	}
@@ -433,12 +442,11 @@ func (g *generator) routeGive(b *strings.Builder, s *parser.GiveStatement, level
 		return err
 	}
 	g.emitPrelude(b, level, value.prelude)
+	g.useWeb()
 	if s.Format == "json" || g.info.ExprTypes[s.Value].Kind != checker.Text {
-		g.useHelper("tricksWebJSON")
-		g.line(b, level, fmt.Sprintf("tricksWebJSON(%s, %d, %s)", g.routeWriter, status, value.code))
+		g.line(b, level, fmt.Sprintf("web.JSON(%s, %d, %s)", g.routeWriter, status, value.code))
 	} else {
-		g.useHelper("tricksWebText")
-		g.line(b, level, fmt.Sprintf("tricksWebText(%s, %d, %s)", g.routeWriter, status, value.code))
+		g.line(b, level, fmt.Sprintf("web.Text(%s, %d, %s)", g.routeWriter, status, value.code))
 	}
 	g.line(b, level, "return")
 	return nil
@@ -490,7 +498,9 @@ func (g *generator) htmlValue(expr parser.Expression) (string, []string, error) 
 	return strings.Join(codes, " + "), prelude, nil
 }
 
-// serveStatement registers a static folder on the mux.
+// serveStatement registers a static folder on the app. The
+// library checks the address (it may be computed at run time);
+// a bad one stops the program in plain words, like start.
 func (g *generator) serveStatement(b *strings.Builder, s *parser.ServeStatement, level int) error {
 	folder, err := g.compileExpr(s.Folder)
 	if err != nil {
@@ -502,59 +512,29 @@ func (g *generator) serveStatement(b *strings.Builder, s *parser.ServeStatement,
 	}
 	g.emitPrelude(b, level, folder.prelude)
 	g.emitPrelude(b, level, at.prelude)
-	g.needsHTTP = true
-	if literal, ok := plainTextLiteral(s.At); ok {
-		if literal == "/" {
-			g.line(b, level, fmt.Sprintf("_tricksMux.Handle(\"/\", http.FileServer(http.Dir(%s)))", folder.code))
-		} else {
-			g.line(b, level, fmt.Sprintf("_tricksMux.Handle(%q, http.StripPrefix(%q, http.FileServer(http.Dir(%s))))",
-				literal+"/", literal, folder.code))
-		}
-		return nil
-	}
-	g.useHelper("tricksServe")
-	g.line(b, level, fmt.Sprintf("tricksServe(_tricksMux, %s, %s)", folder.code, at.code))
+	g.useWeb()
+	g.needsFmt = true
+	g.needsOs = true
+	errVar := g.errTemp()
+	g.line(b, level, fmt.Sprintf("if %s := _tricksApp.ServeFolder(%s, %s); %s != nil {", errVar, folder.code, at.code, errVar))
+	g.line(b, level+1, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — %%s.\\nFix: write it like: serve folder \\\"public\\\" at \\\"/static\\\"\\n\", %s)", errVar))
+	g.line(b, level+1, "os.Exit(1)")
+	g.line(b, level, "}")
 	return nil
 }
 
-func plainTextLiteral(expr parser.Expression) (string, bool) {
-	literal, ok := expr.(*parser.StringLiteral)
-	if !ok || len(literal.Parts) != 1 || literal.Parts[0].Value != nil {
-		return "", false
-	}
-	return literal.Parts[0].Text, true
-}
-
-// startStatement generates start 8080: a friendly startup line,
-// then ListenAndServe, with a plain-words failure when the port
-// cannot be used.
+// startStatement generates start 8080: the library validates
+// the port, prints where the app and its /docs live, and
+// listens. A port that cannot be used stops the program with a
+// plain-words message (web.App.Start).
 func (g *generator) startStatement(b *strings.Builder, s *parser.StartStatement, level int) error {
 	port, err := g.compileExpr(s.Port)
 	if err != nil {
 		return err
 	}
 	g.emitPrelude(b, level, port.prelude)
-	g.needsHTTP = true
-	g.needsFmt = true
-	g.needsOs = true
-	portCode := port.code
-	if port.sideEffect || !isNumberLiteralCode(portCode) {
-		temp := g.temp()
-		g.line(b, level, fmt.Sprintf("%s := %s", temp, portCode))
-		portCode = temp
-	}
-	g.line(b, level, fmt.Sprintf("if %s < 1 || %s > 65535 {", portCode, portCode))
-	g.line(b, level+1, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — port %%d is not a real port. Ports run from 1 to 65535.\\nFix: start on a port like 8080.\\n\", %s)", portCode))
-	g.line(b, level+1, "os.Exit(1)")
-	g.line(b, level, "}")
-	g.line(b, level, fmt.Sprintf("fmt.Printf(\"Tricks web server listening on http://localhost:%%d\\n\", %s)", portCode))
-	errVar := g.errTemp()
-	g.line(b, level, fmt.Sprintf("if %s := http.ListenAndServe(fmt.Sprintf(\":%%d\", %s), _tricksMux); %s != nil {",
-		errVar, portCode, errVar))
-	g.line(b, level+1, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — could not start the web server on port %%d: %%v\\nFix: another program may already be using that port. Stop it, or start on a different port, like start 9090.\\n\", %s, %s)",
-		portCode, errVar))
-	g.line(b, level+1, "os.Exit(1)")
-	g.line(b, level, "}")
+	g.useWeb()
+	g.line(b, level, fmt.Sprintf("_tricksApp.Start(%s)", port.code))
 	return nil
 }
 
@@ -585,9 +565,9 @@ func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
 		if err != nil {
 			return compiled{}, err
 		}
-		g.useHelper("tricksBodyAs")
+		g.useWeb()
 		result, err := g.fallibleValue(compiled{prelude: protoPrelude},
-			fmt.Sprintf("tricksBodyAs(%s, &_tricksBody, &_tricksBodyRead, %s)",
+			fmt.Sprintf("web.BodyAs(%s, &_tricksBody, &_tricksBodyRead, %s)",
 				g.routeRequest, prototype))
 		if err != nil {
 			return compiled{}, err
@@ -605,128 +585,10 @@ func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
 	return compiled{}, fmt.Errorf("tricks bug: unknown web helper %q", e.Kind)
 }
 
-// Web runtime helpers, added to the shared helper table.
+// The web runtime helpers live in the official web library
+// (libs/web/go), not in generated code. Only the index helper
+// below is still generated, because it serves every program.
 func init() {
-	helperCode["tricksWebError"] = `// tricksWebError is a failure with an HTTP status, from
-// fail 404 "Not found" in a route or a task a route calls.
-type tricksWebError struct {
-	Status  int
-	Message string
-}
-
-func (e *tricksWebError) Error() string {
-	return e.Message
-}
-`
-	helperCode["tricksWebJSON"] = `// tricksWebJSON answers a request with a json value. The value is
-// encoded before anything is written, so an encoding failure can
-// still answer a clean 500 instead of half a reply.
-func tricksWebJSON(w http.ResponseWriter, status int, value any) {
-	data, err := json.Marshal(value)
-	if err != nil {
-		tricksWebErrorJSON(w, 500, "could not turn the answer into json")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	fmt.Fprintln(w, string(data))
-}
-`
-	helperCode["tricksWebText"] = `// tricksWebText answers a request with plain text.
-func tricksWebText(w http.ResponseWriter, status int, text string) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(status)
-	fmt.Fprint(w, text)
-}
-`
-	helperCode["tricksWebHTML"] = `// tricksWebHTML answers a request with an html page.
-func tricksWebHTML(w http.ResponseWriter, status int, page string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	fmt.Fprint(w, page)
-}
-`
-	helperCode["tricksWebErrorJSON"] = `// tricksWebErrorJSON answers a request with a json error:
-// {"error": "message"} with the given status.
-func tricksWebErrorJSON(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	data, _ := json.Marshal(map[string]any{"error": message})
-	fmt.Fprintln(w, string(data))
-}
-`
-	helperCode["tricksWebErrorResponse"] = `// tricksWebErrorResponse answers an unhandled route failure: the
-// fail status when there is one, otherwise 500. The server keeps
-// running either way.
-func tricksWebErrorResponse(w http.ResponseWriter, err error) {
-	var webError *tricksWebError
-	if errors.As(err, &webError) {
-		tricksWebErrorJSON(w, webError.Status, webError.Message)
-		return
-	}
-	tricksWebErrorJSON(w, 500, err.Error())
-}
-`
-	helperCode["tricksBodyAs"] = `// tricksBodyAs reads the request body once (later reads reuse the
-// cached bytes) and decodes it as json into the prototype's type.
-// A body that is not that json fails with status 400.
-func tricksBodyAs[T any](r *http.Request, cache *[]byte, read *bool, prototype T) (T, error) {
-	if !*read {
-		*read = true
-		data, err := io.ReadAll(io.LimitReader(r.Body, 10<<20))
-		if err != nil {
-			return prototype, &tricksWebError{Status: 400, Message: "could not read the request body"}
-		}
-		*cache = data
-	}
-	if len(*cache) == 0 {
-		return prototype, &tricksWebError{Status: 400, Message: "the request body is empty, so there is no json to read"}
-	}
-	value := prototype
-	if err := json.Unmarshal(*cache, &value); err != nil {
-		return prototype, &tricksWebError{Status: 400, Message: fmt.Sprintf("the request body is not the json this route expects: %v", err)}
-	}
-	return value, nil
-}
-`
-	helperCode["tricksNeedsDecimal"] = `// tricksNeedsDecimal reads a decimal needs input, rejecting the
-// NaN and infinity spellings ParseFloat would otherwise accept.
-func tricksNeedsDecimal(text string) (float64, error) {
-	value, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, fmt.Errorf("not a decimal number")
-	}
-	return value, nil
-}
-`
-	helperCode["tricksNeedsBool"] = `// tricksNeedsBool reads a yes-no needs input: yes, no, true or
-// false, in any capitalisation.
-func tricksNeedsBool(text string) (bool, error) {
-	switch strings.ToLower(text) {
-	case "yes", "true":
-		return true, nil
-	case "no", "false":
-		return false, nil
-	default:
-		return false, fmt.Errorf("not yes or no")
-	}
-}
-`
-	helperCode["tricksServe"] = `// tricksServe registers a static folder at a computed address,
-// checking the address the way the checker checks a written one.
-func tricksServe(mux *http.ServeMux, folder, at string) {
-	if folder == "" || !strings.HasPrefix(at, "/") || strings.ContainsAny(at, " ?#{}[]*\\") ||
-		(at != "/" && strings.HasSuffix(at, "/")) {
-		fmt.Fprintf(os.Stderr, "Oops — serve folder %q at %q is not a folder and plain address Tricks can serve.\nFix: write it like: serve folder \"public\" at \"/static\"\n", folder, at)
-		os.Exit(1)
-	}
-	if at == "/" {
-		mux.Handle("/", http.FileServer(http.Dir(folder)))
-		return
-	}
-	mux.Handle(at+"/", http.StripPrefix(at, http.FileServer(http.Dir(folder))))
-}
-`
 	helperCode["tricksIndexErr"] = `// tricksIndexErr is tricksIndex for try/or else and routes: the
 // failure is handed back instead of stopping the program.
 func tricksIndexErr(value any, key any) (any, error) {

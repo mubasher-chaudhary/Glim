@@ -988,7 +988,30 @@ points at `use uuid`. **Official Libraries** (web, cli, tui,
 gui, database) are frameworks installed through Tiki when
 wanted, each with its own docs and version. UUIDs moved from
 the Phase 3 native proof library into the standard library
-in Phase A, keeping the same task names. Web is still built
-into the compiler today and extracts to `tiki install web`
-in Phase B, then cli (Phase C) and tui (Phase D).
-docs/stdlib.md is the normative standard library reference.
+in Phase A, keeping the same task names. Web extracted to
+the Official Library in Phase B (section 19), then cli
+(Phase C) and tui (Phase D). docs/stdlib.md is the normative
+standard library reference.
+
+## 19. The web Official Library (Phase B)
+
+`web` is an Official Library, FastAPI-style: install once per
+project with the simple command `tiki install web` (no
+`--allow-native` flag; reviewed, shipped bundled with Tricks,
+pinned in tricks.lock as `native yes official yes`), then
+`use web` and the route language of section 4.1 works exactly
+as before — existing programs only add the install step.
+`use web` without installing is a compile error naming the
+command. The runtime lives in `libs/web/go` (mux, response
+writers, body decoding, static folders, server start); the
+compiler keeps route syntax, checker rules, handler
+generation and the shared-state lock, because those touch the
+program's own types. Every app automatically serves
+FastAPI-style API documentation at `GET /docs` (self-contained
+HTML, title from the project name) and `GET /openapi.json`
+(OpenAPI 3); a user-defined route for either wins. The
+official name is reserved: a third-party library may not
+install as `web`, and registry validation only accepts
+`"official": true` entries from the Tricks repository with
+checksums. `tricks new my-api --template web` scaffolds the
+smallest server. Own docs: `libs/web/docs/`.

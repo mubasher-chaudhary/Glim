@@ -8,13 +8,24 @@ import (
 	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
+// testLibs simulates the installed libraries a test program
+// uses: use web means the official web library is installed
+// (tiki install web), which the runner would report through
+// libs. The not-installed error has its own explicit test.
+func testLibs(source string) []string {
+	if strings.Contains(source, "use web\n") {
+		return []string{"web"}
+	}
+	return nil
+}
+
 func check(t *testing.T, source string) error {
 	t.Helper()
 	program, err := parser.Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v\nsource:\n%s", err, source)
 	}
-	_, err = Check("main.trx", source, program)
+	_, err = CheckWithLibs("main.trx", source, program, testLibs(source))
 	return err
 }
 

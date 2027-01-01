@@ -279,8 +279,8 @@ func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResul
 		}
 		if e.Module == "web" {
 			return exprResult{}, c.errorAt(e.Line, e.Column,
-				fmt.Sprintf("%s is recognised, but the web module is not implemented yet; it arrives in the web phase.", e.Phrase),
-				"The use web line is correct. For now, remove this line or keep it ready for that phase.")
+				fmt.Sprintf("%s is not a web library phrase.", e.Phrase),
+				"Routes are written like: get \"/\" with give under it. See the web library docs: libs/web/docs.")
 		}
 		return exprResult{}, fmt.Errorf("tricks bug: unknown module phrase %q", e.Phrase)
 	}

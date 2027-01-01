@@ -13,7 +13,7 @@ func checkInfo(t *testing.T, source string) *Info {
 	if err != nil {
 		t.Fatalf("Parse: %v\nsource:\n%s", err, source)
 	}
-	info, err := Check("main.trx", source, program)
+	info, err := CheckWithLibs("main.trx", source, program, testLibs(source))
 	if err != nil {
 		t.Fatalf("Check: %v\nsource:\n%s", err, source)
 	}
@@ -193,7 +193,7 @@ func TestCheckConversionsAskExpect(t *testing.T) {
 func TestCheckUseModules(t *testing.T) {
 	checkInfo(t, "use files\nuse json\nsay \"hi\"\n")
 	checkErr(t, "use file\nsay \"hi\"\n",
-		"don't know a module", "Did you mean use files?", "web, files, json, http, time, math, env, text, uuid, go")
+		"don't know a module", "Did you mean use files?", "files, json, http, time, math, env, text, uuid, go")
 	checkErr(t, "say \"hi\"\nuse files\n", "must come at the top")
 	checkErr(t, "use files\nuse files\nsay \"hi\"\n", "written twice")
 	checkErr(t, "content = read file \"config.txt\" or else \"\"\nsay content\n",
@@ -201,7 +201,7 @@ func TestCheckUseModules(t *testing.T) {
 	checkErr(t, "page = fetch \"https://example.com\"\nsay page\n",
 		"needs the http module", "Add use http")
 	checkErr(t, "get \"/\"\n    give \"hi\"\n",
-		"needs the web module", "Add use web")
+		"needs the web library", "Add use web", "tiki install web")
 	// With the use line, the phrase works (modules_test.go covers
 	// every phrase). Web routes need their start line (phase5_test.go
 	// covers them); use go is still not implemented.

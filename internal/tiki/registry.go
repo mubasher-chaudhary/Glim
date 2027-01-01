@@ -64,9 +64,17 @@ type RegistryLib struct {
 	Docs        string   `json:"docs,omitempty"` // documentation URL
 	Keywords    []string `json:"keywords,omitempty"`
 	// Native marks a Go-backed library: installing it needs
-	// explicit --allow-native consent. The downloaded library's
-	// own tricks.info is what install actually trusts.
-	Native   bool              `json:"native,omitempty"`
+	// explicit --allow-native consent, unless it is official.
+	// The downloaded library's own tricks.info is what install
+	// actually trusts.
+	Native bool `json:"native,omitempty"`
+	// Official marks a reviewed Official Library (web, and
+	// greet): it installs with a simple tiki install <name>,
+	// no --allow-native flag. Validation only accepts official
+	// entries that live in the Tricks repository itself with a
+	// checksum on every version, so the flag cannot be claimed
+	// by a third-party entry in a copied index.
+	Official bool              `json:"official,omitempty"`
 	Versions []RegistryVersion `json:"versions"`
 }
 
@@ -155,6 +163,19 @@ func ValidateRegistryIndex(index *RegistryIndex) error {
 		}
 		if IsReserved(lib.Name) {
 			return bad("%q is a built-in Tricks module, so it cannot be a registry library.", lib.Name)
+		}
+		if IsOfficialName(lib.Name) && !lib.Official {
+			return bad("the library %s uses an Official Library name but is not marked official, so it is not the official %s.", lib.Name, lib.Name)
+		}
+		if lib.Official {
+			if lib.Repo != OfficialRepo {
+				return bad("the library %s claims to be official but lives in %q, not the Tricks repository.", lib.Name, lib.Repo)
+			}
+			for _, version := range lib.Versions {
+				if version.Checksum == "" {
+					return bad("the official library %s version %s has no checksum, so its contents are not pinned.", lib.Name, version.Version)
+				}
+			}
 		}
 		if seen[lib.Name] {
 			return bad("the library %s is listed twice.", lib.Name)
@@ -422,7 +443,8 @@ type SearchResult struct {
 	Name        string
 	Version     string // latest stable, "" when only prereleases exist
 	Description string
-	Native      bool // Go-backed: install needs --allow-native
+	Native      bool // Go-backed: install needs --allow-native, unless official
+	Official    bool // Official Library: simple tiki install <name>
 }
 
 // Search finds registry libraries whose name, description or
@@ -441,7 +463,7 @@ func Search(opts Options, word string) ([]SearchResult, error) {
 		if needle == "" || strings.Contains(haystack, needle) {
 			results = append(results, SearchResult{
 				Name: lib.Name, Version: lib.LatestStable(),
-				Description: lib.Description, Native: lib.Native,
+				Description: lib.Description, Native: lib.Native, Official: lib.Official,
 			})
 		}
 	}

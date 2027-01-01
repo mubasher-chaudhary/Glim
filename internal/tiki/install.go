@@ -94,6 +94,11 @@ type spec struct {
 	expectedChecksum string
 	fromNeeds        bool // source came from a needs line, not the user
 	reproduce        bool // reproducing tricks.lock: consent already recorded
+	// official is set when the library resolved as an Official
+	// Library (bundled with Tricks, an official registry entry,
+	// or recorded official in tricks.lock): it installs with a
+	// simple tiki install <name>, no --allow-native flag.
+	official bool
 }
 
 // parseSpec parses an install argument:
@@ -195,7 +200,7 @@ func Install(opts Options, specs []string) ([]LockEntry, error) {
 				requests = append(requests, spec{
 					raw: entry.Name, name: entry.Name,
 					constraint: entry.Version, source: entry.Source,
-					reproduce: true,
+					reproduce: true, official: entry.Official,
 				})
 			}
 		} else if info != nil {
@@ -278,7 +283,16 @@ func (in *installer) installOne(request spec) error {
 		}
 	}
 
-	staged, source, expectedChecksum, err := in.fetch(request)
+	if IsOfficialName(request.name) && (request.source == OfficialRepo+"/libs/"+request.name ||
+		strings.HasPrefix(request.source, OfficialRepo+"/libs/"+request.name+"#")) {
+		// A needs line naming the official library's real home
+		// in the Tricks repository is the official library.
+		request.official = true
+	}
+	staged, source, expectedChecksum, official, err := in.fetch(request)
+	if official {
+		request.official = true
+	}
 	if expectedChecksum != "" {
 		request.expectedChecksum = expectedChecksum
 	}
@@ -314,7 +328,14 @@ func (in *installer) installOne(request spec) error {
 		return fmt.Errorf("Oops — %s %s does not match the checksum in tricks.lock, so its contents changed since it was locked.\nFix: if you trust the new contents, remove it first (tricks tiki remove %s), then install again.", libInfo.Name, libInfo.Version, libInfo.Name)
 	}
 
-	if libInfo.Native && !in.opts.AllowNative && !request.reproduce {
+	if IsOfficialName(libInfo.Name) && !request.official {
+		// The name belongs to the Official Library. A folder or
+		// repository that merely calls itself web is not it, and
+		// letting it install would let use web mean a stranger's
+		// code. The official one is one simple command away.
+		return fmt.Errorf("Oops — %s is the name of an Official Tricks library, so only the official %s may install under that name. Nothing was installed.\nFix: install the official library with: tricks tiki install %s", libInfo.Name, libInfo.Name, libInfo.Name)
+	}
+	if libInfo.Native && !in.opts.AllowNative && !request.reproduce && !request.official {
 		// Already locked at this exact version and checksum with
 		// consent recorded: reinstalling is not a new decision.
 		alreadyConsented := false
@@ -357,7 +378,7 @@ func (in *installer) installOne(request spec) error {
 		fmt.Fprintf(in.opts.stdout(), "Installed %s %s into %s\n", libInfo.Name, libInfo.Version,
 			filepath.Join(LibsDirName, libInfo.Name))
 	}
-	entry := LockEntry{Name: libInfo.Name, Version: libInfo.Version, Source: source, Checksum: checksum, Native: libInfo.Native}
+	entry := LockEntry{Name: libInfo.Name, Version: libInfo.Version, Source: source, Checksum: checksum, Native: libInfo.Native, Official: request.official}
 	if old, ok := FindLock(in.lock, libInfo.Name); !ok || old != entry {
 		in.lock = upsertLock(in.lock, entry)
 		in.changed = true
@@ -386,7 +407,7 @@ func (in *installer) ensureInstalled(entry LockEntry) error {
 	return in.installOne(spec{
 		raw: entry.Name, name: entry.Name,
 		constraint: entry.Version, source: entry.Source, explicit: true,
-		reproduce: true,
+		reproduce: true, official: entry.Official,
 	})
 }
 
@@ -405,7 +426,7 @@ func upsertLock(lock []LockEntry, entry LockEntry) []LockEntry {
 // fetch stages a library into a fresh temp folder and returns it
 // with the source string to record in the lock and, for
 // registry installs, the checksum the download must match.
-func (in *installer) fetch(request spec) (staged, source, expectedChecksum string, err error) {
+func (in *installer) fetch(request spec) (staged, source, expectedChecksum string, official bool, err error) {
 	if request.source != "" {
 		// A caret range with only a needs-line source cannot be
 		// resolved by fetching one ref: the registry knows the
@@ -413,40 +434,43 @@ func (in *installer) fetch(request spec) (staged, source, expectedChecksum strin
 		// does not list the library (a private repo, say).
 		if request.fromNeeds && strings.HasPrefix(request.constraint, "^") &&
 			request.name != "" && isGitHubSource(request.source) {
-			staged, source, expected, err := in.fetchRegistry(request)
+			staged, source, expected, official, err := in.fetchRegistry(request)
 			if err == nil {
-				return staged, source, expected, nil
+				return staged, source, expected, official, nil
 			}
 			if !isNotInRegistry(err) {
-				return "", "", "", err
+				return "", "", "", false, err
 			}
 		}
 		if isGitHubSource(request.source) {
 			staged, source, err := in.fetchGitHub(request)
-			return staged, source, request.expectedChecksum, err
+			return staged, source, request.expectedChecksum, request.official, err
 		}
 		staged, source, err := in.fetchLocal(request)
-		return staged, source, request.expectedChecksum, err
+		return staged, source, request.expectedChecksum, request.official, err
 	}
 	// Bare name: user cache first, then bundled official libs.
 	if request.name == "" || !ValidLibName(request.name) {
-		return "", "", "", fmt.Errorf("Oops — %q is not a library name, a folder, or owner/repo.\nFix: write it like: tricks tiki install greet, tricks tiki install owner/greet, or tricks tiki install ../libs/greet", request.raw)
+		return "", "", "", false, fmt.Errorf("Oops — %q is not a library name, a folder, or owner/repo.\nFix: write it like: tricks tiki install greet, tricks tiki install owner/greet, or tricks tiki install ../libs/greet", request.raw)
 	}
 	if IsStdlib(request.name) {
-		return "", "", "", fmt.Errorf("Oops — %s is part of the Tricks standard library, so there is nothing to install.\nFix: just write use %s at the top of your file.", request.name, request.name)
+		return "", "", "", false, fmt.Errorf("Oops — %s is part of the Tricks standard library, so there is nothing to install.\nFix: just write use %s at the top of your file.", request.name, request.name)
 	}
 	if IsReserved(request.name) {
-		return "", "", "", fmt.Errorf("Oops — %s is a built-in Tricks module, so there is nothing to install.\nFix: write use %s at the top of your file.", request.name, request.name)
+		return "", "", "", false, fmt.Errorf("Oops — %s is a built-in Tricks module, so there is nothing to install.\nFix: write use %s at the top of your file.", request.name, request.name)
 	}
 	if cached, version, ok := in.findInCache(request.name, request.constraint); ok {
 		staged, err := stageCopy(cached)
-		return staged, "cache:" + request.name + "@" + version, "", err
+		// Only the official library can be cached under an
+		// official name (direct installs of that name refuse),
+		// so a cached web is the official web.
+		return staged, "cache:" + request.name + "@" + version, "", IsOfficialName(request.name), err
 	}
 	if bundled := in.bundledLib(request.name); bundled != "" {
 		if info, err := ValidateLib(bundled); err == nil &&
 			(request.constraint == "" || AllowsText(request.constraint, info.Version)) {
 			staged, err := stageCopy(bundled)
-			return staged, "bundled:" + request.name, "", err
+			return staged, "bundled:" + request.name, "", IsOfficialName(request.name), err
 		}
 	}
 	return in.fetchRegistry(request)
@@ -485,26 +509,26 @@ func (in *installer) fetchLocal(request spec) (string, string, error) {
 // subfolder inside it) at the entry's ref. The lock records
 // that repository source, so reproducing a locked project does
 // not need the registry.
-func (in *installer) fetchRegistry(request spec) (string, string, string, error) {
+func (in *installer) fetchRegistry(request spec) (string, string, string, bool, error) {
 	index, err := LoadRegistry(in.opts)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", false, err
 	}
 	lib, ok := index.Find(request.name)
 	if !ok {
-		return "", "", "", &notInRegistryError{name: request.name}
+		return "", "", "", false, &notInRegistryError{name: request.name}
 	}
 	selected, err := SelectVersion(lib, request.constraint)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", false, err
 	}
 	staged, source, err := in.fetchGitHub(spec{
 		raw: request.raw, name: request.name,
 		constraint: selected.Version, source: lib.Source(),
 		explicit: request.explicit, ref: selected.Ref,
-		expectedChecksum: selected.Checksum,
+		expectedChecksum: selected.Checksum, official: lib.Official,
 	})
-	return staged, source, selected.Checksum, err
+	return staged, source, selected.Checksum, lib.Official, err
 }
 
 // notInRegistryError is the registry-has-no-such-library error,
@@ -896,7 +920,10 @@ func (in *installer) writeNeeds() error {
 
 func needsLine(entry LockEntry) string {
 	line := fmt.Sprintf("needs %s %s", entry.Name, strconv.Quote(entry.Version))
-	if entry.Source != "" && !strings.HasPrefix(entry.Source, "cache:") &&
+	// An official library resolves by name (bundled, then the
+	// registry), so its needs line carries no source: a source
+	// would make it look like a direct third-party install.
+	if entry.Source != "" && !entry.Official && !strings.HasPrefix(entry.Source, "cache:") &&
 		!strings.HasPrefix(entry.Source, "bundled:") {
 		line += " from " + strconv.Quote(entry.Source)
 	}
@@ -1018,7 +1045,9 @@ func Describe(opts Options, name string) (string, error) {
 			fmt.Fprintf(&b, "%s\n", info.Description)
 		}
 		fmt.Fprintf(&b, "Entry: %s\n", info.Entry)
-		if info.Native {
+		if IsOfficialName(info.Name) {
+			b.WriteString("Official Library: reviewed and shipped with Tricks. Install it with a simple: tricks tiki install " + info.Name + "\n")
+		} else if info.Native {
 			b.WriteString("Native: yes — Go code in its go folder runs with your program. Installing it needs --allow-native.\n")
 		}
 		if lock, err := ReadLock(dir); err == nil {
@@ -1063,13 +1092,15 @@ func describeRegistry(opts Options, name string) (string, error) {
 	if lib.Docs != "" {
 		fmt.Fprintf(&b, "Docs: %s\n", lib.Docs)
 	}
-	if lib.Native {
+	if lib.Official {
+		b.WriteString("Official Library: reviewed and shipped with Tricks.\n")
+	} else if lib.Native {
 		b.WriteString("Native: yes — Go code that runs with your program. Installing it needs --allow-native.\n")
 	}
 	if len(lib.Keywords) > 0 {
 		fmt.Fprintf(&b, "Keywords: %s\n", strings.Join(lib.Keywords, ", "))
 	}
-	if lib.Native {
+	if lib.Native && !lib.Official {
 		fmt.Fprintf(&b, "Install it with: tricks tiki install %s --allow-native\n", lib.Name)
 	} else {
 		fmt.Fprintf(&b, "Install it with: tricks tiki install %s\n", lib.Name)
