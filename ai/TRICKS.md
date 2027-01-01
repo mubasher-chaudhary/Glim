@@ -464,6 +464,30 @@ start 8080
   compile errors. Shared top-level values used by routes are
   lock-guarded automatically (safe under concurrent requests).
 
+- Locking granularity: when a route touches shared top-level
+  values, the WHOLE route body runs under one lock, so a
+  multi-step update (read balance, add, save) is atomic against
+  other requests. Routes that touch no shared state run fully in
+  parallel with no lock.
+- Serving one HTML page: read it and give it, do not serve the
+  project folder (that would expose data files and source):
+  in the root route, `page = read file "index.html" or else "<h1>Missing</h1>"`
+  then `give html page`. Use `serve folder` only for a folder
+  that contains nothing but public assets.
+- Group fields become lower-case JSON keys: field `Balance`
+  serialises as "balance". There are no custom key names yet;
+  match the lower-case keys in your frontend.
+- `needs amount number` validates WHOLE numbers. For decimal
+  money, accept text and convert with `number from` in the
+  handler, or keep amounts in whole units (rupees, cents).
+- `use` lines are per file: every .trx file (including
+  *_test.trx) declares its own modules, even in one project.
+- Working directory: `tricks run <folder>` and `tricks test`
+  run the program INSIDE the project folder, so relative paths
+  like "account.json" and "index.html" resolve next to the .trx
+  files wherever you typed the command. A built .exe resolves
+  relative paths against wherever it is launched from.
+
 ### Concurrency (no use line needed; wait needs use time)
 ```tricks
 use time

@@ -37,7 +37,7 @@ type Options struct {
 	CacheRoot string    // defaults to <user cache>/Tricks; tests override it
 	GoPath    string    // defaults to FindGo(); tests override it
 	Timing    bool      // print elapsed time and cached/fresh to Stderr
-	WorkDir   string    // folder the program runs in; defaults to the caller's
+	WorkDir   string    // folder the program runs in; defaults to the project folder
 	Race      bool      // build with Go's race detector (tricks test)
 }
 
@@ -214,7 +214,18 @@ func runProject(proj *project, opts Options) (int, error) {
 	cmd.Stdin = opts.Stdin
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
+	// The program runs in its project folder, not the caller's
+	// folder, so relative file paths (account.json, index.html)
+	// resolve next to the .trx files no matter where tricks run
+	// was typed. An explicit WorkDir still wins.
 	cmd.Dir = opts.WorkDir
+	if cmd.Dir == "" {
+		if abs, err := filepath.Abs(proj.dir); err == nil {
+			cmd.Dir = abs
+		} else {
+			cmd.Dir = proj.dir
+		}
+	}
 	runErr := cmd.Run()
 
 	if opts.Timing {

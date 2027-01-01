@@ -70,7 +70,13 @@ start port
 - Responses: `give todos` (JSON), `give item, status 201`,
   `fail 404 "No todo with id [id]"`.
 - Shared state (`todos`, `next_id`) is lock-guarded automatically;
-  concurrent posts cannot lose a todo or reuse an id.
+  the whole route body runs under one lock, so concurrent posts
+  cannot lose a todo or reuse an id.
+- To serve an HTML page at `/`, read it in the route and
+  `give html page` (with an `or else` fallback). Never
+  `serve folder "."` — that would expose data files and source.
+- Group fields serialise to lower-case JSON keys (`Balance` ->
+  "balance"); match those keys in the frontend.
 - Port from environment: `get setting "PORT" or else "8080"` then
   `number from port_text or else 8080`, one `start port`.
 

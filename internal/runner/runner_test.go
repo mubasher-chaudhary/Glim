@@ -112,3 +112,33 @@ func TestRunMissingFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TestRunUsesProjectFolderAsWorkDir proves tricks run <folder>
+// runs the program inside the project folder: a relative file the
+// program writes lands next to the .trx files, not in the
+// caller's folder. (Found by an external review building a bank
+// app: account.json appeared in the parent folder.)
+func TestRunUsesProjectFolderAsWorkDir(t *testing.T) {
+	projDir := t.TempDir()
+	source := "use files\ntry\n    write \"saved\" to file \"data.txt\"\ncatch problem\n    say problem\n"
+	if err := os.WriteFile(filepath.Join(projDir, "main.trx"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code, err := Run(Options{
+		File:      projDir,
+		Stdout:    &stdout,
+		Stderr:    &stderr,
+		CacheRoot: filepath.Join(t.TempDir(), "cache"),
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("Run code=%d err=%v stderr=%s", code, err, stderr.String())
+	}
+	data, err := os.ReadFile(filepath.Join(projDir, "data.txt"))
+	if err != nil {
+		t.Fatalf("data.txt not written in project folder: %v", err)
+	}
+	if string(data) != "saved" {
+		t.Errorf("data.txt = %q, want saved", data)
+	}
+}
