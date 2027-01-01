@@ -65,10 +65,10 @@ func TestGenerateFailuresTryAndOrElse(t *testing.T) {
 	for _, want := range []string{
 		"func divide(a float64, b float64) (float64, error) {",
 		`return 0, errors.New("Cannot divide by zero")`,
-		"goto _glimCatch",
-		"problem := _glimProblem",
+		"goto _tricksCatch",
+		"problem := _tricksProblem",
 		"func() (float64, error) {",
-		"expectation failed in main.glim on line",
+		"expectation failed in main.trx on line",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
@@ -80,9 +80,9 @@ func TestGenerateAskAndConversions(t *testing.T) {
 	out := generate(t, phase4Program)
 	for _, want := range []string{
 		`"bufio"`,
-		"var glimInput = bufio.NewReader(os.Stdin)",
-		`glimAsk("Age? ")`,
-		"glimNumberFromText(",
+		"var tricksInput = bufio.NewReader(os.Stdin)",
+		`tricksAsk("Age? ")`,
+		"tricksNumberFromText(",
 		"strconv.Atoi",
 	} {
 		if !strings.Contains(out, want) {
@@ -123,7 +123,7 @@ say users[2].Score
 	out := generate(t, source)
 	for _, want := range []string{
 		`[]User{User{Name: "Ali", Score: 0}, User{Name: "Zain", Score: 0}}`,
-		"glimSetAt(users, 2,",
+		"tricksSetAt(users, 2,",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
@@ -133,7 +133,7 @@ say users[2].Score
 
 func TestGenerateRuntimeFailureOrElse(t *testing.T) {
 	out := generate(t, "capitals = [\"France\" = \"Paris\"]\nsay capitals[\"Spain\"] or else \"unknown\"\n")
-	if !strings.Contains(out, "glimMapAtErr(capitals, \"Spain\")") {
+	if !strings.Contains(out, "tricksMapAtErr(capitals, \"Spain\")") {
 		t.Errorf("generated Go:\n%s", out)
 	}
 }

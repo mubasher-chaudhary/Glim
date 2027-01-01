@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mubasher-chaudhary/Glim/internal/version"
+	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
 // testCacheRoot is shared across tests so Go's build cache stays
 // warm; program cache keys are content hashes, so sharing is safe.
 func testCacheRoot() string {
-	return filepath.Join(os.TempDir(), "glim-runner-test-cache")
+	return filepath.Join(os.TempDir(), "tricks-runner-test-cache")
 }
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -43,17 +43,17 @@ func requireGo(t *testing.T) string {
 func TestCacheKeyForFiles(t *testing.T) {
 	source := []byte("say \"hi\"\n")
 	// A single file keeps the original key exactly.
-	if got := CacheKeyForFiles("0.0.3", []FileSource{{Name: "main.glim", Source: source}}); got != CacheKey("0.0.3", source) {
+	if got := CacheKeyForFiles("0.0.3", []FileSource{{Name: "main.trx", Source: source}}); got != CacheKey("0.0.3", source) {
 		t.Errorf("single-file key changed: %s", got)
 	}
 	two := []FileSource{
-		{Name: "main.glim", Source: source},
-		{Name: "helpers.glim", Source: []byte("keep limit = 10\n")},
+		{Name: "main.trx", Source: source},
+		{Name: "helpers.trx", Source: []byte("keep limit = 10\n")},
 	}
 	key := CacheKeyForFiles("0.0.3", two)
 	changed := []FileSource{
-		{Name: "main.glim", Source: source},
-		{Name: "helpers.glim", Source: []byte("keep limit = 11\n")},
+		{Name: "main.trx", Source: source},
+		{Name: "helpers.trx", Source: []byte("keep limit = 11\n")},
 	}
 	if key == CacheKeyForFiles("0.0.3", changed) {
 		t.Error("changing a sibling file must change the cache key")
@@ -64,46 +64,46 @@ func TestCacheKeyForFiles(t *testing.T) {
 }
 
 func TestParseProjectInfo(t *testing.T) {
-	info, err := ParseProjectInfo("glim.info", []byte(
-		"-- my project\nname \"my-app\"\nversion \"1.0.0\"\nglim \"1\"\nentry \"main.glim\"\n"))
+	info, err := ParseProjectInfo("tricks.info", []byte(
+		"-- my project\nname \"my-app\"\nversion \"1.0.0\"\ntricks \"1\"\nentry \"main.trx\"\n"))
 	if err != nil {
 		t.Fatalf("ParseProjectInfo: %v", err)
 	}
-	if info.Name != "my-app" || info.Version != "1.0.0" || info.Glim != "1" || info.Entry != "main.glim" {
+	if info.Name != "my-app" || info.Version != "1.0.0" || info.Tricks != "1" || info.Entry != "main.trx" {
 		t.Errorf("info = %+v", info)
 	}
 	for _, bad := range []string{
 		"nam \"my-app\"\n",            // unknown key
 		"name \"a\"\nname \"b\"\n",    // duplicate
 		"name\n",                      // no value
-		"entry \"../outside.glim\"\n", // escapes the project
-		"entry \"main.txt\"\n",        // not a .glim file
+		"entry \"../outside.trx\"\n", // escapes the project
+		"entry \"main.txt\"\n",        // not a .trx file
 	} {
-		if _, err := ParseProjectInfo("glim.info", []byte(bad)); err == nil ||
+		if _, err := ParseProjectInfo("tricks.info", []byte(bad)); err == nil ||
 			!strings.Contains(err.Error(), "Fix:") {
 			t.Errorf("ParseProjectInfo(%q) err = %v, want friendly error", bad, err)
 		}
 	}
 }
 
-// TestRunMultiFileFolder: a folder target runs main.glim with its
+// TestRunMultiFileFolder: a folder target runs main.trx with its
 // sibling declaration files; check and show-go see the same
 // program.
 func TestRunMultiFileFolder(t *testing.T) {
 	goPath := requireGo(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"main.glim": "todos = [Todo Title \"one\"]\n" +
+		"main.trx": "todos = [Todo Title \"one\"]\n" +
 			"add Todo Title \"two\" to todos\n" +
 			"for todo in todos\n" +
 			"    say todo.Title\n" +
 			"say greeting\n",
-		"todos.glim": "keep greeting = \"hello from helpers\"\n" +
+		"todos.trx": "keep greeting = \"hello from helpers\"\n" +
 			"\n" +
 			"a Todo has\n" +
 			"    Title text\n" +
 			"    Done = no\n",
-		"todos_test.glim": "expect 1 = 2\n", // must not join the program
+		"todos_test.trx": "expect 1 = 2\n", // must not join the program
 	})
 	var stdout, stderr bytes.Buffer
 	code, err := Run(Options{
@@ -117,41 +117,41 @@ func TestRunMultiFileFolder(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", stdout.String(), want)
 	}
 	entry, err := CheckTarget(dir)
-	if err != nil || entry != filepath.Join(dir, "main.glim") {
+	if err != nil || entry != filepath.Join(dir, "main.trx") {
 		t.Errorf("CheckTarget = %q, %v", entry, err)
 	}
 	goSource, err := ShowGo(dir)
 	if err != nil || !strings.Contains(goSource, "type Todo struct") {
 		t.Errorf("ShowGo folder: %v\n%s", err, goSource)
 	}
-	// The same program through its main.glim path.
+	// The same program through its main.trx path.
 	stdout.Reset()
 	code, err = Run(Options{
-		File: filepath.Join(dir, "main.glim"), Stdout: &stdout, Stderr: &stderr,
+		File: filepath.Join(dir, "main.trx"), Stdout: &stdout, Stderr: &stderr,
 		CacheRoot: testCacheRoot(), GoPath: goPath,
 	})
 	if err != nil || code != 0 || !strings.Contains(stdout.String(), "hello from helpers") {
-		t.Errorf("Run main.glim: code %d err %v stdout %q", code, err, stdout.String())
+		t.Errorf("Run main.trx: code %d err %v stdout %q", code, err, stdout.String())
 	}
 }
 
 // TestRunStandaloneFileIgnoresSiblings: a named file that is not
-// main.glim or the glim.info entry runs on its own, so standalone
+// main.trx or the tricks.info entry runs on its own, so standalone
 // examples in one folder do not pull each other in.
 func TestRunStandaloneFileIgnoresSiblings(t *testing.T) {
 	goPath := requireGo(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"hello.glim": "say \"hello alone\"\n",
-		"other.glim": "say \"other top level\"\n",
+		"hello.trx": "say \"hello alone\"\n",
+		"other.trx": "say \"other top level\"\n",
 	})
 	var stdout bytes.Buffer
 	code, err := Run(Options{
-		File: filepath.Join(dir, "hello.glim"), Stdout: &stdout,
+		File: filepath.Join(dir, "hello.trx"), Stdout: &stdout,
 		CacheRoot: testCacheRoot(), GoPath: goPath,
 	})
 	if err != nil || code != 0 || stdout.String() != "hello alone\n" {
-		t.Errorf("Run hello.glim: code %d err %v stdout %q", code, err, stdout.String())
+		t.Errorf("Run hello.trx: code %d err %v stdout %q", code, err, stdout.String())
 	}
 }
 
@@ -160,31 +160,31 @@ func TestRunStandaloneFileIgnoresSiblings(t *testing.T) {
 func TestNonEntryTopLevelStatementIsFriendlyError(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"main.glim":    "say \"main\"\n",
-		"helpers.glim": "say \"oops\"\n",
+		"main.trx":    "say \"main\"\n",
+		"helpers.trx": "say \"oops\"\n",
 	})
 	err := CheckFile(dir)
-	if err == nil || !strings.Contains(err.Error(), "helpers.glim") ||
+	if err == nil || !strings.Contains(err.Error(), "helpers.trx") ||
 		!strings.Contains(err.Error(), "not the entry file") ||
-		!strings.Contains(err.Error(), "Move it into main.glim") {
-		t.Fatalf("err = %v, want friendly non-entry error naming helpers.glim", err)
+		!strings.Contains(err.Error(), "Move it into main.trx") {
+		t.Fatalf("err = %v, want friendly non-entry error naming helpers.trx", err)
 	}
 }
 
-// TestGlimInfoEntryAndBuildName: glim.info chooses the entry file
+// TestTricksInfoEntryAndBuildName: tricks.info chooses the entry file
 // and the built program's name.
-func TestGlimInfoEntryAndBuildName(t *testing.T) {
+func TestTricksInfoEntryAndBuildName(t *testing.T) {
 	goPath := requireGo(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"glim.info":  "name \"my-app\"\nversion \"1.0.0\"\nglim \"1\"\nentry \"app.glim\"\n",
-		"app.glim":   "say greeting\n",
-		"words.glim": "keep greeting = \"from app entry\"\n",
-		"main.glim":  "say \"not the entry\"\n",
+		"tricks.info":  "name \"my-app\"\nversion \"1.0.0\"\ntricks \"1\"\nentry \"app.trx\"\n",
+		"app.trx":   "say greeting\n",
+		"words.trx": "keep greeting = \"from app entry\"\n",
+		"main.trx":  "say \"not the entry\"\n",
 	})
-	// main.glim is a sibling here and holds a top-level statement,
+	// main.trx is a sibling here and holds a top-level statement,
 	// which the rule rejects: remove it and the program is clean.
-	if err := os.Remove(filepath.Join(dir, "main.glim")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "main.trx")); err != nil {
 		t.Fatal(err)
 	}
 	var stdout bytes.Buffer
@@ -192,7 +192,7 @@ func TestGlimInfoEntryAndBuildName(t *testing.T) {
 		File: dir, Stdout: &stdout, CacheRoot: testCacheRoot(), GoPath: goPath,
 	})
 	if err != nil || code != 0 || stdout.String() != "from app entry\n" {
-		t.Fatalf("Run folder with glim.info entry: code %d err %v stdout %q", code, err, stdout.String())
+		t.Fatalf("Run folder with tricks.info entry: code %d err %v stdout %q", code, err, stdout.String())
 	}
 	exePath, err := Build(dir, BuildOptions{GoPath: goPath, CacheRoot: testCacheRoot()})
 	if err != nil {
@@ -221,15 +221,15 @@ func TestNewProject(t *testing.T) {
 	if err != nil || path != dir {
 		t.Fatalf("NewProject: %q %v", path, err)
 	}
-	for _, name := range []string{"main.glim", "glim.info"} {
+	for _, name := range []string{"main.trx", "tricks.info"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("starter %s missing: %v", name, err)
 		}
 	}
-	infoContent, _ := os.ReadFile(filepath.Join(dir, "glim.info"))
+	infoContent, _ := os.ReadFile(filepath.Join(dir, "tricks.info"))
 	if !strings.Contains(string(infoContent), `name "my-app"`) ||
-		!strings.Contains(string(infoContent), `glim "`+version.Version+`"`) {
-		t.Errorf("glim.info =\n%s", infoContent)
+		!strings.Contains(string(infoContent), `tricks "`+version.Version+`"`) {
+		t.Errorf("tricks.info =\n%s", infoContent)
 	}
 	var stdout bytes.Buffer
 	code, err := Run(Options{
@@ -256,19 +256,19 @@ func TestNewProject(t *testing.T) {
 	}
 }
 
-// TestTestCommandPassAndFail: glim test runs each *_test.glim with
-// the declaration files available and main.glim left out; expect
+// TestTestCommandPassAndFail: tricks test runs each *_test.trx with
+// the declaration files available and main.trx left out; expect
 // failures name their file and line.
 func TestTestCommandPassAndFail(t *testing.T) {
 	goPath := requireGo(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"main.glim":  "say \"program itself must not run in tests\"\n",
-		"todos.glim": "a Todo has\n    Title text\n    Done = no\n\nto make_todo title text returns Todo\n    give Todo Title title\n",
-		"todos_test.glim": "todo = make_todo \"one\"\n" +
+		"main.trx":  "say \"program itself must not run in tests\"\n",
+		"todos.trx": "a Todo has\n    Title text\n    Done = no\n\nto make_todo title text returns Todo\n    give Todo Title title\n",
+		"todos_test.trx": "todo = make_todo \"one\"\n" +
 			"expect todo.Title = \"one\"\n" +
 			"expect todo.Done = no\n",
-		"broken_test.glim": "expect 1 = 2\n",
+		"broken_test.trx": "expect 1 = 2\n",
 	})
 	var stdout bytes.Buffer
 	passed, failed, err := Test(dir, TestOptions{
@@ -282,9 +282,9 @@ func TestTestCommandPassAndFail(t *testing.T) {
 	}
 	out := stdout.String()
 	for _, want := range []string{
-		"PASS " + filepath.Join(dir, "todos_test.glim"),
-		"FAIL " + filepath.Join(dir, "broken_test.glim"),
-		"expectation failed in " + filepath.Join(dir, "broken_test.glim") + " on line 1",
+		"PASS " + filepath.Join(dir, "todos_test.trx"),
+		"FAIL " + filepath.Join(dir, "broken_test.trx"),
+		"expectation failed in " + filepath.Join(dir, "broken_test.trx") + " on line 1",
 		"1 passed, 1 failed",
 	} {
 		if !strings.Contains(out, want) {
@@ -292,11 +292,11 @@ func TestTestCommandPassAndFail(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "program itself") {
-		t.Errorf("main.glim ran during tests:\n%s", out)
+		t.Errorf("main.trx ran during tests:\n%s", out)
 	}
 	// No test files is a friendly setup error.
 	empty := t.TempDir()
-	writeFiles(t, empty, map[string]string{"main.glim": "say \"hi\"\n"})
+	writeFiles(t, empty, map[string]string{"main.trx": "say \"hi\"\n"})
 	if _, _, err := Test(empty, TestOptions{GoPath: goPath, CacheRoot: testCacheRoot()}); err == nil ||
 		!strings.Contains(err.Error(), "no test files") {
 		t.Errorf("Test empty err = %v, want no-test-files error", err)

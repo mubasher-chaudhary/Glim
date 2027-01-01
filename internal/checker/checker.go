@@ -1,8 +1,8 @@
-// Package checker is Glim's strict type checker (spec 3.11).
+// Package checker is Tricks's strict type checker (spec 3.11).
 //
 // It walks the parsed program with block scopes, gives every
 // expression a type, and reports mistakes in the friendly
-// Where/What/Fix format at the exact .glim line. The results in
+// Where/What/Fix format at the exact .trx line. The results in
 // Info are what the code generator uses, so generated Go always
 // matches the types the checker proved.
 //
@@ -27,11 +27,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
-// Kind identifies a Glim type.
+// Kind identifies a Tricks type.
 type Kind int
 
 const (
@@ -49,7 +49,7 @@ const (
 	Channel // a channel; Elem is the element type; Go chan T
 )
 
-// Type is one Glim type. Elem is the list element type or the map
+// Type is one Tricks type. Elem is the list element type or the map
 // value type; Key is the map key type; Name is the group name.
 type Type struct {
 	Kind Kind
@@ -66,7 +66,7 @@ func mapOf(key, value Type) Type { return Type{Kind: Map, Key: &key, Elem: &valu
 
 func groupType(name string) Type { return Type{Kind: Group, Name: name} }
 
-// String names the type the way Glim writes it, for error messages.
+// String names the type the way Tricks writes it, for error messages.
 func (t Type) String() string {
 	switch t.Kind {
 	case Number:
@@ -95,7 +95,7 @@ func (t Type) String() string {
 	return "unknown"
 }
 
-// GoType is the Go type this Glim type compiles to.
+// GoType is the Go type this Tricks type compiles to.
 func (t Type) GoType() string {
 	switch t.Kind {
 	case Number:
@@ -142,7 +142,7 @@ func equalTypes(a, b Type) bool {
 
 // Info is what the checker learned, for the code generator.
 type Info struct {
-	// File is the .glim file name, for runtime messages.
+	// File is the .trx file name, for runtime messages.
 	File string
 	// ExprTypes is the type of every expression in the program.
 	ExprTypes map[parser.Expression]Type
@@ -198,7 +198,7 @@ type Info struct {
 
 	// Phase 5: web and concurrency.
 	// Warnings are non-fatal diagnostics (spec 6.4), printed by
-	// glim check.
+	// tricks check.
 	Warnings []Warning
 	// SharedVars names top-level variables that routes, background
 	// or together blocks touch; the generator guards them with a
@@ -576,7 +576,7 @@ func (c *checker) checkStatement(stmt parser.Statement, s *scope) error {
 	case *parser.RemoveStatement:
 		return c.checkRemove(st, s)
 	}
-	return fmt.Errorf("glim bug: checker does not know statement type %T", stmt)
+	return fmt.Errorf("tricks bug: checker does not know statement type %T", stmt)
 }
 
 func (c *checker) checkLoopBody(body []parser.Statement, s *scope) error {
@@ -1224,7 +1224,7 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 	case *parser.ModulePhrase:
 		return c.checkModulePhrase(e, s)
 	}
-	return exprResult{}, fmt.Errorf("glim bug: checker does not know expression type %T", expr)
+	return exprResult{}, fmt.Errorf("tricks bug: checker does not know expression type %T", expr)
 }
 
 func (c *checker) checkUnary(e *parser.Unary, s *scope) (exprResult, error) {
@@ -1397,7 +1397,7 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 				other = left.typ
 			}
 			return exprResult{}, c.errorExpr(e,
-				fmt.Sprintf("Text cannot be added to %s. Glim never converts values automatically.", other),
+				fmt.Sprintf("Text cannot be added to %s. Tricks never converts values automatically.", other),
 				"Put the value inside the text instead, like: say \"Age: [age]\"")
 		}
 		result, err := c.numericResult(e.Op, left, right, e)
@@ -1451,7 +1451,7 @@ func (c *checker) checkBinary(e *parser.Binary, s *scope) (exprResult, error) {
 		}
 		return c.record(e, exprResult{typ: simple(Number), plainNumber: left.plainNumber && right.plainNumber}), nil
 	}
-	return exprResult{}, fmt.Errorf("glim bug: unknown operator %q", e.Op)
+	return exprResult{}, fmt.Errorf("tricks bug: unknown operator %q", e.Op)
 }
 
 func (c *checker) checkContains(e *parser.Binary, left, right exprResult) (exprResult, error) {

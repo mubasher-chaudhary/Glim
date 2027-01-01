@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 type position struct {
@@ -69,9 +69,9 @@ func (s *Server) publishDiagnostics(changed *document) {
 	}
 }
 
-// checkProject mirrors the runner's project rules: main.glim (or a
-// test file) is the entry and sibling .glim files join it; any
-// other file is checked on its own unless a main.glim beside it
+// checkProject mirrors the runner's project rules: main.trx (or a
+// test file) is the entry and sibling .trx files join it; any
+// other file is checked on its own unless a main.trx beside it
 // makes it a sibling of that program. Open documents overlay the
 // files on disk.
 func (s *Server) checkProject(changed *document) *checkResult {
@@ -97,12 +97,12 @@ func (s *Server) checkProject(changed *document) *checkResult {
 	}
 
 	base := filepath.Base(changed.path)
-	mainPath := filepath.Join(dir, "main.glim")
+	mainPath := filepath.Join(dir, "main.trx")
 	_, mainExists := read(mainPath)
 	entryPath := changed.path
 	includeSiblings := false
 	switch {
-	case base == "main.glim" || strings.HasSuffix(base, "_test.glim"):
+	case base == "main.trx" || strings.HasSuffix(base, "_test.trx"):
 		includeSiblings = true
 	case mainExists:
 		entryPath = mainPath
@@ -116,14 +116,14 @@ func (s *Server) checkProject(changed *document) *checkResult {
 		var siblings []string
 		seen := map[string]bool{entryPath: true}
 		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".glim") {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".trx") {
 				continue
 			}
 			path := filepath.Join(dir, entry.Name())
-			if seen[path] || strings.HasSuffix(entry.Name(), "_test.glim") {
+			if seen[path] || strings.HasSuffix(entry.Name(), "_test.trx") {
 				continue
 			}
-			if strings.HasSuffix(filepath.Base(entryPath), "_test.glim") && path == mainPath {
+			if strings.HasSuffix(filepath.Base(entryPath), "_test.trx") && path == mainPath {
 				continue
 			}
 			seen[path] = true
@@ -131,8 +131,8 @@ func (s *Server) checkProject(changed *document) *checkResult {
 		}
 		// Open siblings not yet saved to disk still join.
 		for path := range overlay {
-			if !seen[path] && strings.HasSuffix(path, ".glim") &&
-				!strings.HasSuffix(path, "_test.glim") {
+			if !seen[path] && strings.HasSuffix(path, ".trx") &&
+				!strings.HasSuffix(path, "_test.trx") {
 				seen[path] = true
 				siblings = append(siblings, path)
 			}
@@ -245,7 +245,7 @@ func (r *checkResult) addError(err error, file, text string) {
 	}
 	r.diags[file] = append(r.diags[file], diagnostic{
 		Range:    lspRange{Start: position{0, 0}, End: position{0, 1}},
-		Severity: 1, Source: "glim", Message: err.Error(),
+		Severity: 1, Source: "tricks", Message: err.Error(),
 	})
 }
 
@@ -283,7 +283,7 @@ func makeDiagnostic(text string, line, column, severity int, what, fix string) d
 			Start: position{line - 1, start},
 			End:   position{line - 1, end},
 		},
-		Severity: severity, Source: "glim", Message: message,
+		Severity: severity, Source: "tricks", Message: message,
 	}
 }
 

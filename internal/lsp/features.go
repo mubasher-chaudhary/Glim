@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/format"
+	"github.com/mubasher-chaudhary/Tricks/internal/format"
 )
 
 // Editor features beyond diagnostics: completion, hover,
@@ -116,7 +116,7 @@ var keywords = []struct{ word, help string }{
 	{"send", "send puts a value into a channel: send \"hi\" to inbox"},
 	{"receive", "receive takes a value from a channel"},
 	{"ask", "ask reads a line the user types: name = ask \"Your name?\""},
-	{"expect", "expect checks a yes/no value in a *_test.glim file"},
+	{"expect", "expect checks a yes/no value in a *_test.trx file"},
 	{"add", "add puts a value into a list or adds to a number"},
 	{"subtract", "subtract takes a value away from a number"},
 	{"remove", "remove takes a value out of a list or map"},
@@ -139,7 +139,7 @@ var snippets = []struct{ label, detail, insert string }{
 	{"for each", "list loop", "for ${1:item} in ${2:items}\n    say ${1:item}${0}"},
 	{"if else", "decision", "if ${1:condition}\n    say \"${2:yes}\"\nelse\n    say \"${3:no}\"${0}"},
 	{"try catch", "handle a failure", "try\n    ${1:risky_call}\ncatch problem\n    say \"Something went wrong: [problem]\"${0}"},
-	{"web server", "use web + start", "use web\n\nget \"/\"\n    give \"Hello from Glim!\"\n\nstart 8080${0}"},
+	{"web server", "use web + start", "use web\n\nget \"/\"\n    give \"Hello from Tricks!\"\n\nstart 8080${0}"},
 }
 
 type completionItem struct {
@@ -301,7 +301,7 @@ func (s *Server) hover(raw json.RawMessage) any {
 	}
 	if result != nil && result.info != nil {
 		if sig, ok := result.info.Tasks[word]; ok {
-			text := "```glim\n" + sig.Signature() + "\n```"
+			text := "```tricks\n" + sig.Signature() + "\n```"
 			if sig.CanFail {
 				text += "\n\nThis task can fail: handle it with try or or else."
 			}
@@ -309,7 +309,7 @@ func (s *Server) hover(raw json.RawMessage) any {
 		}
 		if group, ok := result.info.Groups[word]; ok {
 			var b strings.Builder
-			b.WriteString("```glim\na " + word + " has\n")
+			b.WriteString("```tricks\na " + word + " has\n")
 			for _, field := range group.Fields {
 				b.WriteString("    " + field.Name + " " + field.Type.String() + "\n")
 			}
@@ -317,11 +317,11 @@ func (s *Server) hover(raw json.RawMessage) any {
 			return hover(b.String())
 		}
 		if typ, ok := result.info.GlobalTypes[word]; ok {
-			return hover("```glim\n" + word + " " + typ.String() + "\n```")
+			return hover("```tricks\n" + word + " " + typ.String() + "\n```")
 		}
 		for groupName, methods := range result.info.Methods {
 			if sig, ok := methods[word]; ok {
-				return hover("```glim\n" + sig.Signature() + "\n```\n\nMethod of " + groupName + ".")
+				return hover("```tricks\n" + sig.Signature() + "\n```\n\nMethod of " + groupName + ".")
 			}
 		}
 	}

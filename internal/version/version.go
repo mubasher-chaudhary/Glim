@@ -1,6 +1,6 @@
-// Package version holds the Glim version. Release builds override it
-// with -ldflags "-X github.com/mubasher-chaudhary/Glim/internal/version.Version=<version>".
+// Package version holds the Tricks version. Release builds override it
+// with -ldflags "-X github.com/mubasher-chaudhary/Tricks/internal/version.Version=<version>".
 package version
 
-// Version is the current Glim version. It increases with every phase.
-var Version = "0.1.0"
+// Version is the current Tricks version. It increases with every phase.
+var Version = "0.2.0"

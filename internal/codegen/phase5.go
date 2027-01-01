@@ -9,23 +9,23 @@
 //	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
 //	    title := r.URL.Query().Get("title")
 //	    if title == "" {
-//	        glimWebErrorJSON(w, 400, "title is required")
+//	        tricksWebErrorJSON(w, 400, "title is required")
 //	        return
 //	    }
-//	    _glimMu.Lock()
-//	    defer _glimMu.Unlock()
+//	    _tricksMu.Lock()
+//	    defer _tricksMu.Unlock()
 //	    ...
-//	    glimWebJSON(w, 201, item)
+//	    tricksWebJSON(w, 201, item)
 //	    return
 //	})
 //
-// The handler parameters are named _glimResponse and
-// _glimRequest in the generated code so a route variable called
+// The handler parameters are named _tricksResponse and
+// _tricksRequest in the generated code so a route variable called
 // w or r can never collide with them.
 //
 // Shared state: when the checker marked a route (or the before
 // block) as touching shared top-level values, the whole handler
-// body holds _glimMu. That makes a read-modify-write across
+// body holds _tricksMu. That makes a read-modify-write across
 // several lines — read next_id, add the todo, add 1 to next_id —
 // atomic against other requests, which is what the Todo API
 // under load needs. The price is that requests touching shared
@@ -37,8 +37,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // locksOwnBody reports whether a statement generates its own
@@ -72,7 +72,7 @@ func (g *generator) phase5Statement(b *strings.Builder, stmt parser.Statement, l
 		return true, g.serveStatement(b, s, level)
 	case *parser.RedirectStatement:
 		if g.inConcurrency() || !g.inRoute {
-			return true, fmt.Errorf("glim bug: redirect outside a route reached codegen")
+			return true, fmt.Errorf("tricks bug: redirect outside a route reached codegen")
 		}
 		target, err := g.compileExpr(s.Target)
 		if err != nil {
@@ -90,7 +90,7 @@ func (g *generator) phase5Statement(b *strings.Builder, stmt parser.Statement, l
 	return false, nil
 }
 
-// goPattern turns a Glim route into a Go 1.22 mux pattern:
+// goPattern turns a Tricks route into a Go 1.22 mux pattern:
 // get "/users/[id]" -> "GET /users/{id}", get "/" -> "GET /{$}".
 func goPattern(route *parser.RouteStatement) string {
 	method := strings.ToUpper(route.Method)
@@ -111,13 +111,13 @@ func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatem
 	g.needsHTTP = true
 	savedWriter, savedRequest, savedInRoute := g.routeWriter, g.routeRequest, g.inRoute
 	savedLockHeld := g.lockHeld
-	g.routeWriter, g.routeRequest, g.inRoute = "_glimResponse", "_glimRequest", true
+	g.routeWriter, g.routeRequest, g.inRoute = "_tricksResponse", "_tricksRequest", true
 	defer func() {
 		g.routeWriter, g.routeRequest, g.inRoute = savedWriter, savedRequest, savedInRoute
 		g.lockHeld = savedLockHeld
 	}()
 
-	g.line(b, level, fmt.Sprintf("_glimMux.HandleFunc(%q, func(%s http.ResponseWriter, %s *http.Request) {",
+	g.line(b, level, fmt.Sprintf("_tricksMux.HandleFunc(%q, func(%s http.ResponseWriter, %s *http.Request) {",
 		goPattern(route), g.routeWriter, g.routeRequest))
 	bodyLevel := level + 1
 
@@ -130,16 +130,16 @@ func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatem
 		}
 	}
 	if routeUsesBody(route, g.beforeStmt) {
-		g.line(b, bodyLevel, "var _glimBody []byte")
-		g.line(b, bodyLevel, "_glimBodyRead := false")
+		g.line(b, bodyLevel, "var _tricksBody []byte")
+		g.line(b, bodyLevel, "_tricksBodyRead := false")
 	}
 
 	lock := g.info.StatementShared[route] ||
 		(g.beforeStmt != nil && g.info.StatementShared[g.beforeStmt])
 	if lock {
 		g.needsSync = true
-		g.line(b, bodyLevel, "_glimMu.Lock()")
-		g.line(b, bodyLevel, "defer _glimMu.Unlock()")
+		g.line(b, bodyLevel, "_tricksMu.Lock()")
+		g.line(b, bodyLevel, "defer _tricksMu.Unlock()")
 		g.lockHeld = true
 	}
 
@@ -173,12 +173,12 @@ func (g *generator) routeStatement(b *strings.Builder, route *parser.RouteStatem
 // input, answering 400 without running the route when it is
 // missing, empty or the wrong type.
 func (g *generator) needsInput(b *strings.Builder, route *parser.RouteStatement, need parser.NeedDecl, level int) error {
-	g.useHelper("glimWebErrorJSON")
+	g.useHelper("tricksWebErrorJSON")
 	name := goName(need.Name)
-	raw := "_glimNeeds_" + need.Name
+	raw := "_tricksNeeds_" + need.Name
 	query := fmt.Sprintf("%s.URL.Query().Get(%q)", g.routeRequest, need.Name)
 	reject := func(message string) {
-		g.line(b, level+1, fmt.Sprintf("glimWebErrorJSON(%s, 400, %q)", g.routeWriter, message))
+		g.line(b, level+1, fmt.Sprintf("tricksWebErrorJSON(%s, 400, %q)", g.routeWriter, message))
 		g.line(b, level+1, "return")
 		g.line(b, level, "}")
 	}
@@ -195,17 +195,17 @@ func (g *generator) needsInput(b *strings.Builder, route *parser.RouteStatement,
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be a whole number")
 	case "decimal":
-		g.useHelper("glimNeedsDecimal")
+		g.useHelper("tricksNeedsDecimal")
 		errVar := g.errTemp()
 		g.line(b, level, fmt.Sprintf("%s := %s", raw, query))
-		g.line(b, level, fmt.Sprintf("%s, %s := glimNeedsDecimal(%s)", name, errVar, raw))
+		g.line(b, level, fmt.Sprintf("%s, %s := tricksNeedsDecimal(%s)", name, errVar, raw))
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be a decimal number")
 	case "bool":
-		g.useHelper("glimNeedsBool")
+		g.useHelper("tricksNeedsBool")
 		errVar := g.errTemp()
 		g.line(b, level, fmt.Sprintf("%s := %s", raw, query))
-		g.line(b, level, fmt.Sprintf("%s, %s := glimNeedsBool(%s)", name, errVar, raw))
+		g.line(b, level, fmt.Sprintf("%s, %s := tricksNeedsBool(%s)", name, errVar, raw))
 		g.line(b, level, fmt.Sprintf("if %s == \"\" || %s != nil {", raw, errVar))
 		reject(need.Name + " must be yes or no")
 	}
@@ -423,8 +423,8 @@ func (g *generator) routeGive(b *strings.Builder, s *parser.GiveStatement, level
 			return err
 		}
 		g.emitPrelude(b, level, prelude)
-		g.useHelper("glimWebHTML")
-		g.line(b, level, fmt.Sprintf("glimWebHTML(%s, %d, %s)", g.routeWriter, status, code))
+		g.useHelper("tricksWebHTML")
+		g.line(b, level, fmt.Sprintf("tricksWebHTML(%s, %d, %s)", g.routeWriter, status, code))
 		g.line(b, level, "return")
 		return nil
 	}
@@ -434,11 +434,11 @@ func (g *generator) routeGive(b *strings.Builder, s *parser.GiveStatement, level
 	}
 	g.emitPrelude(b, level, value.prelude)
 	if s.Format == "json" || g.info.ExprTypes[s.Value].Kind != checker.Text {
-		g.useHelper("glimWebJSON")
-		g.line(b, level, fmt.Sprintf("glimWebJSON(%s, %d, %s)", g.routeWriter, status, value.code))
+		g.useHelper("tricksWebJSON")
+		g.line(b, level, fmt.Sprintf("tricksWebJSON(%s, %d, %s)", g.routeWriter, status, value.code))
 	} else {
-		g.useHelper("glimWebText")
-		g.line(b, level, fmt.Sprintf("glimWebText(%s, %d, %s)", g.routeWriter, status, value.code))
+		g.useHelper("tricksWebText")
+		g.line(b, level, fmt.Sprintf("tricksWebText(%s, %d, %s)", g.routeWriter, status, value.code))
 	}
 	g.line(b, level, "return")
 	return nil
@@ -475,8 +475,8 @@ func (g *generator) htmlValue(expr parser.Expression) (string, []string, error) 
 		switch typ.Kind {
 		case checker.Text:
 		case checker.Time:
-			g.useHelper("glimTimeText")
-			code = fmt.Sprintf("glimTimeText(%s)", code)
+			g.useHelper("tricksTimeText")
+			code = fmt.Sprintf("tricksTimeText(%s)", code)
 		default:
 			g.needsFmt = true
 			code = fmt.Sprintf("fmt.Sprint(%s)", code)
@@ -505,15 +505,15 @@ func (g *generator) serveStatement(b *strings.Builder, s *parser.ServeStatement,
 	g.needsHTTP = true
 	if literal, ok := plainTextLiteral(s.At); ok {
 		if literal == "/" {
-			g.line(b, level, fmt.Sprintf("_glimMux.Handle(\"/\", http.FileServer(http.Dir(%s)))", folder.code))
+			g.line(b, level, fmt.Sprintf("_tricksMux.Handle(\"/\", http.FileServer(http.Dir(%s)))", folder.code))
 		} else {
-			g.line(b, level, fmt.Sprintf("_glimMux.Handle(%q, http.StripPrefix(%q, http.FileServer(http.Dir(%s))))",
+			g.line(b, level, fmt.Sprintf("_tricksMux.Handle(%q, http.StripPrefix(%q, http.FileServer(http.Dir(%s))))",
 				literal+"/", literal, folder.code))
 		}
 		return nil
 	}
-	g.useHelper("glimServe")
-	g.line(b, level, fmt.Sprintf("glimServe(_glimMux, %s, %s)", folder.code, at.code))
+	g.useHelper("tricksServe")
+	g.line(b, level, fmt.Sprintf("tricksServe(_tricksMux, %s, %s)", folder.code, at.code))
 	return nil
 }
 
@@ -547,9 +547,9 @@ func (g *generator) startStatement(b *strings.Builder, s *parser.StartStatement,
 	g.line(b, level+1, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — port %%d is not a real port. Ports run from 1 to 65535.\\nFix: start on a port like 8080.\\n\", %s)", portCode))
 	g.line(b, level+1, "os.Exit(1)")
 	g.line(b, level, "}")
-	g.line(b, level, fmt.Sprintf("fmt.Printf(\"Glim web server listening on http://localhost:%%d\\n\", %s)", portCode))
+	g.line(b, level, fmt.Sprintf("fmt.Printf(\"Tricks web server listening on http://localhost:%%d\\n\", %s)", portCode))
 	errVar := g.errTemp()
-	g.line(b, level, fmt.Sprintf("if %s := http.ListenAndServe(fmt.Sprintf(\":%%d\", %s), _glimMux); %s != nil {",
+	g.line(b, level, fmt.Sprintf("if %s := http.ListenAndServe(fmt.Sprintf(\":%%d\", %s), _tricksMux); %s != nil {",
 		errVar, portCode, errVar))
 	g.line(b, level+1, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — could not start the web server on port %%d: %%v\\nFix: another program may already be using that port. Stop it, or start on a different port, like start 9090.\\n\", %s, %s)",
 		portCode, errVar))
@@ -561,7 +561,7 @@ func (g *generator) startStatement(b *strings.Builder, s *parser.StartStatement,
 // webHelper generates param/query/header/body reads.
 func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
 	if g.inConcurrency() || !g.inRoute {
-		return compiled{}, fmt.Errorf("glim bug: request helper outside a route reached codegen")
+		return compiled{}, fmt.Errorf("tricks bug: request helper outside a route reached codegen")
 	}
 	switch e.Kind {
 	case "param":
@@ -585,9 +585,9 @@ func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
 		if err != nil {
 			return compiled{}, err
 		}
-		g.useHelper("glimBodyAs")
+		g.useHelper("tricksBodyAs")
 		result, err := g.fallibleValue(compiled{prelude: protoPrelude},
-			fmt.Sprintf("glimBodyAs(%s, &_glimBody, &_glimBodyRead, %s)",
+			fmt.Sprintf("tricksBodyAs(%s, &_tricksBody, &_tricksBodyRead, %s)",
 				g.routeRequest, prototype))
 		if err != nil {
 			return compiled{}, err
@@ -602,29 +602,29 @@ func (g *generator) webHelper(e *parser.WebHelperExpr) (compiled, error) {
 		}
 		return result, nil
 	}
-	return compiled{}, fmt.Errorf("glim bug: unknown web helper %q", e.Kind)
+	return compiled{}, fmt.Errorf("tricks bug: unknown web helper %q", e.Kind)
 }
 
 // Web runtime helpers, added to the shared helper table.
 func init() {
-	helperCode["glimWebError"] = `// glimWebError is a failure with an HTTP status, from
+	helperCode["tricksWebError"] = `// tricksWebError is a failure with an HTTP status, from
 // fail 404 "Not found" in a route or a task a route calls.
-type glimWebError struct {
+type tricksWebError struct {
 	Status  int
 	Message string
 }
 
-func (e *glimWebError) Error() string {
+func (e *tricksWebError) Error() string {
 	return e.Message
 }
 `
-	helperCode["glimWebJSON"] = `// glimWebJSON answers a request with a json value. The value is
+	helperCode["tricksWebJSON"] = `// tricksWebJSON answers a request with a json value. The value is
 // encoded before anything is written, so an encoding failure can
 // still answer a clean 500 instead of half a reply.
-func glimWebJSON(w http.ResponseWriter, status int, value any) {
+func tricksWebJSON(w http.ResponseWriter, status int, value any) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		glimWebErrorJSON(w, 500, "could not turn the answer into json")
+		tricksWebErrorJSON(w, 500, "could not turn the answer into json")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -632,66 +632,66 @@ func glimWebJSON(w http.ResponseWriter, status int, value any) {
 	fmt.Fprintln(w, string(data))
 }
 `
-	helperCode["glimWebText"] = `// glimWebText answers a request with plain text.
-func glimWebText(w http.ResponseWriter, status int, text string) {
+	helperCode["tricksWebText"] = `// tricksWebText answers a request with plain text.
+func tricksWebText(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprint(w, text)
 }
 `
-	helperCode["glimWebHTML"] = `// glimWebHTML answers a request with an html page.
-func glimWebHTML(w http.ResponseWriter, status int, page string) {
+	helperCode["tricksWebHTML"] = `// tricksWebHTML answers a request with an html page.
+func tricksWebHTML(w http.ResponseWriter, status int, page string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprint(w, page)
 }
 `
-	helperCode["glimWebErrorJSON"] = `// glimWebErrorJSON answers a request with a json error:
+	helperCode["tricksWebErrorJSON"] = `// tricksWebErrorJSON answers a request with a json error:
 // {"error": "message"} with the given status.
-func glimWebErrorJSON(w http.ResponseWriter, status int, message string) {
+func tricksWebErrorJSON(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	data, _ := json.Marshal(map[string]any{"error": message})
 	fmt.Fprintln(w, string(data))
 }
 `
-	helperCode["glimWebErrorResponse"] = `// glimWebErrorResponse answers an unhandled route failure: the
+	helperCode["tricksWebErrorResponse"] = `// tricksWebErrorResponse answers an unhandled route failure: the
 // fail status when there is one, otherwise 500. The server keeps
 // running either way.
-func glimWebErrorResponse(w http.ResponseWriter, err error) {
-	var webError *glimWebError
+func tricksWebErrorResponse(w http.ResponseWriter, err error) {
+	var webError *tricksWebError
 	if errors.As(err, &webError) {
-		glimWebErrorJSON(w, webError.Status, webError.Message)
+		tricksWebErrorJSON(w, webError.Status, webError.Message)
 		return
 	}
-	glimWebErrorJSON(w, 500, err.Error())
+	tricksWebErrorJSON(w, 500, err.Error())
 }
 `
-	helperCode["glimBodyAs"] = `// glimBodyAs reads the request body once (later reads reuse the
+	helperCode["tricksBodyAs"] = `// tricksBodyAs reads the request body once (later reads reuse the
 // cached bytes) and decodes it as json into the prototype's type.
 // A body that is not that json fails with status 400.
-func glimBodyAs[T any](r *http.Request, cache *[]byte, read *bool, prototype T) (T, error) {
+func tricksBodyAs[T any](r *http.Request, cache *[]byte, read *bool, prototype T) (T, error) {
 	if !*read {
 		*read = true
 		data, err := io.ReadAll(io.LimitReader(r.Body, 10<<20))
 		if err != nil {
-			return prototype, &glimWebError{Status: 400, Message: "could not read the request body"}
+			return prototype, &tricksWebError{Status: 400, Message: "could not read the request body"}
 		}
 		*cache = data
 	}
 	if len(*cache) == 0 {
-		return prototype, &glimWebError{Status: 400, Message: "the request body is empty, so there is no json to read"}
+		return prototype, &tricksWebError{Status: 400, Message: "the request body is empty, so there is no json to read"}
 	}
 	value := prototype
 	if err := json.Unmarshal(*cache, &value); err != nil {
-		return prototype, &glimWebError{Status: 400, Message: fmt.Sprintf("the request body is not the json this route expects: %v", err)}
+		return prototype, &tricksWebError{Status: 400, Message: fmt.Sprintf("the request body is not the json this route expects: %v", err)}
 	}
 	return value, nil
 }
 `
-	helperCode["glimNeedsDecimal"] = `// glimNeedsDecimal reads a decimal needs input, rejecting the
+	helperCode["tricksNeedsDecimal"] = `// tricksNeedsDecimal reads a decimal needs input, rejecting the
 // NaN and infinity spellings ParseFloat would otherwise accept.
-func glimNeedsDecimal(text string) (float64, error) {
+func tricksNeedsDecimal(text string) (float64, error) {
 	value, err := strconv.ParseFloat(text, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0, fmt.Errorf("not a decimal number")
@@ -699,9 +699,9 @@ func glimNeedsDecimal(text string) (float64, error) {
 	return value, nil
 }
 `
-	helperCode["glimNeedsBool"] = `// glimNeedsBool reads a yes-no needs input: yes, no, true or
+	helperCode["tricksNeedsBool"] = `// tricksNeedsBool reads a yes-no needs input: yes, no, true or
 // false, in any capitalisation.
-func glimNeedsBool(text string) (bool, error) {
+func tricksNeedsBool(text string) (bool, error) {
 	switch strings.ToLower(text) {
 	case "yes", "true":
 		return true, nil
@@ -712,12 +712,12 @@ func glimNeedsBool(text string) (bool, error) {
 	}
 }
 `
-	helperCode["glimServe"] = `// glimServe registers a static folder at a computed address,
+	helperCode["tricksServe"] = `// tricksServe registers a static folder at a computed address,
 // checking the address the way the checker checks a written one.
-func glimServe(mux *http.ServeMux, folder, at string) {
+func tricksServe(mux *http.ServeMux, folder, at string) {
 	if folder == "" || !strings.HasPrefix(at, "/") || strings.ContainsAny(at, " ?#{}[]*\\") ||
 		(at != "/" && strings.HasSuffix(at, "/")) {
-		fmt.Fprintf(os.Stderr, "Oops — serve folder %q at %q is not a folder and plain address Glim can serve.\nFix: write it like: serve folder \"public\" at \"/static\"\n", folder, at)
+		fmt.Fprintf(os.Stderr, "Oops — serve folder %q at %q is not a folder and plain address Tricks can serve.\nFix: write it like: serve folder \"public\" at \"/static\"\n", folder, at)
 		os.Exit(1)
 	}
 	if at == "/" {
@@ -727,9 +727,9 @@ func glimServe(mux *http.ServeMux, folder, at string) {
 	mux.Handle(at+"/", http.StripPrefix(at, http.FileServer(http.Dir(folder))))
 }
 `
-	helperCode["glimIndexErr"] = `// glimIndexErr is glimIndex for try/or else and routes: the
+	helperCode["tricksIndexErr"] = `// tricksIndexErr is tricksIndex for try/or else and routes: the
 // failure is handed back instead of stopping the program.
-func glimIndexErr(value any, key any) (any, error) {
+func tricksIndexErr(value any, key any) (any, error) {
 	v := reflect.ValueOf(value)
 	switch v.Kind() {
 	case reflect.Map:

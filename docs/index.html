@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glim — Write it like you say it</title>
-<meta name="description" content="Glim is a human-first programming language that transpiles to Go. Simple English in, fast native programs out.">
-<meta property="og:title" content="Glim — Write it like you say it">
+<title>Tricks — Write it like you say it</title>
+<meta name="description" content="Tricks is a human-first programming language that transpiles to Go. Simple English in, fast native programs out.">
+<meta property="og:title" content="Tricks — Write it like you say it">
 <meta property="og:description" content="Simple English in, fast native programs out. No braces, no semicolons, no boilerplate.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.ico">
@@ -88,14 +88,14 @@
 <body>
 
 <header class="hero">
-  <img class="logo" src="logo-dark.png" alt="Glim">
+  <img class="logo" src="logo-dark.png" alt="Tricks">
   <p class="tagline">Write it like you say it.</p>
-  <p class="sub">Glim is a human-first programming language that transpiles to Go.
+  <p class="sub">Tricks is a human-first programming language that transpiles to Go.
   Simple English in, fast native programs out. No braces, no semicolons, no boilerplate.</p>
   <div class="buttons">
-    <a class="btn" href="https://github.com/mubasher-chaudhary/Glim/releases">Download Glim</a>
+    <a class="btn" href="https://github.com/mubasher-chaudhary/Tricks/releases">Download Tricks</a>
     <a class="btn ghost" href="#tour">Take the tour</a>
-    <a class="btn ghost" href="https://github.com/mubasher-chaudhary/Glim">GitHub</a>
+    <a class="btn ghost" href="https://github.com/mubasher-chaudhary/Tricks">GitHub</a>
   </div>
 </header>
 
@@ -115,42 +115,42 @@
   <h2>Install</h2>
   <h3>Windows</h3>
   <ol>
-    <li>Download <code>glim-setup-&lt;version&gt;-windows-amd64.exe</code> from the
-      <a href="https://github.com/mubasher-chaudhary/Glim/releases">latest release</a>.</li>
-    <li>Run it. Glim installs per-user (no admin needed) and adds itself to your PATH.</li>
+    <li>Download <code>tricks-setup-&lt;version&gt;-windows-amd64.exe</code> from the
+      <a href="https://github.com/mubasher-chaudhary/Tricks/releases">latest release</a>.</li>
+    <li>Run it. Tricks installs per-user (no admin needed) and adds itself to your PATH.</li>
     <li>The installer checks for Go: if Go is already installed it is left alone,
-      otherwise the installer downloads Go for you, because <code>glim run</code>
+      otherwise the installer downloads Go for you, because <code>tricks run</code>
       compiles your program with Go under the hood.</li>
     <li>Open a <strong>new</strong> terminal and check:</li>
   </ol>
-  <pre><code>glim -v
-glim doctor</code></pre>
+  <pre><code>tricks -v
+tricks doctor</code></pre>
   <div class="note">
-    <strong>SmartScreen warning?</strong> Glim's installer is not code-signed yet,
+    <strong>SmartScreen warning?</strong> Tricks's installer is not code-signed yet,
     so Windows may say "Windows protected your PC". Click <em>More info</em>, then
     <em>Run anyway</em> — if you downloaded it from the official releases page above.
-    See the <a href="#faq">FAQ</a> for why, and <code>glim doctor</code> any time
+    See the <a href="#faq">FAQ</a> for why, and <code>tricks doctor</code> any time
     something feels off.
   </div>
   <h3>From source (any system with Go 1.22+)</h3>
-  <pre><code>git clone https://github.com/mubasher-chaudhary/Glim
-cd Glim
+  <pre><code>git clone https://github.com/mubasher-chaudhary/Tricks
+cd Tricks
 go test ./...
-go build -o glim ./cmd/glim</code></pre>
+go build -o tricks ./cmd/tricks</code></pre>
   <h3>Upgrade and uninstall</h3>
-  <pre><code>glim upgrade --check   # is a newer Glim out?
-glim upgrade           # download and start the newest installer</code></pre>
-  <p>Uninstall from Windows Settings like any app. The uninstaller removes Glim
+  <pre><code>tricks upgrade --check   # is a newer Tricks out?
+tricks upgrade           # download and start the newest installer</code></pre>
+  <p>Uninstall from Windows Settings like any app. The uninstaller removes Tricks
   from your PATH and asks whether to also remove its cache folder; a Go you
   installed yourself is never touched.</p>
 </section>
 
 <section id="first">
   <h2>Your first program</h2>
-  <pre><code>glim new my-app
+  <pre><code>tricks new my-app
 cd my-app
-glim run</code></pre>
-  <p>Or save this as <code>main.glim</code> and run <code>glim run main.glim</code>:</p>
+tricks run</code></pre>
+  <p>Or save this as <code>main.trx</code> and run <code>tricks run main.trx</code>:</p>
   <pre><code>name = "Mubashir"
 age = 16
 say "Hello [name], next year you will be [age + 1]"</code></pre>
@@ -168,8 +168,8 @@ say "Hello [name], next year you will be [age + 1]"</code></pre>
   line and a fix, before the program runs:</p>
   <pre><code>age = 16
 age = "sixteen"   -- error: age is number, so it cannot be given text</code></pre>
-  <pre><code>glim check main.glim     # check types without running
-glim show-go main.glim   # print the Go code Glim generates</code></pre>
+  <pre><code>tricks check main.trx     # check types without running
+tricks show-go main.trx   # print the Go code Tricks generates</code></pre>
   <p><code>keep</code> makes a constant that cannot change. Types are
   <code>number</code>, <code>decimal</code>, <code>text</code>, <code>yes-no</code>,
   lists and maps. Division always gives a decimal: <code>7 / 2</code> is <code>3.5</code>.</p>
@@ -194,7 +194,7 @@ say "Counted to [count]"</code></pre>
 
   <h3>Lists and maps</h3>
   <pre><code>tasks = ["Buy milk", "Write docs"]
-add "Ship Glim" to tasks
+add "Ship Tricks" to tasks
 for task in tasks
     say "Task: [task]"
 say "First task: [tasks[1]]"   -- lists are 1-based
@@ -247,13 +247,13 @@ say uppercase of content
 name = ask "What is your name? "</code></pre>
 
   <h3>Projects, build and test</h3>
-  <pre><code>glim new my-app     # starter folder: main.glim + glim.info
-glim run            # run the project in this folder
-glim build          # standalone program in build/
-glim test           # run every *_test.glim file</code></pre>
-  <p>A program is an entry file (<code>main.glim</code>, or the entry named in
-  <code>glim.info</code>) plus sibling <code>.glim</code> files with tasks, groups
-  and constants. Test files end in <code>_test.glim</code> and hold
+  <pre><code>tricks new my-app     # starter folder: main.trx + tricks.info
+tricks run            # run the project in this folder
+tricks build          # standalone program in build/
+tricks test           # run every *_test.trx file</code></pre>
+  <p>A program is an entry file (<code>main.trx</code>, or the entry named in
+  <code>tricks.info</code>) plus sibling <code>.trx</code> files with tasks, groups
+  and constants. Test files end in <code>_test.trx</code> and hold
   <code>expect</code> checks.</p>
 </section>
 
@@ -262,7 +262,7 @@ glim test           # run every *_test.glim file</code></pre>
   <pre><code>use web
 
 get "/"
-    give "Hello from Glim!"
+    give "Hello from Tricks!"
 
 get "/hello/[name]"
     name = param "name"
@@ -278,7 +278,7 @@ start 8080</code></pre>
   your route runs:</p>
   <pre><code>post "/todos" needs title
     give ["title" = title], status 201</code></pre>
-  <p>Requests run at the same time, so Glim guards top-level values that routes
+  <p>Requests run at the same time, so Tricks guards top-level values that routes
   share with a lock in the generated Go — concurrent posts cannot lose data or
   reuse an id. Concurrency in plain programs:</p>
   <pre><code>inbox = channel of text
@@ -299,33 +299,33 @@ say total</code></pre>
   <h2>CLI reference</h2>
   <table>
     <tr><th>Command</th><th>What it does</th></tr>
-    <tr><td><code>glim new &lt;name&gt;</code></td><td>Create a starter project (main.glim + glim.info)</td></tr>
-    <tr><td><code>glim run [target]</code></td><td>Run a .glim file or project folder (default: current folder)</td></tr>
-    <tr><td><code>glim check [target]</code></td><td>Check types without running</td></tr>
-    <tr><td><code>glim show-go [target]</code></td><td>Print the Go code Glim generates</td></tr>
-    <tr><td><code>glim build [target]</code></td><td>Compile a standalone program into build/</td></tr>
-    <tr><td><code>glim test [folder]</code></td><td>Run every *_test.glim file</td></tr>
-    <tr><td><code>glim format [target]</code></td><td>Format .glim files in place (<code>--check</code> only reports)</td></tr>
-    <tr><td><code>glim lsp</code></td><td>Run the language server (for editors)</td></tr>
-    <tr><td><code>glim upgrade [--check]</code></td><td>Check for / install the newest Glim</td></tr>
-    <tr><td><code>glim doctor</code></td><td>Check your install: version, Go, PATH, cache</td></tr>
-    <tr><td><code>glim -v</code> / <code>glim --version</code></td><td>Print the Glim version</td></tr>
-    <tr><td><code>glim --help</code></td><td>Show help</td></tr>
+    <tr><td><code>tricks new &lt;name&gt;</code></td><td>Create a starter project (main.trx + tricks.info)</td></tr>
+    <tr><td><code>tricks run [target]</code></td><td>Run a .trx file or project folder (default: current folder)</td></tr>
+    <tr><td><code>tricks check [target]</code></td><td>Check types without running</td></tr>
+    <tr><td><code>tricks show-go [target]</code></td><td>Print the Go code Tricks generates</td></tr>
+    <tr><td><code>tricks build [target]</code></td><td>Compile a standalone program into build/</td></tr>
+    <tr><td><code>tricks test [folder]</code></td><td>Run every *_test.trx file</td></tr>
+    <tr><td><code>tricks format [target]</code></td><td>Format .trx files in place (<code>--check</code> only reports)</td></tr>
+    <tr><td><code>tricks lsp</code></td><td>Run the language server (for editors)</td></tr>
+    <tr><td><code>tricks upgrade [--check]</code></td><td>Check for / install the newest Tricks</td></tr>
+    <tr><td><code>tricks doctor</code></td><td>Check your install: version, Go, PATH, cache</td></tr>
+    <tr><td><code>tricks -v</code> / <code>tricks --version</code></td><td>Print the Tricks version</td></tr>
+    <tr><td><code>tricks --help</code></td><td>Show help</td></tr>
   </table>
 </section>
 
 <section id="editor">
   <h2>Editor setup</h2>
-  <p>Errors appear while you type. <code>glim lsp</code> is a language server
-  speaking the same checker as <code>glim check</code>: diagnostics with friendly
+  <p>Errors appear while you type. <code>tricks lsp</code> is a language server
+  speaking the same checker as <code>tricks check</code>: diagnostics with friendly
   What/Fix messages, completion, hover, formatting and quick fixes. The VS Code
   extension wires it up with no npm dependencies.</p>
-  <pre><code>code --install-extension glim-vscode-0.1.0.vsix</code></pre>
-  <p>Then open a <code>.glim</code> file and make a type mistake — it is underlined
-  before you save. If <code>glim</code> is not on your PATH, set
-  <code>glim.path</code> in VS Code settings to the full path of
-  <code>glim.exe</code>. Format any file with Shift+Alt+F or
-  <code>glim format</code>.</p>
+  <pre><code>code --install-extension tricks-vscode-0.2.0.vsix</code></pre>
+  <p>Then open a <code>.trx</code> file and make a type mistake — it is underlined
+  before you save. If <code>tricks</code> is not on your PATH, set
+  <code>tricks.path</code> in VS Code settings to the full path of
+  <code>tricks.exe</code>. Format any file with Shift+Alt+F or
+  <code>tricks format</code>.</p>
 </section>
 
 <section id="faq">
@@ -333,31 +333,31 @@ say total</code></pre>
 
   <details>
     <summary>Windows says "Windows protected your PC" (SmartScreen)</summary>
-    <p>Glim's installer is not code-signed yet, so SmartScreen warns about it.
+    <p>Tricks's installer is not code-signed yet, so SmartScreen warns about it.
     Download only from the
-    <a href="https://github.com/mubasher-chaudhary/Glim/releases">official releases</a>,
+    <a href="https://github.com/mubasher-chaudhary/Tricks/releases">official releases</a>,
     then click <em>More info</em> → <em>Run anyway</em>. Signing is prepared in the
     release pipeline and will switch on once a certificate is in place.</p>
   </details>
 
   <details>
-    <summary>Why does Glim need Go?</summary>
-    <p>Glim transpiles your program to Go and compiles it, so you get a fast
+    <summary>Why does Tricks need Go?</summary>
+    <p>Tricks transpiles your program to Go and compiles it, so you get a fast
     native program. The installer checks for Go and downloads it only if it is
-    missing; a Go you already have is left alone. Run <code>glim doctor</code>
-    to see which Go Glim found.</p>
+    missing; a Go you already have is left alone. Run <code>tricks doctor</code>
+    to see which Go Tricks found.</p>
   </details>
 
   <details>
-    <summary>"glim" is not recognized as a command</summary>
+    <summary>"tricks" is not recognized as a command</summary>
     <p>Open a <strong>new</strong> terminal — PATH changes only reach new terminals.
-    If it still fails, run the installer again; it adds Glim to your user PATH.
-    <code>glim doctor</code> reports whether glim is on PATH.</p>
+    If it still fails, run the installer again; it adds Tricks to your user PATH.
+    <code>tricks doctor</code> reports whether tricks is on PATH.</p>
   </details>
 
   <details>
     <summary>My web server says the port is in use</summary>
-    <p>Another program (or an earlier Glim server) is already listening there.
+    <p>Another program (or an earlier Tricks server) is already listening there.
     Stop it, or start on a different port: change <code>start 8080</code>, or set
     the <code>PORT</code> setting if your program reads it with
     <code>get setting "PORT"</code>.</p>
@@ -371,9 +371,9 @@ say total</code></pre>
   </details>
 
   <details>
-    <summary>How do I update Glim?</summary>
-    <p><code>glim upgrade --check</code> tells you if a newer release exists;
-    <code>glim upgrade</code> downloads and starts its installer. Your projects
+    <summary>How do I update Tricks?</summary>
+    <p><code>tricks upgrade --check</code> tells you if a newer release exists;
+    <code>tricks upgrade</code> downloads and starts its installer. Your projects
     and settings are untouched.</p>
   </details>
 
@@ -381,7 +381,7 @@ say total</code></pre>
     <summary>Where is the full language design?</summary>
     <p>The <a href="spec-v1.1.md">v1.1 language spec</a> is the source of truth,
     including implementation notes for every phase. Examples live in the
-    <a href="https://github.com/mubasher-chaudhary/Glim/tree/main/examples">examples folder</a>.</p>
+    <a href="https://github.com/mubasher-chaudhary/Tricks/tree/main/examples">examples folder</a>.</p>
   </details>
 </section>
 
@@ -393,8 +393,8 @@ say total</code></pre>
   </div>
   <div class="card">
     <h3>Go speed</h3>
-    <p>Glim transpiles to real Go and compiles to a native program.
-    <code>glim show-go</code> shows you exactly what was generated.</p>
+    <p>Tricks transpiles to real Go and compiles to a native program.
+    <code>tricks show-go</code> shows you exactly what was generated.</p>
   </div>
   <div class="card">
     <h3>Friendly errors</h3>
@@ -406,13 +406,13 @@ say total</code></pre>
 </main>
 
 <footer>
-  <img src="icon-dark.png" alt="Glim fox">
-  <p><strong>Glim</strong> — Write it like you say it.</p>
+  <img src="icon-dark.png" alt="Tricks fox">
+  <p><strong>Tricks</strong> — Write it like you say it.</p>
   <p>
-    <a href="https://github.com/mubasher-chaudhary/Glim">GitHub</a> ·
-    <a href="https://github.com/mubasher-chaudhary/Glim/releases">Releases</a> ·
+    <a href="https://github.com/mubasher-chaudhary/Tricks">GitHub</a> ·
+    <a href="https://github.com/mubasher-chaudhary/Tricks/releases">Releases</a> ·
     <a href="spec-v1.1.md">Language spec</a> ·
-    <a href="https://github.com/mubasher-chaudhary/Glim/issues">Issues</a>
+    <a href="https://github.com/mubasher-chaudhary/Tricks/issues">Issues</a>
   </p>
   <p class="muted">Apache-2.0. Built phase by phase, tested on real Windows.</p>
 </footer>

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/codegen"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/codegen"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 func TestFormatMessy(t *testing.T) {
@@ -34,14 +34,14 @@ func TestFormatMessy(t *testing.T) {
 		"else\n" +
 		"    say \"young\"\n" +
 		"say total\n"
-	got, err := Source("main.glim", messy)
+	got, err := Source("main.trx", messy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
 		t.Errorf("formatted:\n%s\nwant:\n%s", got, want)
 	}
-	again, err := Source("main.glim", got)
+	again, err := Source("main.trx", got)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +56,14 @@ func TestFormatMessy(t *testing.T) {
 
 func gen(t *testing.T, source string) string {
 	t.Helper()
-	program, err := parser.Parse("main.glim", source)
+	program, err := parser.Parse("main.trx", source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := checker.Check("main.glim", source, program); err != nil {
+	if _, err := checker.Check("main.trx", source, program); err != nil {
 		t.Fatal(err)
 	}
-	out, err := codegen.Generate("main.glim", source, program)
+	out, err := codegen.Generate("main.trx", source, program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,10 @@ func gen(t *testing.T, source string) string {
 }
 
 func TestFormatRefusesUnparseable(t *testing.T) {
-	if _, err := Source("main.glim", "if age >\n    say \"x\"\n"); err == nil {
+	if _, err := Source("main.trx", "if age >\n    say \"x\"\n"); err == nil {
 		t.Fatal("expected error for unparseable source")
 	}
-	if _, err := Source("main.glim", "say \"unterminated\n"); err == nil {
+	if _, err := Source("main.trx", "say \"unterminated\n"); err == nil {
 		t.Fatal("expected error for unterminated string")
 	}
 }
@@ -85,7 +85,7 @@ func TestExamplesAreCanonical(t *testing.T) {
 	root := filepath.Join("..", "..", "examples")
 	var files []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err == nil && strings.HasSuffix(path, ".glim") {
+		if err == nil && strings.HasSuffix(path, ".trx") {
 			files = append(files, path)
 		}
 		return err
@@ -115,7 +115,7 @@ func TestExamplesAreCanonical(t *testing.T) {
 }
 
 func TestFormatCRLF(t *testing.T) {
-	got, err := Source("main.glim", "age=16\r\nsay age\r\n")
+	got, err := Source("main.trx", "age=16\r\nsay age\r\n")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Package lexer turns Glim source text into tokens.
+// Package lexer turns Tricks source text into tokens.
 //
 // Scope: identifiers, whole and decimal numbers, text with
 // [expression] interpolation, keywords for decisions, loops, tasks,
@@ -15,7 +15,7 @@ package lexer
 
 import (
 	"fmt"
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
 	"strings"
 	"unicode"
 )
@@ -241,7 +241,7 @@ func Lex(file, source string) ([]Token, error) {
 		indent := len(line) - len(trimmed)
 		if strings.HasPrefix(trimmed, "\t") {
 			return nil, diag.New(file, source, lineNo, indent+1,
-				"Glim does not use tab characters for indentation.",
+				"Tricks does not use tab characters for indentation.",
 				"Replace the tab with 4 spaces for each level.")
 		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
@@ -253,7 +253,7 @@ func Lex(file, source string) ([]Token, error) {
 		}
 		if indent%4 != 0 {
 			return nil, diag.New(file, source, lineNo, 1,
-				fmt.Sprintf("This line starts with %d spaces, but Glim blocks use exactly 4 spaces per level.", indent),
+				fmt.Sprintf("This line starts with %d spaces, but Tricks blocks use exactly 4 spaces per level.", indent),
 				"Indent with 4 spaces for one level, 8 for two, and so on — or remove the extra spaces.")
 		}
 		if !seenCode && indent > 0 {
@@ -353,7 +353,7 @@ func (l *lexer) advance() rune {
 }
 
 // next returns the next token, skipping spaces, carriage returns and
-// -- comments. Newlines are significant in Glim, so they are tokens.
+// -- comments. Newlines are significant in Tricks, so they are tokens.
 func (l *lexer) next() (Token, error) {
 	for {
 		switch l.peek() {
@@ -361,7 +361,7 @@ func (l *lexer) next() (Token, error) {
 			l.advance()
 		case '\t':
 			return Token{}, l.errorAt(l.line, l.column,
-				"Glim does not use tab characters for indentation.",
+				"Tricks does not use tab characters for indentation.",
 				"Replace the tab with 4 spaces.")
 		case '-':
 			if l.peekAt(1) == '-' { // -- comment, to the end of the line
@@ -401,7 +401,7 @@ scan:
 	}
 	if r == '=' && l.peekAt(1) == '=' {
 		return Token{}, l.errorAt(line, column,
-			"Glim does not use == to compare values.",
+			"Tricks does not use == to compare values.",
 			"Use a single = to compare, like: if age = 16")
 	}
 	if r == '!' {
@@ -423,7 +423,7 @@ scan:
 
 	return Token{}, l.errorAt(line, column,
 		fmt.Sprintf("I don't understand the character %q here.", string(r)),
-		"Glim uses words for actions and only = != > < >= <= + - * / ( ) [ ] , . as symbols. Remove this character or check the spelling.")
+		"Tricks uses words for actions and only = != > < >= <= + - * / ( ) [ ] , . as symbols. Remove this character or check the spelling.")
 }
 
 func (l *lexer) scanWord(line, column int) Token {

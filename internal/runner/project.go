@@ -1,15 +1,15 @@
-// Projects: multiple files, glim.info, and the new/build/test
+// Projects: multiple files, tricks.info, and the new/build/test
 // commands (spec section 5).
 //
-// A program is an entry file plus the sibling .glim files in the
-// same folder (excluding *_test.glim). Tasks, groups, methods and
+// A program is an entry file plus the sibling .trx files in the
+// same folder (excluding *_test.trx). Tasks, groups, methods and
 // keep constants may live in any file; top-level statements that
 // run belong in the entry file only, and a statement anywhere else
 // is a friendly error naming its file. The entry file is
-// main.glim, or the entry named in glim.info when a folder is
-// given. Running one named file that is neither main.glim nor the
-// glim.info entry runs just that file, so a folder of standalone
-// examples (examples/hello.glim beside examples/phase3.glim) keeps
+// main.trx, or the entry named in tricks.info when a folder is
+// given. Running one named file that is neither main.trx nor the
+// tricks.info entry runs just that file, so a folder of standalone
+// examples (examples/hello.trx beside examples/phase3.trx) keeps
 // working file by file.
 package runner
 
@@ -27,27 +27,27 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/codegen"
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
-	"github.com/mubasher-chaudhary/Glim/internal/version"
+	"github.com/mubasher-chaudhary/Tricks/internal/codegen"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
-// ProjectInfo is a parsed glim.info file (spec section 5):
+// ProjectInfo is a parsed tricks.info file (spec section 5):
 //
 //	name "my-app"
 //	version "1.0.0"
-//	glim "1"
-//	entry "main.glim"
+//	tricks "1"
+//	entry "main.trx"
 type ProjectInfo struct {
 	Name    string
 	Version string
-	Glim    string
+	Tricks    string
 	Entry   string
 	Path    string // where it was read from
 }
 
-// ParseProjectInfo parses glim.info content. Each line is a key
+// ParseProjectInfo parses tricks.info content. Each line is a key
 // and a quoted value; blank lines and -- comments are skipped.
 func ParseProjectInfo(path string, content []byte) (*ProjectInfo, error) {
 	info := &ProjectInfo{Path: path}
@@ -61,7 +61,7 @@ func ParseProjectInfo(path string, content []byte) (*ProjectInfo, error) {
 		rest = strings.TrimSpace(rest)
 		if !found || rest == "" {
 			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("This glim.info line does not say a value: %s", line),
+				fmt.Sprintf("This tricks.info line does not say a value: %s", line),
 				"Write each line as a key and a quoted value, like: name \"my-app\"")
 		}
 		value := rest
@@ -76,8 +76,8 @@ func ParseProjectInfo(path string, content []byte) (*ProjectInfo, error) {
 		}
 		if seen[key] {
 			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("glim.info says %s twice.", key),
-				"Keep one line for each key: name, version, glim, entry.")
+				fmt.Sprintf("tricks.info says %s twice.", key),
+				"Keep one line for each key: name, version, tricks, entry.")
 		}
 		seen[key] = true
 		switch key {
@@ -85,30 +85,30 @@ func ParseProjectInfo(path string, content []byte) (*ProjectInfo, error) {
 			info.Name = value
 		case "version":
 			info.Version = value
-		case "glim":
-			info.Glim = value
+		case "tricks":
+			info.Tricks = value
 		case "entry":
 			info.Entry = value
 		default:
 			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("I don't know the glim.info key %q.", key),
-				"The keys are name, version, glim and entry, like: entry \"main.glim\"")
+				fmt.Sprintf("I don't know the tricks.info key %q.", key),
+				"The keys are name, version, tricks and entry, like: entry \"main.trx\"")
 		}
 	}
 	if info.Entry != "" {
-		if filepath.IsAbs(info.Entry) || !strings.HasSuffix(info.Entry, ".glim") ||
+		if filepath.IsAbs(info.Entry) || !strings.HasSuffix(info.Entry, ".trx") ||
 			strings.Contains(info.Entry, "..") {
 			return nil, diag.New(path, string(content), 1, 1,
-				fmt.Sprintf("The entry %q is not a .glim file in this project.", info.Entry),
-				"Name the entry file in this folder, like: entry \"main.glim\"")
+				fmt.Sprintf("The entry %q is not a .trx file in this project.", info.Entry),
+				"Name the entry file in this folder, like: entry \"main.trx\"")
 		}
 	}
 	return info, nil
 }
 
-// readProjectInfo reads dir/glim.info when it exists.
+// readProjectInfo reads dir/tricks.info when it exists.
 func readProjectInfo(dir string) (*ProjectInfo, error) {
-	path := filepath.Join(dir, "glim.info")
+	path := filepath.Join(dir, "tricks.info")
 	content, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -119,7 +119,7 @@ func readProjectInfo(dir string) (*ProjectInfo, error) {
 	return ParseProjectInfo(path, content)
 }
 
-// projectFile is one .glim file of a loaded program.
+// projectFile is one .trx file of a loaded program.
 type projectFile struct {
 	path   string
 	source []byte
@@ -154,15 +154,15 @@ type FileSource struct {
 }
 
 // CacheKeyForFiles identifies a compiled program from every file
-// in it: the Glim version plus each file's name and exact source,
+// in it: the Tricks version plus each file's name and exact source,
 // so changing any file means a fresh compile. A single-file
 // program keeps the original CacheKey, unchanged.
-func CacheKeyForFiles(glimVersion string, files []FileSource) string {
+func CacheKeyForFiles(tricksVersion string, files []FileSource) string {
 	if len(files) == 1 {
-		return CacheKey(glimVersion, files[0].Source)
+		return CacheKey(tricksVersion, files[0].Source)
 	}
 	hash := sha256.New()
-	hash.Write([]byte(glimVersion))
+	hash.Write([]byte(tricksVersion))
 	for _, file := range files {
 		hash.Write([]byte{0})
 		hash.Write([]byte(file.Name))
@@ -180,14 +180,14 @@ func (p *project) cacheKey() string {
 	return CacheKeyForFiles(version.Version, files)
 }
 
-// isTestFile reports whether a file name is a glim test file.
+// isTestFile reports whether a file name is a tricks test file.
 func isTestFile(path string) bool {
-	return strings.HasSuffix(filepath.Base(path), "_test.glim")
+	return strings.HasSuffix(filepath.Base(path), "_test.trx")
 }
 
 // resolveTarget turns a file-or-folder target into its folder,
-// entry file and glim.info. A folder's entry is the glim.info
-// entry, or main.glim.
+// entry file and tricks.info. A folder's entry is the tricks.info
+// entry, or main.trx.
 func resolveTarget(target string) (dir, entryPath string, info *ProjectInfo, folderTarget bool, err error) {
 	if target == "" {
 		target = "."
@@ -195,7 +195,7 @@ func resolveTarget(target string) (dir, entryPath string, info *ProjectInfo, fol
 	stat, err := os.Stat(target)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", "", nil, false, fmt.Errorf("Oops — I can't find the file or folder %q.\nFix: check the name and folder, then try again. Glim files end in .glim, like main.glim, or give a project folder.", target)
+			return "", "", nil, false, fmt.Errorf("Oops — I can't find the file or folder %q.\nFix: check the name and folder, then try again. Tricks files end in .trx, like main.trx, or give a project folder.", target)
 		}
 		return "", "", nil, false, fmt.Errorf("Oops — I could not look at %q: %w", target, err)
 	}
@@ -205,21 +205,21 @@ func resolveTarget(target string) (dir, entryPath string, info *ProjectInfo, fol
 		if err != nil {
 			return "", "", nil, false, err
 		}
-		entryName := "main.glim"
+		entryName := "main.trx"
 		if info != nil && info.Entry != "" {
 			entryName = info.Entry
 		}
 		entryPath = filepath.Join(dir, entryName)
 		if _, err := os.Stat(entryPath); err != nil {
 			if info != nil && info.Entry != "" {
-				return "", "", nil, false, fmt.Errorf("Oops — glim.info in %q says the entry is %q, but I can't find %q.\nFix: create that file, or fix the entry line in glim.info.", dir, info.Entry, entryPath)
+				return "", "", nil, false, fmt.Errorf("Oops — tricks.info in %q says the entry is %q, but I can't find %q.\nFix: create that file, or fix the entry line in tricks.info.", dir, info.Entry, entryPath)
 			}
-			return "", "", nil, false, fmt.Errorf("Oops — the folder %q has no main.glim to run.\nFix: create main.glim there (glim new makes a starter project), or name an entry file in glim.info.", dir)
+			return "", "", nil, false, fmt.Errorf("Oops — the folder %q has no main.trx to run.\nFix: create main.trx there (tricks new makes a starter project), or name an entry file in tricks.info.", dir)
 		}
 		return dir, entryPath, info, true, nil
 	}
-	if !strings.HasSuffix(target, ".glim") {
-		return "", "", nil, false, fmt.Errorf("Oops — %q is not a Glim file.\nFix: give a .glim file, like main.glim, or a project folder.", target)
+	if !strings.HasSuffix(target, ".trx") {
+		return "", "", nil, false, fmt.Errorf("Oops — %q is not a Tricks file.\nFix: give a .trx file, like main.trx, or a project folder.", target)
 	}
 	dir = filepath.Dir(target)
 	info, err = readProjectInfo(dir)
@@ -230,22 +230,22 @@ func resolveTarget(target string) (dir, entryPath string, info *ProjectInfo, fol
 }
 
 // siblingFiles lists the declaration files beside the entry:
-// every other .glim file in the folder except test files, in name
-// order. For a test entry the program's own entry file (main.glim
-// or the glim.info entry) is left out too, so a test runs the
+// every other .trx file in the folder except test files, in name
+// order. For a test entry the program's own entry file (main.trx
+// or the tricks.info entry) is left out too, so a test runs the
 // shared declarations without running the program itself.
 func siblingFiles(dir, entryPath string, info *ProjectInfo) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("Oops — I could not list the folder %q: %w", dir, err)
 	}
-	mainEntry := filepath.Join(dir, "main.glim")
+	mainEntry := filepath.Join(dir, "main.trx")
 	if info != nil && info.Entry != "" {
 		mainEntry = filepath.Join(dir, info.Entry)
 	}
 	var siblings []string
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".glim") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".trx") {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -271,11 +271,11 @@ func loadProject(target string) (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Sibling files join the program for a folder, for main.glim,
-	// for the glim.info entry, and for a test file. Any other
+	// Sibling files join the program for a folder, for main.trx,
+	// for the tricks.info entry, and for a test file. Any other
 	// named file runs on its own.
 	includeSiblings := folderTarget ||
-		filepath.Base(entryPath) == "main.glim" ||
+		filepath.Base(entryPath) == "main.trx" ||
 		isTestFile(entryPath) ||
 		(info != nil && info.Entry != "" && samePath(entryPath, filepath.Join(dir, info.Entry)))
 	var siblings []string
@@ -349,16 +349,16 @@ func isDeclaration(stmt parser.Statement) bool {
 	return false
 }
 
-// defaultName is the program's name for glim build: the glim.info
+// defaultName is the program's name for tricks build: the tricks.info
 // name, else the entry file's name, else the folder's name for
-// main.glim.
+// main.trx.
 func (p *project) defaultName() string {
 	if p.info != nil && p.info.Name != "" {
 		return p.info.Name
 	}
 	base := filepath.Base(p.entryPath)
-	if base != "main.glim" {
-		return strings.TrimSuffix(base, ".glim")
+	if base != "main.trx" {
+		return strings.TrimSuffix(base, ".trx")
 	}
 	dir := p.dir
 	if dir == "." || dir == "" {
@@ -386,17 +386,17 @@ func validBuildName(name string) bool {
 	return true
 }
 
-// NewProject creates a starter project folder with main.glim and
-// glim.info (glim new). It refuses a folder that already holds
+// NewProject creates a starter project folder with main.trx and
+// tricks.info (tricks new). It refuses a folder that already holds
 // files, so it never overwrites work.
 func NewProject(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", fmt.Errorf("Oops — glim new needs a project name.\nFix: write it like: glim new my-app")
+		return "", fmt.Errorf("Oops — tricks new needs a project name.\nFix: write it like: tricks new my-app")
 	}
 	base := filepath.Base(filepath.Clean(name))
 	if !validBuildName(base) {
-		return "", fmt.Errorf("Oops — %q is not a project name I can use as a folder and program name.\nFix: use letters, numbers, - and _, like: glim new my-app", base)
+		return "", fmt.Errorf("Oops — %q is not a project name I can use as a folder and program name.\nFix: use letters, numbers, - and _, like: tricks new my-app", base)
 	}
 	if stat, err := os.Stat(name); err == nil {
 		if !stat.IsDir() {
@@ -412,21 +412,21 @@ func NewProject(name string) (string, error) {
 	} else if err := os.MkdirAll(name, 0o755); err != nil {
 		return "", fmt.Errorf("Oops — I could not create the folder %q: %w", name, err)
 	}
-	main := fmt.Sprintf("-- %s — a Glim program. Write it like you say it.\n\nsay \"Hello from %s!\"\n", base, base)
-	if err := os.WriteFile(filepath.Join(name, "main.glim"), []byte(main), 0o644); err != nil {
-		return "", fmt.Errorf("Oops — I could not write main.glim in %q: %w", name, err)
+	main := fmt.Sprintf("-- %s — a Tricks program. Write it like you say it.\n\nsay \"Hello from %s!\"\n", base, base)
+	if err := os.WriteFile(filepath.Join(name, "main.trx"), []byte(main), 0o644); err != nil {
+		return "", fmt.Errorf("Oops — I could not write main.trx in %q: %w", name, err)
 	}
-	info := fmt.Sprintf("name %q\nversion \"0.1.0\"\nglim %q\nentry \"main.glim\"\n", base, version.Version)
-	if err := os.WriteFile(filepath.Join(name, "glim.info"), []byte(info), 0o644); err != nil {
-		return "", fmt.Errorf("Oops — I could not write glim.info in %q: %w", name, err)
+	info := fmt.Sprintf("name %q\nversion \"0.1.0\"\ntricks %q\nentry \"main.trx\"\n", base, version.Version)
+	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
+		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)
 	}
 	return name, nil
 }
 
-// BuildOptions controls glim build.
+// BuildOptions controls tricks build.
 type BuildOptions struct {
 	GoPath    string // defaults to FindGo(); tests override it
-	CacheRoot string // Go build cache home; defaults to <user cache>/Glim
+	CacheRoot string // Go build cache home; defaults to <user cache>/Tricks
 }
 
 // Build transpiles a program and compiles it to a standalone
@@ -439,7 +439,7 @@ func Build(target string, opts BuildOptions) (string, error) {
 		return "", err
 	}
 	if !validBuildName(proj.name) {
-		return "", fmt.Errorf("Oops — the project name %q cannot be a program file name.\nFix: set a name with letters, numbers, - and _ in glim.info, like: name \"my-app\"", proj.name)
+		return "", fmt.Errorf("Oops — the project name %q cannot be a program file name.\nFix: set a name with letters, numbers, - and _ in tricks.info, like: name \"my-app\"", proj.name)
 	}
 	goSource, err := proj.generate()
 	if err != nil {
@@ -471,16 +471,16 @@ func Build(target string, opts BuildOptions) (string, error) {
 	return exePath, nil
 }
 
-// TestOptions controls glim test.
+// TestOptions controls tricks test.
 type TestOptions struct {
 	GoPath    string    // defaults to FindGo(); tests override it
-	CacheRoot string    // defaults to <user cache>/Glim; tests override it
+	CacheRoot string    // defaults to <user cache>/Tricks; tests override it
 	Stdout    io.Writer // defaults to os.Stdout
 	Stderr    io.Writer // defaults to os.Stderr
 	race      bool      // race detector available; set by Test
 }
 
-// Test runs every *_test.glim file in a folder (glim test). Each
+// Test runs every *_test.trx file in a folder (tricks test). Each
 // test file is the entry of its own program, with the project's
 // declaration files available and the program's own entry file
 // left out, so tests exercise shared tasks and groups without
@@ -501,7 +501,7 @@ func Test(target string, opts TestOptions) (passed, failed int, err error) {
 	stat, err := os.Stat(target)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return 0, 0, fmt.Errorf("Oops — I can't find the folder %q.\nFix: give the project folder, like: glim test my-app", target)
+			return 0, 0, fmt.Errorf("Oops — I can't find the folder %q.\nFix: give the project folder, like: tricks test my-app", target)
 		}
 		return 0, 0, fmt.Errorf("Oops — I could not look at %q: %w", target, err)
 	}
@@ -523,16 +523,16 @@ func Test(target string, opts TestOptions) (passed, failed int, err error) {
 		dir = filepath.Dir(target)
 		testFiles = []string{target}
 	} else {
-		return 0, 0, fmt.Errorf("Oops — %q is not a folder or a test file.\nFix: give the project folder, like: glim test my-app. Test files end in _test.glim.", target)
+		return 0, 0, fmt.Errorf("Oops — %q is not a folder or a test file.\nFix: give the project folder, like: tricks test my-app. Test files end in _test.trx.", target)
 	}
 	if len(testFiles) == 0 {
-		return 0, 0, fmt.Errorf("Oops — there are no test files in %q yet.\nFix: create one ending in _test.glim, like todo_test.glim, with expect checks in it.", dir)
+		return 0, 0, fmt.Errorf("Oops — there are no test files in %q yet.\nFix: create one ending in _test.trx, like todo_test.trx, with expect checks in it.", dir)
 	}
 	info, err := readProjectInfo(dir)
 	if err != nil {
 		return 0, 0, err
 	}
-	// Spec 6.4: glim test runs Go's race detector. It needs
+	// Spec 6.4: tricks test runs Go's race detector. It needs
 	// cgo and a C compiler, which a plain Windows install does
 	// not have, so probe once and fall back with a note rather
 	// than failing tests that are fine.

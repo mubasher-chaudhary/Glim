@@ -1,10 +1,10 @@
-// Package lsp is Glim's language server: JSON-RPC 2.0 over stdio
+// Package lsp is Tricks's language server: JSON-RPC 2.0 over stdio
 // with Content-Length framing, speaking just enough LSP for
-// editors to show Glim's friendly errors while typing, complete
+// editors to show Tricks's friendly errors while typing, complete
 // names, hover for types, format, and offer quick fixes.
 //
 // Diagnostics come from the same lexer, parser and checker as
-// glim check, so the editor and the command line always agree.
+// tricks check, so the editor and the command line always agree.
 package lsp
 
 import (
@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mubasher-chaudhary/Glim/internal/version"
+	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
 // Server is one LSP session over a pair of streams.
@@ -146,7 +146,7 @@ func (s *Server) handle(msg *rpcMessage) (int, bool) {
 				"documentFormattingProvider": true,
 				"codeActionProvider":         true,
 			},
-			"serverInfo": map[string]any{"name": "glim lsp", "version": version.Version},
+			"serverInfo": map[string]any{"name": "tricks lsp", "version": version.Version},
 		})
 	case "initialized":
 		// Nothing to do.
@@ -227,7 +227,7 @@ func (s *Server) handle(msg *rpcMessage) (int, bool) {
 		s.reply(msg.ID, s.codeActions(msg.Params))
 	default:
 		if isRequest {
-			s.replyError(msg.ID, -32601, "glim lsp does not support "+msg.Method+" yet")
+			s.replyError(msg.ID, -32601, "tricks lsp does not support "+msg.Method+" yet")
 		}
 	}
 	return 0, false

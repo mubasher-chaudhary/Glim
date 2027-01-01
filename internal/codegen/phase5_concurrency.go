@@ -15,7 +15,7 @@
 // receives), and it keeps ordering explicit.
 //
 // Shared state: a background or together block the checker marked
-// shared holds _glimMu for its whole body (each together branch
+// shared holds _tricksMu for its whole body (each together branch
 // separately, so branches still run at the same time and only
 // queue for the shared values themselves). When the surrounding
 // code already holds the mutex — a route, a main statement, an
@@ -43,7 +43,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // inConcurrency reports whether generation is inside a background
@@ -69,7 +69,7 @@ func (g *generator) concurrencyStatement(b *strings.Builder, stmt parser.Stateme
 	case *parser.SendStatement:
 		return g.sendStatement(b, s, level)
 	}
-	return fmt.Errorf("glim bug: unknown concurrency statement %T", stmt)
+	return fmt.Errorf("tricks bug: unknown concurrency statement %T", stmt)
 }
 
 // backgroundStatement generates go func() { ... }(). The body
@@ -85,16 +85,16 @@ func (g *generator) backgroundStatement(b *strings.Builder, s *parser.Background
 	// in plain words, never as a stack trace, and never kills the
 	// program or the server.
 	g.line(b, bodyLevel, "defer func() {")
-	g.line(b, bodyLevel+1, "if _glimRecovered := recover(); _glimRecovered != nil {")
-	g.line(b, bodyLevel+2, "fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %v\\n\", _glimRecovered)")
+	g.line(b, bodyLevel+1, "if _tricksRecovered := recover(); _tricksRecovered != nil {")
+	g.line(b, bodyLevel+2, "fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %v\\n\", _tricksRecovered)")
 	g.line(b, bodyLevel+1, "}")
 	g.line(b, bodyLevel, "}()")
 
 	shared := g.info.StatementShared[s]
 	if shared {
 		g.needsSync = true
-		g.line(b, bodyLevel, "_glimMu.Lock()")
-		g.line(b, bodyLevel, "defer _glimMu.Unlock()")
+		g.line(b, bodyLevel, "_tricksMu.Lock()")
+		g.line(b, bodyLevel, "defer _tricksMu.Unlock()")
 	}
 
 	savedInRoute, savedLockHeld := g.inRoute, g.lockHeld
@@ -123,9 +123,9 @@ func (g *generator) togetherStatement(b *strings.Builder, s *parser.TogetherStat
 	}
 	g.needsSync = true
 	g.labelCount++
-	waitVar := fmt.Sprintf("_glimWait%d", g.labelCount)
-	errMuVar := fmt.Sprintf("_glimTogetherMu%d", g.labelCount)
-	errVar := fmt.Sprintf("_glimTogetherErr%d", g.labelCount)
+	waitVar := fmt.Sprintf("_tricksWait%d", g.labelCount)
+	errMuVar := fmt.Sprintf("_tricksTogetherMu%d", g.labelCount)
+	errVar := fmt.Sprintf("_tricksTogetherErr%d", g.labelCount)
 
 	g.line(b, level, "{")
 	bodyLevel := level + 1
@@ -143,17 +143,17 @@ func (g *generator) togetherStatement(b *strings.Builder, s *parser.TogetherStat
 		// The branch body is a small closure returning its
 		// failure, so fail and fallible calls return from the
 		// branch instead of the surrounding code.
-		g.line(b, branchLevel, "_glimBranchErr := func() (err error) {")
+		g.line(b, branchLevel, "_tricksBranchErr := func() (err error) {")
 		innerLevel := branchLevel + 1
 		g.line(b, innerLevel, "defer func() {")
-		g.line(b, innerLevel+1, "if _glimRecovered := recover(); _glimRecovered != nil {")
+		g.line(b, innerLevel+1, "if _tricksRecovered := recover(); _tricksRecovered != nil {")
 		g.needsFmt = true
-		g.line(b, innerLevel+2, "err = fmt.Errorf(\"%v\", _glimRecovered)")
+		g.line(b, innerLevel+2, "err = fmt.Errorf(\"%v\", _tricksRecovered)")
 		g.line(b, innerLevel+1, "}")
 		g.line(b, innerLevel, "}()")
 		if branchLock {
-			g.line(b, innerLevel, "_glimMu.Lock()")
-			g.line(b, innerLevel, "defer _glimMu.Unlock()")
+			g.line(b, innerLevel, "_tricksMu.Lock()")
+			g.line(b, innerLevel, "defer _tricksMu.Unlock()")
 		}
 		savedInRoute, savedLockHeld := g.inRoute, g.lockHeld
 		g.inRoute = false
@@ -167,10 +167,10 @@ func (g *generator) togetherStatement(b *strings.Builder, s *parser.TogetherStat
 		}
 		g.line(b, innerLevel, "return nil")
 		g.line(b, branchLevel, "}()")
-		g.line(b, branchLevel, "if _glimBranchErr != nil {")
+		g.line(b, branchLevel, "if _tricksBranchErr != nil {")
 		g.line(b, branchLevel+1, fmt.Sprintf("%s.Lock()", errMuVar))
 		g.line(b, branchLevel+1, fmt.Sprintf("if %s == nil {", errVar))
-		g.line(b, branchLevel+2, fmt.Sprintf("%s = _glimBranchErr", errVar))
+		g.line(b, branchLevel+2, fmt.Sprintf("%s = _tricksBranchErr", errVar))
 		g.line(b, branchLevel+1, "}")
 		g.line(b, branchLevel+1, fmt.Sprintf("%s.Unlock()", errMuVar))
 		g.line(b, branchLevel, "}")
@@ -214,14 +214,14 @@ func (g *generator) sendStatement(b *strings.Builder, s *parser.SendStatement, l
 	// whole-body locking limit).
 	if g.info.StatementShared[s] && !g.lockHeld {
 		g.needsSync = true
-		g.line(b, level, "_glimMu.Lock()")
+		g.line(b, level, "_tricksMu.Lock()")
 		g.emitPrelude(b, level, value.prelude)
 		g.emitPrelude(b, level, channel.prelude)
 		valueTemp := g.temp()
 		g.line(b, level, fmt.Sprintf("%s := %s", valueTemp, code))
 		channelTemp := g.temp()
 		g.line(b, level, fmt.Sprintf("%s := %s", channelTemp, channelCode))
-		g.line(b, level, "_glimMu.Unlock()")
+		g.line(b, level, "_tricksMu.Unlock()")
 		code, channelCode = valueTemp, channelTemp
 	} else {
 		g.emitPrelude(b, level, value.prelude)

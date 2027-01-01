@@ -7,7 +7,7 @@ import (
 
 func parseOK(t *testing.T, source string) *Program {
 	t.Helper()
-	program, err := Parse("main.glim", source)
+	program, err := Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v\nsource:\n%s", err, source)
 	}
@@ -84,7 +84,7 @@ func TestParseCallAmbiguityKeepsPhase3Meanings(t *testing.T) {
 		"say tasks[1]\n" +
 		"say tasks.length - 1\n"
 	parseOK(t, source)
-	if _, err := Parse("main.glim", "age 16\n"); err == nil ||
+	if _, err := Parse("main.trx", "age 16\n"); err == nil ||
 		!strings.Contains(err.Error(), "expected =") {
 		t.Fatalf("age 16: err = %v, want missing-= error", err)
 	}
@@ -275,7 +275,7 @@ func TestParsePhase4ErrorsAreFriendly(t *testing.T) {
 		"a user has\n    Name text\n":          "indented block",
 	}
 	for source, want := range cases {
-		_, err := Parse("main.glim", source)
+		_, err := Parse("main.trx", source)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Fix:") {
 			t.Errorf("%q: err = %v, want it to mention %q and a Fix", source, err, want)
 		}

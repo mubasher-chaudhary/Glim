@@ -1,4 +1,4 @@
-// Package parser builds a Glim program tree (AST) from tokens.
+// Package parser builds a Tricks program tree (AST) from tokens.
 //
 // Grammar (spec sections 3.1-3.9 and 4.2; Phase 4 forms live in
 // phase4.go):
@@ -40,18 +40,18 @@ package parser
 import (
 	"fmt"
 
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
-	"github.com/mubasher-chaudhary/Glim/internal/lexer"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/lexer"
 )
 
-// SourceFile is one .glim file of a program: its display name
+// SourceFile is one .trx file of a program: its display name
 // (the path the user wrote) and its full source, for errors.
 type SourceFile struct {
 	Name   string
 	Source string
 }
 
-// Program is one Glim program: an entry file plus, for a
+// Program is one Tricks program: an entry file plus, for a
 // multi-file program, its sibling declaration files (see
 // JoinPrograms). SourceFile names the entry file. Files lists
 // every file the statements came from, and FileOf says which
@@ -78,7 +78,7 @@ func (p *Program) FileOf(stmt Statement) SourceFile {
 	return SourceFile{Name: p.SourceFile}
 }
 
-// Statement is one instruction (possibly with a block) in Glim.
+// Statement is one instruction (possibly with a block) in Tricks.
 type Statement interface{ statement() }
 
 // SayStatement prints a value: say <expression>

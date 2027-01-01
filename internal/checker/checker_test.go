@@ -5,16 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 func check(t *testing.T, source string) error {
 	t.Helper()
-	program, err := parser.Parse("main.glim", source)
+	program, err := parser.Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v\nsource:\n%s", err, source)
 	}
-	_, err = Check("main.glim", source, program)
+	_, err = Check("main.trx", source, program)
 	return err
 }
 

@@ -1,4 +1,4 @@
-// Package format rewrites Glim source in the canonical style:
+// Package format rewrites Tricks source in the canonical style:
 // 4-space indentation per block level, consistent spacing around
 // operators and commas, at most one blank line in a row, no
 // trailing whitespace, and a final newline. Comments and string
@@ -14,12 +14,12 @@ package format
 import (
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
-// Source formats one .glim file's source. file is the name shown
+// Source formats one .trx file's source. file is the name shown
 // in errors. Source that does not parse is refused with the same
-// friendly error glim check would give.
+// friendly error tricks check would give.
 func Source(file, source string) (string, error) {
 	if _, err := parser.Parse(file, source); err != nil {
 		return "", err

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // InputInfo is one task input with its resolved type.
@@ -29,7 +29,7 @@ type TaskSig struct {
 	Decl       *parser.TaskDecl
 }
 
-// Signature writes the task the way Glim writes it, for errors:
+// Signature writes the task the way Tricks writes it, for errors:
 // total_of first number, second number returns number.
 func (s *TaskSig) Signature() string {
 	var b strings.Builder
@@ -138,7 +138,7 @@ type presetState struct {
 	globals map[string]Type
 }
 
-// knownModules are the use lines Glim recognises (spec 4.2).
+// knownModules are the use lines Tricks recognises (spec 4.2).
 // files, json, http, time, math, env and text are implemented
 // (modules.go); web arrives in the web phase and use go is a
 // recognised escape hatch that is not implemented yet.
@@ -390,7 +390,7 @@ func (c *checker) resolveTypeRef(ref *parser.TypeRef) (Type, error) {
 		return groupType(ref.Name), nil
 	}
 	candidates := append([]string{"number", "decimal", "text", "bool", "time", "list of text", "channel of text"}, c.groupOrder...)
-	fix := "Glim types are written as words: number, decimal, text, bool, time, a group name like User, or list of text."
+	fix := "Tricks types are written as words: number, decimal, text, bool, time, a group name like User, or list of text."
 	if suggestion := closestName(ref.Name, candidates); suggestion != "" {
 		fix = fmt.Sprintf("Did you mean %q? %s", suggestion, fix)
 	}
@@ -1290,7 +1290,7 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 		if c.inRoute || c.inBackground > 0 || c.inTogether > 0 {
 			return true, c.errorAt(st.Line, st.Column,
 				"expect is a test check, so it cannot run inside a route, background or together block.",
-				"Move the expect into a *_test.glim file, or answer the request with fail and a status instead.")
+				"Move the expect into a *_test.trx file, or answer the request with fail and a status instead.")
 		}
 		c.info.ExpectFiles[st] = c.file
 		value, err := c.checkExpr(st.Value, s)
@@ -1939,7 +1939,7 @@ func (c *checker) checkConversion(e *parser.Conversion, s *scope) (exprResult, e
 				fmt.Sprintf("Convert text, a whole number or a decimal, like: %s from \"42\"", e.To))
 		}
 	}
-	return exprResult{}, fmt.Errorf("glim bug: unknown conversion %q", e.To)
+	return exprResult{}, fmt.Errorf("tricks bug: unknown conversion %q", e.To)
 }
 
 func (c *checker) checkOrElse(e *parser.OrElse, s *scope) (exprResult, error) {

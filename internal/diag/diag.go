@@ -1,9 +1,9 @@
-// Package diag formats Glim's friendly error messages.
+// Package diag formats Tricks's friendly error messages.
 //
 // Every error follows the standard from spec section 6.5: Where it
 // happened, What happened, and How to fix it, for example:
 //
-//	Oops — problem in main.glim on line 4:
+//	Oops — problem in main.trx on line 4:
 //	    name = "Ali
 //	            ^
 //	This text is missing its closing quote (").
@@ -15,9 +15,9 @@ import (
 	"strings"
 )
 
-// Error is one friendly Glim error pointing at a place in a .glim file.
+// Error is one friendly Tricks error pointing at a place in a .trx file.
 type Error struct {
-	File   string // file name shown to the user, e.g. "main.glim"
+	File   string // file name shown to the user, e.g. "main.trx"
 	Line   int    // 1-based line number
 	Column int    // 1-based column number, 0 if unknown
 	Source string // the full source text, used to show the offending line

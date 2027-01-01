@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // The spec 6.3 Todo API checks, and its shared state is recorded
@@ -38,7 +38,7 @@ func TestCheckTodoAPIAndSharedState(t *testing.T) {
 		t.Errorf("NeedsMutex=%v HasWeb=%v, want both", info.NeedsMutex, info.HasWeb)
 	}
 	routes := 0
-	program, err := parser.Parse("main.glim", source)
+	program, err := parser.Parse("main.trx", source)
 	if err != nil {
 		t.Fatal(err)
 	}

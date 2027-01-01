@@ -21,7 +21,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // touchSet is the external names one piece of code reads and writes.
@@ -369,7 +369,7 @@ func (w *walker) warnSharedChange(kind string, line, column int, touches *touchS
 	}
 	sort.Strings(names)
 	w.c.warn(line, column,
-		fmt.Sprintf("This %s block changes shared value(s) %s. Work that runs at the same time can see them in any order, even though Glim locks each block so updates are not lost.", kind, strings.Join(names, ", ")),
+		fmt.Sprintf("This %s block changes shared value(s) %s. Work that runs at the same time can see them in any order, even though Tricks locks each block so updates are not lost.", kind, strings.Join(names, ", ")),
 		"Keep shared changes small and independent, or send values through a channel so the order is explicit.")
 }
 

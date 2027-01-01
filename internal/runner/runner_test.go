@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mubasher-chaudhary/Glim/internal/version"
+	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
 func TestCacheKey(t *testing.T) {
@@ -18,7 +18,7 @@ func TestCacheKey(t *testing.T) {
 		t.Error("same version and source must give the same key")
 	}
 	if key == CacheKey("0.0.2", source) {
-		t.Error("a new Glim version must give a new key")
+		t.Error("a new Tricks version must give a new key")
 	}
 	if key == CacheKey("0.0.1", []byte("say \"bye\"\n")) {
 		t.Error("changed source must give a new key")
@@ -29,8 +29,8 @@ func TestCacheKey(t *testing.T) {
 }
 
 func TestProgramPath(t *testing.T) {
-	path := ProgramPath(filepath.Join("cache", "Glim"), "abc123")
-	wantSuffix := filepath.Join("Glim", "abc123", "program")
+	path := ProgramPath(filepath.Join("cache", "Tricks"), "abc123")
+	wantSuffix := filepath.Join("Tricks", "abc123", "program")
 	if runtime.GOOS == "windows" {
 		wantSuffix += ".exe"
 	}
@@ -45,20 +45,20 @@ func TestFindGoFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GLIM_GO", self)
+	t.Setenv("TRICKS_GO", self)
 	found, err := FindGo()
 	if err != nil {
 		t.Fatalf("FindGo: %v", err)
 	}
 	if found != self {
-		t.Errorf("FindGo = %q, want GLIM_GO value %q", found, self)
+		t.Errorf("FindGo = %q, want TRICKS_GO value %q", found, self)
 	}
 }
 
 func TestFindGoBadEnv(t *testing.T) {
-	t.Setenv("GLIM_GO", filepath.Join(t.TempDir(), "no-such-go"))
-	if _, err := FindGo(); err == nil || !strings.Contains(err.Error(), "GLIM_GO") {
-		t.Fatalf("err = %v, want GLIM_GO complaint", err)
+	t.Setenv("TRICKS_GO", filepath.Join(t.TempDir(), "no-such-go"))
+	if _, err := FindGo(); err == nil || !strings.Contains(err.Error(), "TRICKS_GO") {
+		t.Fatalf("err = %v, want TRICKS_GO complaint", err)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestRunReusesCachedProgram(t *testing.T) {
 		t.Skip("cache-reuse fixture is a shell script")
 	}
 	dir := t.TempDir()
-	file := filepath.Join(dir, "main.glim")
+	file := filepath.Join(dir, "main.trx")
 	source := []byte("say \"hi\"\n")
 	if err := os.WriteFile(file, source, 0o644); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestRunReusesCachedProgram(t *testing.T) {
 }
 
 func TestRunMissingFile(t *testing.T) {
-	_, err := Run(Options{File: filepath.Join(t.TempDir(), "nope.glim")})
+	_, err := Run(Options{File: filepath.Join(t.TempDir(), "nope.trx")})
 	if err == nil || !strings.Contains(err.Error(), "can't find") {
 		t.Fatalf("err = %v", err)
 	}

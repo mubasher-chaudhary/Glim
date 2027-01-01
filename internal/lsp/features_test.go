@@ -28,7 +28,7 @@ func openDoc(t *testing.T, client *client, dir, name, text string) (string, []di
 	uri := pathToURI(path)
 	client.send("textDocument/didOpen", 0, map[string]any{
 		"textDocument": map[string]any{
-			"uri": uri, "languageId": "glim", "version": 1, "text": text,
+			"uri": uri, "languageId": "tricks", "version": 1, "text": text,
 		},
 	})
 	diags := client.awaitDiagnostics(uri, -1)
@@ -39,7 +39,7 @@ func TestCompletionAndHover(t *testing.T) {
 	dir := t.TempDir()
 	client, done := startClient(t)
 	client.initialize()
-	uri, _ := openDoc(t, client, dir, "main.glim", featureProgram)
+	uri, _ := openDoc(t, client, dir, "main.trx", featureProgram)
 
 	client.send("textDocument/completion", 2, map[string]any{
 		"textDocument": map[string]any{"uri": uri},
@@ -102,7 +102,7 @@ func TestFormattingAndCodeActions(t *testing.T) {
 	client, done := startClient(t)
 	client.initialize()
 
-	uri, _ := openDoc(t, client, dir, "main.glim", "age=16\nsay age")
+	uri, _ := openDoc(t, client, dir, "main.trx", "age=16\nsay age")
 	client.send("textDocument/formatting", 2, map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"options":      map[string]any{"tabSize": 4, "insertSpaces": true},
@@ -113,7 +113,7 @@ func TestFormattingAndCodeActions(t *testing.T) {
 	}
 
 	// Missing use web: route without the use line.
-	webURI, diags := openDoc(t, client, t.TempDir(), "main.glim", "get \"/\"\n    give \"hi\"\n\nstart 8080\n")
+	webURI, diags := openDoc(t, client, t.TempDir(), "main.trx", "get \"/\"\n    give \"hi\"\n\nstart 8080\n")
 	client.send("textDocument/codeAction", 3, map[string]any{
 		"textDocument": map[string]any{"uri": webURI},
 		"range":        diags[0].Range,
@@ -137,7 +137,7 @@ func TestWrapInTryCodeAction(t *testing.T) {
 		"\n" +
 		"result = divide 10, 2\n" +
 		"say result\n"
-	uri, diags := openDoc(t, client, dir, "main.glim", program)
+	uri, diags := openDoc(t, client, dir, "main.trx", program)
 	client.send("textDocument/codeAction", 2, map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"range":        diags[0].Range,

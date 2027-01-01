@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/mubasher-chaudhary/Glim/internal/lexer"
+	"github.com/mubasher-chaudhary/Tricks/internal/lexer"
 )
 
 // NeedDecl is one required route input: needs name, age number.
@@ -269,7 +269,7 @@ func (p *parser) parsePhase5Statement(kind string) (Statement, error) {
 		}
 		return &ExprStatement{Value: value, Line: start.Line, Column: start.Column}, nil
 	}
-	return nil, fmt.Errorf("glim bug: unknown phase 5 statement %q", kind)
+	return nil, fmt.Errorf("tricks bug: unknown phase 5 statement %q", kind)
 }
 
 // plainText reads a text token that must be plain, with no
@@ -543,7 +543,7 @@ func (p *parser) parsePhase5Expr(kind string) (Expression, error) {
 		}
 		return &WebHelperExpr{Kind: "body", BodyType: typ, Line: start.Line, Column: start.Column}, nil
 	}
-	return nil, fmt.Errorf("glim bug: unknown phase 5 expression %q", kind)
+	return nil, fmt.Errorf("tricks bug: unknown phase 5 expression %q", kind)
 }
 
 // parseStatusTail parses an optional , status 201 tail after a give

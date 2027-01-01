@@ -1,6 +1,6 @@
-# Glim source and docs use LF everywhere, including Windows checkouts,
+# Tricks source and docs use LF everywhere, including Windows checkouts,
 # so the formatter's canonical form matches the files in the repo.
-*.glim text eol=lf
+*.trx text eol=lf
 *.go text eol=lf
 *.md text eol=lf
 *.info text eol=lf

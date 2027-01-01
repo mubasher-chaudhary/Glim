@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Glim VS Code extension .vsix without npm.
+"""Build the Tricks VS Code extension .vsix without npm.
 
 A .vsix is a zip holding [Content_Types].xml, an
 extension.vsixmanifest, and the extension payload under
@@ -17,7 +17,7 @@ PAYLOAD = [
     "language-configuration.json",
     "README.md",
     "icon.png",
-    os.path.join("syntaxes", "glim.tmLanguage.json"),
+    os.path.join("syntaxes", "tricks.tmLanguage.json"),
 ]
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="utf-8"?>
@@ -63,7 +63,7 @@ def main():
     with open(os.path.join(HERE, "package.json"), encoding="utf-8") as f:
         package = json.load(f)
     output = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-        HERE, "glim-vscode-%s.vsix" % package["version"])
+        HERE, "tricks-vscode-%s.vsix" % package["version"])
     manifest = MANIFEST.format(
         name=package["name"],
         version=package["version"],

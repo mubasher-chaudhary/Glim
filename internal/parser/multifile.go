@@ -12,7 +12,7 @@
 // ParseWithKnown parses one file with the union in hand.
 package parser
 
-import "github.com/mubasher-chaudhary/Glim/internal/lexer"
+import "github.com/mubasher-chaudhary/Tricks/internal/lexer"
 
 // KnownDeclarations is the task, group, method and field names
 // pre-scanned from one or more files.

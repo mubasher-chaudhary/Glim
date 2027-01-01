@@ -19,8 +19,8 @@ func releaseServer(t *testing.T, tag string) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
 		version := strings.TrimPrefix(tag, "v")
-		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.invalid/releases/%s","assets":[{"name":"glim-setup-%s-windows-amd64.exe","browser_download_url":%q},{"name":"glim.exe","browser_download_url":%q}]}`,
-			tag, tag, version, server.URL+"/setup.exe", server.URL+"/glim.exe")
+		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.invalid/releases/%s","assets":[{"name":"tricks-setup-%s-windows-amd64.exe","browser_download_url":%q},{"name":"tricks.exe","browser_download_url":%q}]}`,
+			tag, tag, version, server.URL+"/setup.exe", server.URL+"/tricks.exe")
 	})
 	mux.HandleFunc("/setup.exe", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("fake installer"))
@@ -58,7 +58,7 @@ func TestUpgradeCheckOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Glim 0.1.0 is available (you have 0.0.5)") {
+	if !strings.Contains(out.String(), "Tricks 0.1.0 is available (you have 0.0.5)") {
 		t.Errorf("output: %s", out.String())
 	}
 }
@@ -91,7 +91,7 @@ func TestUpgradeWindowsDownloadsAndLaunches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, "glim-setup-0.1.0-windows-amd64.exe")
+	want := filepath.Join(dir, "tricks-setup-0.1.0-windows-amd64.exe")
 	if launched != want {
 		t.Errorf("launched %q want %q", launched, want)
 	}
@@ -120,7 +120,7 @@ func TestUpgradeNonWindowsPrintsLink(t *testing.T) {
 func TestDoctorReports(t *testing.T) {
 	var out bytes.Buffer
 	Doctor(&out)
-	for _, want := range []string{"Glim doctor", "Glim version:", "Cache folder", "glim upgrade --check"} {
+	for _, want := range []string{"Tricks doctor", "Tricks version:", "Cache folder", "tricks upgrade --check"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("doctor output missing %q:\n%s", want, out.String())
 		}

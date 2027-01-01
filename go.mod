@@ -1,3 +1,3 @@
-module github.com/mubasher-chaudhary/Glim
+module github.com/mubasher-chaudhary/Tricks
 
 go 1.22

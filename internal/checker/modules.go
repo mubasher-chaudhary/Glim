@@ -13,7 +13,7 @@ package checker
 import (
 	"fmt"
 
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // modulePhraseCanFail reports whether a phrase can fail at run
@@ -267,7 +267,7 @@ func (c *checker) checkModulePhrase(e *parser.ModulePhrase, s *scope) (exprResul
 				fmt.Sprintf("%s is recognised, but the web module is not implemented yet; it arrives in the web phase.", e.Phrase),
 				"The use web line is correct. For now, remove this line or keep it ready for that phase.")
 		}
-		return exprResult{}, fmt.Errorf("glim bug: unknown module phrase %q", e.Phrase)
+		return exprResult{}, fmt.Errorf("tricks bug: unknown module phrase %q", e.Phrase)
 	}
 
 	if modulePhraseCanFail(e) {

@@ -1,0 +1,266 @@
+// Command tricks is the Tricks compiler and runner.
+//
+// Phase 1: tricks -v / tricks --version and help.
+// Phase 2: tricks run <file.trx>.
+// Phase 3: tricks check [file.trx], tricks show-go [file.trx].
+// Phase 4: tasks, groups, failures and standard modules in the
+// language; tricks new, tricks build, tricks test, and programs made of
+// several files in one folder. run/check/show-go/build accept a
+// .trx file or a project folder.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/mubasher-chaudhary/Tricks/internal/lsp"
+	"github.com/mubasher-chaudhary/Tricks/internal/runner"
+	"github.com/mubasher-chaudhary/Tricks/internal/version"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	if len(args) == 0 {
+		printHelp()
+		return 0
+	}
+
+	switch args[0] {
+	case "-v", "--version", "version":
+		fmt.Printf("tricks %s\n", version.Version)
+		return 0
+	case "-h", "--help", "help":
+		printHelp()
+		return 0
+	case "run":
+		return runFile(args[1:])
+	case "check":
+		return checkFile(args[1:])
+	case "show-go":
+		return showGo(args[1:])
+	case "new":
+		return newProject(args[1:])
+	case "build":
+		return buildProject(args[1:])
+	case "test":
+		return testProject(args[1:])
+	case "format":
+		return formatProject(args[1:])
+	case "upgrade":
+		return upgradeTricks(args[1:])
+	case "doctor":
+		runner.Doctor(os.Stdout)
+		return 0
+	case "lsp":
+		return lsp.NewServer(os.Stdin, os.Stdout).Serve()
+	default:
+		fmt.Fprintf(os.Stderr, "Oops — I don't know the command %q yet.\n", args[0])
+		fmt.Fprintln(os.Stderr, "Fix: run `tricks --help` to see what Tricks can do.")
+		return 1
+	}
+}
+
+// runFile implements: tricks run [file-or-folder] [args...]
+// With no target it runs the project in the current folder.
+func runFile(args []string) int {
+	target := "."
+	rest := args
+	if len(args) > 0 {
+		target = args[0]
+		rest = args[1:]
+	}
+	code, err := runner.Run(runner.Options{
+		File:   target,
+		Args:   rest,
+		Timing: os.Getenv("TRICKS_TIMING") == "1",
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return code
+	}
+	return code
+}
+
+// targetArg picks the file-or-folder for check/show-go/build/test,
+// defaulting to the current folder (its tricks.info entry, or
+// main.trx).
+func targetArg(args []string) string {
+	if len(args) == 0 {
+		return "."
+	}
+	return args[0]
+}
+
+// checkFile implements: tricks check [file-or-folder]
+func checkFile(args []string) int {
+	entry, warnings, err := runner.CheckTargetWarnings(targetArg(args))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, warning)
+	}
+	fmt.Printf("All good — %s checks out. No type mistakes found.\n", entry)
+	return 0
+}
+
+// showGo implements: tricks show-go [file-or-folder]
+func showGo(args []string) int {
+	goSource, err := runner.ShowGo(targetArg(args))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Print(goSource)
+	return 0
+}
+
+// newProject implements: tricks new <name>
+func newProject(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "Oops — tricks new needs a project name.")
+		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks new my-app")
+		return 1
+	}
+	path, err := runner.NewProject(args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("Created %s with main.trx and tricks.info.\n", path)
+	fmt.Printf("Run it with:\n  cd %s\n  tricks run\n", path)
+	return 0
+}
+
+// buildProject implements: tricks build [file-or-folder]
+func buildProject(args []string) int {
+	exePath, err := runner.Build(targetArg(args), runner.BuildOptions{})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("Built %s\n", exePath)
+	return 0
+}
+
+// testProject implements: tricks test [folder]
+func testProject(args []string) int {
+	_, failed, err := runner.Test(targetArg(args), runner.TestOptions{})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+// formatProject implements: tricks format [--check] [file-or-folder]
+// and tricks format - (or --stdin) to format standard input.
+func formatProject(args []string) int {
+	checkOnly := false
+	target := "."
+	for _, arg := range args {
+		switch arg {
+		case "--check":
+			checkOnly = true
+		case "-", "--stdin":
+			data, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			formatted, err := runner.FormatSourceText(string(data))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			fmt.Print(formatted)
+			return 0
+		default:
+			target = arg
+		}
+	}
+	changed, err := runner.FormatTarget(target, checkOnly)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if checkOnly {
+		for _, path := range changed {
+			fmt.Printf("Needs formatting: %s\n", path)
+		}
+		if len(changed) > 0 {
+			return 1
+		}
+		fmt.Println("All files are formatted.")
+		return 0
+	}
+	for _, path := range changed {
+		fmt.Printf("Formatted %s\n", path)
+	}
+	if len(changed) == 0 {
+		fmt.Println("Already formatted — nothing to change.")
+	}
+	return 0
+}
+
+// upgradeTricks implements: tricks upgrade [--check]
+func upgradeTricks(args []string) int {
+	checkOnly := false
+	for _, arg := range args {
+		if arg == "--check" {
+			checkOnly = true
+		} else {
+			fmt.Fprintf(os.Stderr, "Oops — I don't know the upgrade option %q.\n", arg)
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks upgrade --check")
+			return 1
+		}
+	}
+	if err := runner.Upgrade(runner.UpgradeOptions{CheckOnly: checkOnly}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func printHelp() {
+	fmt.Printf(`Tricks %s — Write it like you say it.
+
+Usage:
+  tricks new <name>        Create a starter project (main.trx + tricks.info)
+  tricks run [target]      Run a program: a .trx file or a project folder
+                         (default: the current folder)
+  tricks check [target]    Check types without running
+  tricks show-go [target]  Print the Go code Tricks generates
+  tricks build [target]    Compile a standalone program into build/
+  tricks test [folder]     Run every *_test.trx file in a folder
+  tricks format [target]   Format .trx files in place (--check only reports)
+  tricks lsp               Run the language server (for editors)
+  tricks upgrade           Download and install the newest Tricks (--check only reports)
+  tricks doctor            Check your Tricks install (version, Go, PATH, cache)
+  tricks -v                Print the Tricks version
+  tricks --version         Print the Tricks version
+  tricks --help            Show this help
+
+Example:
+  tricks new my-app
+  cd my-app
+  tricks run
+
+A project folder holds main.trx (or the entry named in
+tricks.info) plus sibling .trx files with tasks, groups and keep
+constants. Test files end in _test.trx and use expect checks.
+
+Web servers and concurrency arrived in Phase 5 (use web,
+background, together, channels). Editor tools arrived in Phase 6: tricks format, tricks lsp and
+the VS Code extension, so errors appear while typing.
+Phase 7 adds tricks upgrade, tricks doctor and the docs site.
+`, version.Version)
+}

@@ -16,8 +16,8 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestFormatTargetInPlaceAndCheck(t *testing.T) {
 	dir := t.TempDir()
-	messy := filepath.Join(dir, "main.glim")
-	clean := filepath.Join(dir, "clean.glim")
+	messy := filepath.Join(dir, "main.trx")
+	clean := filepath.Join(dir, "clean.trx")
 	writeFile(t, messy, "age=16\nsay age")
 	writeFile(t, clean, "name = \"Ali\"\nsay name\n")
 
@@ -53,8 +53,8 @@ func TestFormatTargetInPlaceAndCheck(t *testing.T) {
 
 func TestFormatTargetParseErrorLeavesFilesUntouched(t *testing.T) {
 	dir := t.TempDir()
-	good := filepath.Join(dir, "a.glim")
-	bad := filepath.Join(dir, "b.glim")
+	good := filepath.Join(dir, "a.trx")
+	bad := filepath.Join(dir, "b.trx")
 	writeFile(t, good, "age=16\nsay age\n")
 	writeFile(t, bad, "if age >\n    say \"x\"\n")
 

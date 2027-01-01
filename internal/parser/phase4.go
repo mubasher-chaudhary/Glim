@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"unicode"
 
-	"github.com/mubasher-chaudhary/Glim/internal/lexer"
+	"github.com/mubasher-chaudhary/Tricks/internal/lexer"
 )
 
 // TypeRef is a written type: number, decimal, text, bool, a group
@@ -36,7 +36,7 @@ type TypeRef struct {
 	Column int
 }
 
-// String writes the type the way Glim writes it.
+// String writes the type the way Tricks writes it.
 func (t *TypeRef) String() string {
 	if t == nil {
 		return ""
@@ -135,7 +135,7 @@ type UseStatement struct {
 }
 
 // ExpectStatement checks a yes/no value and fails the program in
-// plain words when it is no: expect total = 35. glim test (a later
+// plain words when it is no: expect total = 35. tricks test (a later
 // step) builds on it.
 type ExpectStatement struct {
 	Value  Expression
@@ -410,7 +410,7 @@ func (p *parser) parseTypeRef() (*TypeRef, error) {
 	if tok.Type != lexer.Ident {
 		return nil, p.errorAt(tok,
 			"I expected a type name here.",
-			"Glim types are written as words: number, decimal, text, a group name like User, or list of text.")
+			"Tricks types are written as words: number, decimal, text, a group name like User, or list of text.")
 	}
 	p.advance()
 	ref := &TypeRef{Name: tok.Literal, Line: tok.Line, Column: tok.Column}

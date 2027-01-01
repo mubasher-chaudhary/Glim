@@ -7,7 +7,7 @@ import (
 
 func TestLexHelloProgram(t *testing.T) {
 	source := "name = \"Mubashir\"\nage = 16\nsay \"Hello [name], next year you will be [age + 1]\"\n"
-	tokens, err := Lex("main.glim", source)
+	tokens, err := Lex("main.trx", source)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestLexHelloProgram(t *testing.T) {
 }
 
 func TestLexInterpolationParts(t *testing.T) {
-	tokens, err := Lex("main.glim", `say "Hello [name], age [age + 1]"`)
+	tokens, err := Lex("main.trx", `say "Hello [name], age [age + 1]"`)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestLexInterpolationParts(t *testing.T) {
 }
 
 func TestLexEscapedBracket(t *testing.T) {
-	tokens, err := Lex("main.glim", `say "a \[not interpolation]"`)
+	tokens, err := Lex("main.trx", `say "a \[not interpolation]"`)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestLexEscapedBracket(t *testing.T) {
 }
 
 func TestLexNumbersAndBooleans(t *testing.T) {
-	tokens, err := Lex("main.glim", "pi = 3.14\nready = yes\ndone = no\n")
+	tokens, err := Lex("main.trx", "pi = 3.14\nready = yes\ndone = no\n")
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestLexNumbersAndBooleans(t *testing.T) {
 }
 
 func TestLexComment(t *testing.T) {
-	tokens, err := Lex("main.glim", "-- a note\nage = 16 -- years\n")
+	tokens, err := Lex("main.trx", "-- a note\nage = 16 -- years\n")
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -87,18 +87,18 @@ func TestLexComment(t *testing.T) {
 }
 
 func TestLexTabRejected(t *testing.T) {
-	_, err := Lex("main.glim", "\tsay \"hi\"\n")
+	_, err := Lex("main.trx", "\tsay \"hi\"\n")
 	if err == nil || !strings.Contains(err.Error(), "4 spaces") {
 		t.Fatalf("err = %v, want tab error suggesting 4 spaces", err)
 	}
 }
 
 func TestLexUnterminatedString(t *testing.T) {
-	_, err := Lex("main.glim", "name = \"Ali\n")
+	_, err := Lex("main.trx", "name = \"Ali\n")
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	for _, want := range []string{"main.glim on line 1", "missing its closing quote", "Fix:"} {
+	for _, want := range []string{"main.trx on line 1", "missing its closing quote", "Fix:"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q:\n%s", want, err)
 		}
@@ -106,7 +106,7 @@ func TestLexUnterminatedString(t *testing.T) {
 }
 
 func TestLexUnknownCharacter(t *testing.T) {
-	_, err := Lex("main.glim", "say \"hi\";\n")
+	_, err := Lex("main.trx", "say \"hi\";\n")
 	if err == nil || !strings.Contains(err.Error(), "Fix:") {
 		t.Fatalf("err = %v", err)
 	}
@@ -122,7 +122,7 @@ func tokenTypes(tokens []Token) []Type {
 
 func TestLexIndentDedent(t *testing.T) {
 	source := "if ready\n    say \"go\"\n    if fast\n        say \"zoom\"\nelse\n    say \"wait\"\n"
-	tokens, err := Lex("main.glim", source)
+	tokens, err := Lex("main.trx", source)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestLexIndentDedent(t *testing.T) {
 
 func TestLexKeywordsAndSymbols(t *testing.T) {
 	source := "for n in 1 to 5\n    if n mod 2 != 0 and n >= 1\n        skip\ntasks = [\"a\", \"b\"]\nsay tasks[1], tasks.length\n"
-	tokens, err := Lex("main.glim", source)
+	tokens, err := Lex("main.trx", source)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestLexBadIndentation(t *testing.T) {
 		"say \"a\" == \"b\"\n":           "does not use ==",
 	}
 	for source, want := range cases {
-		_, err := Lex("main.glim", source)
+		_, err := Lex("main.trx", source)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Fix:") {
 			t.Errorf("%q: err = %v, want it to mention %q and a Fix", source, err, want)
 		}
@@ -174,7 +174,7 @@ func TestLexBadIndentation(t *testing.T) {
 
 func TestLexBlankAndCommentLinesKeepBlock(t *testing.T) {
 	source := "if ready\n    say \"a\"\n\n    -- still inside\n    say \"b\"\nsay \"done\"\n"
-	tokens, err := Lex("main.glim", source)
+	tokens, err := Lex("main.trx", source)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}

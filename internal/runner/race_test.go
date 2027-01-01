@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-// glim test must keep working where the race detector cannot
+// tricks test must keep working where the race detector cannot
 // build (a plain Windows install has no C compiler): probe
 // fails, a note is printed once, and tests still run and pass.
 // A wrapper script that refuses -race builds stands in for that
 // machine.
-func TestGlimTestRaceFallback(t *testing.T) {
+func TestTricksTestRaceFallback(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("wrapper fixture is a shell script")
 	}
@@ -30,8 +30,8 @@ func TestGlimTestRaceFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, dir, map[string]string{
-		"main.glim":      "say \"hi\"\n",
-		"main_test.glim": "expect 1 + 1 = 2\nsay \"ok\"\n",
+		"main.trx":      "say \"hi\"\n",
+		"main_test.trx": "expect 1 + 1 = 2\nsay \"ok\"\n",
 	})
 	var stdout, stderr bytes.Buffer
 	passed, failed, err := Test(dir, TestOptions{

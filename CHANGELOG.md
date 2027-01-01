@@ -1,11 +1,22 @@
-<p align="center"><img src="assets/logo-dark.png" alt="Glim" width="300"></p>
+<p align="center"><img src="assets/logo-dark.png" alt="Tricks" width="300"></p>
 
 # Changelog
 
-All notable changes to Glim. Glim was built phase by phase, each
+All notable changes to Tricks. Tricks was built phase by phase, each
 phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
-phases; v0.1.0 completes all seven.
+phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
+
+## v0.2.0 — Renamed to Tricks, CLI-first
+
+- The language is now **Tricks** (formerly Glim): the command is
+  `tricks`, source files end in `.trx`, projects use `tricks.info`,
+  and the installer, VS Code extension and docs carry the new name.
+- Positioning: a human-first, CLI-first language for building CLI
+  apps in simple English, compiling to fast native programs with Go
+  under the hood.
+- Uninstall the old Glim before installing Tricks; they install
+  side by side otherwise.
 
 ## v0.1.0 — Phase 7: Release
 
@@ -13,9 +24,9 @@ phases; v0.1.0 completes all seven.
   (light/dark lockups, app icons, multi-size `.ico`, social
   preview), README header, installer icon and wizard images,
   VS Code extension icon, docs site logo and favicon.
-- `glim upgrade [--check]`: checks GitHub for the newest release;
+- `tricks upgrade [--check]`: checks GitHub for the newest release;
   on Windows downloads and starts the installer.
-- `glim doctor`: plain-words install self-check (version, Go,
+- `tricks doctor`: plain-words install self-check (version, Go,
   PATH, cache) for new users and bug reports.
 - Uninstall polish: PATH entry removed, optional cache-folder
   cleanup prompt, branded uninstall entry; a pre-existing system
@@ -24,18 +35,18 @@ phases; v0.1.0 completes all seven.
   (install, language, web, CLI, editor, FAQ) ready for GitHub
   Pages, plus `docs/code-signing.md`.
 - Code signing preparation: the release workflow signs
-  `glim.exe` and the installer when certificate secrets exist and
+  `tricks.exe` and the installer when certificate secrets exist and
   skips cleanly otherwise; the `.vsix` ships as a release asset.
   Signing itself still needs a paid certificate, so SmartScreen
   warns for now.
 
 ## v0.0.5 — Phase 6: Editor tools
 
-- `glim format [--check]`: canonical 4-space formatting,
+- `tricks format [--check]`: canonical 4-space formatting,
   idempotent, comments and strings preserved, refuses files that
   do not parse.
-- `glim lsp`: language server with live diagnostics (same checker
-  and friendly messages as `glim check`), completion, hover,
+- `tricks lsp`: language server with live diagnostics (same checker
+  and friendly messages as `tricks check`), completion, hover,
   formatting and quick fixes.
 - VS Code extension in `editors/vscode` (no npm dependencies):
   syntax highlighting plus errors while typing. Install the
@@ -60,20 +71,20 @@ phases; v0.1.0 completes all seven.
   requires you to handle, `ask`, and conversions.
 - Standard modules: `files`, `json`, `http`, `time`, `math`,
   `env`, `text`.
-- Multiple files per program, `glim.info`, and the project
-  commands `glim new`, `glim build` (standalone `.exe`) and
-  `glim test`. File-based to-do app example.
+- Multiple files per program, `tricks.info`, and the project
+  commands `tricks new`, `tricks build` (standalone `.exe`) and
+  `tricks test`. File-based to-do app example.
 
 ## v0.0.2 — Phase 3: Core language
 
 - Strict type checker with line-and-fix errors, decisions
   (`if`/`else`, `check`/`when`), loops (`repeat`, `for`, `while`),
   1-based lists and maps.
-- `glim check` and `glim show-go`.
+- `tricks check` and `tricks show-go`.
 
 ## v0.0.1 — Phases 1+2: Install and first run
 
 - Per-user Windows installer (Inno Setup): PATH setup, Go
-  check-or-download, no admin needed. `glim -v` / `glim --version`.
+  check-or-download, no admin needed. `tricks -v` / `tricks --version`.
 - Lexer, parser and Go generator for `say`, variables and math;
-  `glim run` with compile-cache reuse so repeat runs are fast.
+  `tricks run` with compile-cache reuse so repeat runs are fast.

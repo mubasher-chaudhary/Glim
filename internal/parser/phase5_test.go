@@ -13,7 +13,7 @@ func TestParseWebRoutes(t *testing.T) {
 		"    say \"a request arrived\"\n" +
 		"\n" +
 		"get \"/\"\n" +
-		"    give \"Hello from Glim\"\n" +
+		"    give \"Hello from Tricks\"\n" +
 		"\n" +
 		"get \"/users/[id]\"\n" +
 		"    give [\"id\" = param \"id\", \"status\" = \"found\"]\n" +
@@ -278,7 +278,7 @@ func TestParsePhase5ErrorsAreFriendly(t *testing.T) {
 		"get \"/\"\n    id = param \"[which]\"\n    give id\n": "plain text",
 	}
 	for source, want := range cases {
-		_, err := Parse("main.glim", source)
+		_, err := Parse("main.trx", source)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Fix:") {
 			t.Errorf("%q: err = %v, want it to mention %q and a Fix", source, err, want)
 		}

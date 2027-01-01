@@ -1,0 +1,38 @@
+-- Tests for the todo declarations in todos.trx. Run them with:
+-- tricks test examples/todo
+-- The test uses its own data file and deletes it at the end, so
+-- it never depends on todos.json and leaves nothing behind.
+use files
+use json
+
+test_file = "todo_test_data.json"
+
+todos = [] of Todo
+todos = add_todo todos, "Test one"
+todos = add_todo todos, "Test two"
+expect todos.length = 2
+expect todos[1].Title = "Test one"
+expect todos[2].Done = no
+
+data = turn todos into json or else ""
+expect data contains "Test one"
+back = read json data as list of Todo or else [] of Todo
+expect back.length = 2
+expect back[2].Title = "Test two"
+
+try
+    delete file "todo_test_missing.json" or else ""
+    missing = load_todos_from "todo_test_missing.json"
+    expect missing.length = 0
+    save_todos_to todos, test_file
+    loaded = load_todos_from test_file
+    expect loaded.length = 2
+    expect loaded[1].Title = "Test one"
+    loaded = mark_done loaded, 2
+    expect loaded[2].Done = yes
+    delete file test_file
+catch problem
+    say problem
+    expect problem is empty
+
+say "todo tests passed"

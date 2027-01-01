@@ -12,7 +12,7 @@ func TestLexPhase4Keywords(t *testing.T) {
 		"catch problem\n" +
 		"    say problem\n" +
 		"expect yes\n"
-	tokens, err := Lex("main.glim", source)
+	tokens, err := Lex("main.trx", source)
 	if err != nil {
 		t.Fatalf("Lex: %v", err)
 	}

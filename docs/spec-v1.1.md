@@ -1,4 +1,4 @@
-# Glim v1.1 Language Specification & Design Blueprint
+# Tricks v1.1 Language Specification & Design Blueprint
 
 > **Tagline:** *Write it like you say it.*  
 > **Target Runtime (v1):** Transpiles to idiomatic Go (`go 1.22+`)  
@@ -8,19 +8,19 @@
 
 ## 1. Vision & Design Philosophy
 
-Glim is a human-first programming language that gives beginners and builders the speed, safety, and concurrency of Go with very few symbols, no boilerplate, and no intimidating syntax.
+Tricks is a human-first programming language that gives beginners and builders the speed, safety, and concurrency of Go with very few symbols, no boilerplate, and no intimidating syntax.
 
-Every valid Glim program should be short and easy to read out loud — while remaining **100% deterministic and unambiguous** for a traditional parser and transpiler to convert into Go.
+Every valid Tricks program should be short and easy to read out loud — while remaining **100% deterministic and unambiguous** for a traditional parser and transpiler to convert into Go.
 
-### The 5 Laws of Glim
+### The 5 Laws of Tricks
 
 1. **Words for actions, symbols for math:** Use `= != > < >= <= + - * /` for values, and words for logic and actions (`and`, `or`, `not`, `if`, `for`). No `{}`, `;`, `=>`, `->`, `::`, `&&`, `||`, or `===`.
 2. **Indentation defines structure:** Blocks use 4 spaces. No colons on block headers.
 3. **Zero boilerplate:** `say "Hello"` is a complete program.
 4. **Inferred types with optional clarity:** Write type words only when you want them.
-5. **Friendly errors, Go performance:** Errors point to the `.glim` line in plain English.
+5. **Friendly errors, Go performance:** Errors point to the `.trx` line in plain English.
 
-**One canonical way:** each idea has one short form. The older v1 phrases still compile, and `glim format` rewrites them to the short form.
+**One canonical way:** each idea has one short form. The older v1 phrases still compile, and `tricks format` rewrites them to the short form.
 
 ### Allowed Punctuation
 
@@ -38,7 +38,7 @@ Every valid Glim program should be short and easy to read out loud — while rem
 
 ## 2. File Structure & Lexical Rules
 
-- **File extension:** `.glim` (e.g., `main.glim`, `users.glim`).
+- **File extension:** `.trx` (e.g., `main.trx`, `users.trx`).
 - **Encoding:** UTF-8.
 - **Indentation:** 4 spaces per nesting level. Tabs are converted or rejected with a helpful message suggesting 4 spaces.
 - **Case sensitivity:** Names are case-sensitive, so `Title` and `title` are different. Group names and their fields start with a **capital** letter (`Todo`, `Title`). Variables, tasks, and keywords start with a **small** letter (`title`, `greet`, `if`). The compiler reports a name that breaks this rule. Built-in properties such as `length` and `last` stay small.
@@ -46,7 +46,7 @@ Every valid Glim program should be short and easy to read out loud — while rem
   - Single-line comment: starts with `--` (`note:` also accepted).
   - Multi-line comment: wrapped between `start note` and `end note`.
 
-```glim
+```tricks
 -- This is a single-line comment
 
 start note
@@ -57,7 +57,7 @@ end note
 
 ### Basic Values (Literals)
 
-| Concept | Glim Syntax | Underlying Go Type |
+| Concept | Tricks Syntax | Underlying Go Type |
 | :--- | :--- | :--- |
 | Text | `"Hello world"` | `string` |
 | Whole number | `42`, `0`, `-7` | `int` |
@@ -72,7 +72,7 @@ end note
 
 Embed any variable or property directly inside double quotes using square brackets `[...]`:
 
-```glim
+```tricks
 name = "Sara"
 age = 28
 say "Hello [name], next year you will be [age + 1]."
@@ -84,7 +84,7 @@ say "Hello [name], next year you will be [age + 1]."
 
 ### 3.1 Variables & Constants
 
-```glim
+```tricks
 count = 0               -- first use creates
 count = count + 1       -- later use changes
 add 5 to count
@@ -100,8 +100,8 @@ Assigning to a name from an outer block changes it; a new name is local to its b
 
 ### 3.2 Input & Output
 
-```glim
-say "Hello from Glim"
+```tricks
+say "Hello from Tricks"
 user_name = ask "What is your name? "
 say "Nice to meet you, [user_name]"
 ```
@@ -110,14 +110,14 @@ say "Nice to meet you, [user_name]"
 
 ### 3.3 Math, Comparisons & Logic
 
-| Kind | Glim |
+| Kind | Tricks |
 | :--- | :--- |
 | Math | `+` `-` `*` `/`, `a mod b`, `2 to the power of 8` |
 | Compare | `=` `!=` `>` `<` `>=` `<=` |
 | Logic | `and` `or` `not` |
 | Checks | `x is empty`, `x is not empty`, `list contains x` |
 
-```glim
+```tricks
 if age >= 18 and active
     say "Access granted"
 ```
@@ -126,7 +126,7 @@ if age >= 18 and active
 
 ### 3.4 Decisions
 
-```glim
+```tricks
 if score >= 90
     say "Grade A"
 else if score >= 75
@@ -146,7 +146,7 @@ check role
 
 ### 3.5 Loops
 
-```glim
+```tricks
 repeat 3
     say "Hello"
 
@@ -168,7 +168,7 @@ Loop controls are `stop` (break) and `skip` (continue).
 
 Positions stay **1-based**: `tasks[1]` is the first item.
 
-```glim
+```tricks
 tasks = ["Buy milk", "Write docs"]
 add "Ship v1" to tasks
 remove "Buy milk" from tasks
@@ -187,7 +187,7 @@ for country, city in capitals
 
 ### 3.7 Tasks (Functions)
 
-```glim
+```tricks
 to greet name
     say "Hello, [name]"
 
@@ -209,7 +209,7 @@ Types and `returns` are optional when they can be inferred. A call takes every c
 
 ### 3.8 Groups (Structs)
 
-```glim
+```tricks
 a User has
     Id number
     Name text
@@ -230,7 +230,7 @@ say ali.describe
 
 ### 3.9 Error Handling
 
-```glim
+```tricks
 try
     content = read file "config.txt"
     say content
@@ -249,7 +249,7 @@ to check_age age
 
 ### 3.10 Concurrency
 
-```glim
+```tricks
 background
     wait 2 seconds
     say "Finished background job"
@@ -296,7 +296,7 @@ A variable keeps the type it was first given. Every rule marked **write** is rep
 
 **Failures must be handled.** A call that can fail must be inside `try`, have `or else`, or be inside a task, which passes the failure to its caller. Otherwise it is a **write** error. The caller then follows the same rule. In a route, an unhandled run failure returns status 500 without stopping the server.
 
-```glim
+```tricks
 age = number from ask "Age? " or else 0
 ```
 
@@ -310,11 +310,11 @@ Users opt into built-in capabilities with one readable line at the top of a file
 
 ### 4.1 `use web` (HTTP Server)
 
-```glim
+```tricks
 use web
 
 get "/"
-    give "Hello from Glim"
+    give "Hello from Tricks"
 
 get "/users/[id]"
     give ["id" = param "id", "status" = "found"]
@@ -336,7 +336,7 @@ Routes use `get`, `post`, `put`, `patch`, and `delete`.
 
 **Required inputs:** `needs` reads values from the query string. If one is missing, empty, or the wrong type, the route replies with status 400 and does not run. Inputs are text unless a type is given.
 
-```glim
+```tricks
 post "/users" needs name, age number
     give ["name" = name, "age" = age], status 201
 ```
@@ -370,58 +370,58 @@ post "/users" needs name, age number
 
 ```text
 my-app/
-├── glim.info          # Project name, version, and settings
-├── main.glim          # Entry point
+├── tricks.info          # Project name, version, and settings
+├── main.trx          # Entry point
 ├── routes/            # Optional organized files
-│   └── users.glim
+│   └── users.trx
 ├── public/            # Static web files (optional)
 └── build/             # Generated Go code & compiled binary (auto-created)
 ```
 
-### `glim.info` Example
+### `tricks.info` Example
 
-```glim
+```tricks
 name "my-app"
 version "1.0.0"
-glim "1"
-entry "main.glim"
+tricks "1"
+entry "main.trx"
 ```
 
 ### CLI Commands
 
 | Command | What It Does |
 | :--- | :--- |
-| `glim -v`, `glim --version` | Prints the Glim version, e.g. `glim 0.0.1` |
-| `glim new my-app` | Creates a starter project with `main.glim` and `glim.info` |
-| `glim run main.glim` | Transpiles to temporary Go code and runs it immediately |
-| `glim build` | Transpiles to Go and compiles a standalone fast binary in `build/` |
-| `glim show-go main.glim` | Prints the generated Go code (great for learning or debugging) |
-| `glim check` | Checks syntax and types without running |
-| `glim lsp` | Language server that shows errors in the editor while you type |
-| `glim format` | Auto-formats `.glim` files to consistent 4-space indentation |
-| `glim test` | Runs all files ending in `_test.glim` |
+| `tricks -v`, `tricks --version` | Prints the Tricks version, e.g. `tricks 0.0.1` |
+| `tricks new my-app` | Creates a starter project with `main.trx` and `tricks.info` |
+| `tricks run main.trx` | Transpiles to temporary Go code and runs it immediately |
+| `tricks build` | Transpiles to Go and compiles a standalone fast binary in `build/` |
+| `tricks show-go main.trx` | Prints the generated Go code (great for learning or debugging) |
+| `tricks check` | Checks syntax and types without running |
+| `tricks lsp` | Language server that shows errors in the editor while you type |
+| `tricks format` | Auto-formats `.trx` files to consistent 4-space indentation |
+| `tricks test` | Runs all files ending in `_test.trx` |
 
 ---
 
 ## 6. Transpiler Blueprint for the Engineering Team
 
-This section is the contract between the language design and the team/AI building the Glim → Go transpiler.
+This section is the contract between the language design and the team/AI building the Tricks → Go transpiler.
 
 ### 6.1 Compiler Pipeline
 
 ```text
-.glim source
+.trx source
    ↓  1. Lexer (emits INDENT / DEDENT tokens, English keyword tokens, [expr] interpolation tokens)
-   ↓  2. Parser (recursive-descent, builds Glim AST)
+   ↓  2. Parser (recursive-descent, builds Tricks AST)
    ↓  3. Semantic & Type Checker (infers Go types, resolves modules, checks variable scopes)
    ↓  4. Go Code Generator (emits clean, formatted Go using go/format)
    ↓  5. Go Toolchain (executes `go run` or `go build`)
-   ↓  6. Error Translator (maps Go compiler errors back to `.glim` line numbers in plain English)
+   ↓  6. Error Translator (maps Go compiler errors back to `.trx` line numbers in plain English)
 ```
 
-### 6.2 Glim → Go Transpilation Reference Table
+### 6.2 Tricks → Go Transpilation Reference Table
 
-| Glim Construct | Generated Go Output |
+| Tricks Construct | Generated Go Output |
 | :--- | :--- |
 | `x = 10` (first use) | `x := 10` |
 | `x = 20` (later) | `x = 20` |
@@ -456,9 +456,9 @@ This section is the contract between the language design and the team/AI buildin
 
 ### 6.3 End-to-End Example: Todo API
 
-**Input (`main.glim`):**
+**Input (`main.trx`):**
 
-```glim
+```tricks
 use web
 
 a Todo has
@@ -531,16 +531,16 @@ func main() {
 
 ### 6.4 Live Error Checking
 
-`glim lsp` runs the lexer, parser, and type checker (steps 1–3) on unsaved text after a short pause in typing, and underlines errors in the editor. It must:
+`tricks lsp` runs the lexer, parser, and type checker (steps 1–3) on unsaved text after a short pause in typing, and underlines errors in the editor. It must:
 
 - Recover from a broken line and keep checking the rest of the file.
 - Check the whole project, so a change in one file shows errors in others.
-- Use the same checker and messages as `glim check`, `run`, and `build`. `run` and `build` stop if any error remains.
-- Warn when `background` or `together` blocks change shared values. `glim test` also runs Go's race detector.
+- Use the same checker and messages as `tricks check`, `run`, and `build`. `run` and `build` stop if any error remains.
+- Warn when `background` or `together` blocks change shared values. `tricks test` also runs Go's race detector.
 
-If the Go compiler rejects generated code, report it as a Glim compiler bug.
+If the Go compiler rejects generated code, report it as a Tricks compiler bug.
 
-**Less typing in the editor:** `glim lsp` also offers autocomplete for names and fields, snippets for routes, groups, and loops, and one-click fixes such as adding `or else` or wrapping a line in `try`.
+**Less typing in the editor:** `tricks lsp` also offers autocomplete for names and fields, snippets for routes, groups, and loops, and one-click fixes such as adding `or else` or wrapping a line in `try`.
 
 **Fast output:** the transpiler generates real Go types, uses `any` only for maps with mixed values, and locks only data that requests or background work share.
 
@@ -549,7 +549,7 @@ If the Go compiler rejects generated code, report it as a Glim compiler bug.
 Always report errors in this 3-part format: **Where**, **What happened**, **How to fix it**.
 
 ```text
-Oops — problem in main.glim on line 4:
+Oops — problem in main.trx on line 4:
     name = "Ali
             ^
 This text is missing its closing quote (").
@@ -560,13 +560,13 @@ Fix: Add a " at the end of line 4.
 
 ## 7. User Documentation Site Structure
 
-When the team publishes the official Glim docs, organize them into 6 short, approachable sections:
+When the team publishes the official Tricks docs, organize them into 6 short, approachable sections:
 
-1. **Start in 60 Seconds** — Install Glim, run `say "Hello from Glim"`, build your first web server.
+1. **Start in 60 Seconds** — Install Tricks, run `say "Hello from Tricks"`, build your first web server.
 2. **Learn the Basics** — Variables, text, numbers, decisions, loops, lists, and maps (each with 1 short runnable example).
 3. **Reusable Code** — Writing `to` tasks, `a ... has` groups, and handling errors with `try` / `catch`.
 4. **Build Web Apps** — Full guide to `use web`, routes, JSON APIs, static files, and deploying the Go binary.
-5. **Go Superpowers** — Background work with `background`, channels, and `glim show-go` for curious learners.
+5. **Go Superpowers** — Background work with `background`, channels, and `tricks show-go` for curious learners.
 6. **Syntax Cheat Sheet** — A single printable page mapping every phrase and symbol to what it does.
 
 ---
@@ -575,16 +575,16 @@ When the team publishes the official Glim docs, organize them into 6 short, appr
 
 To help the team ship v1 cleanly and quickly without scope creep:
 
-| In Glim v1 (Build Now) | Deferred to v2+ (Later) |
+| In Tricks v1 (Build Now) | Deferred to v2+ (Later) |
 | :--- | :--- |
 | Variables, constants, inferred types | Generics / custom type parameters |
 | Symbol operators, `if`/`else`, `check`/`when` | Macros or custom DSL plugins |
 | Loops (`repeat`, `for`, `while`) | Self-hosted compiler / LLVM backend |
-| Lists, maps, `to` tasks, `a ... has` groups | Package registry & third-party Glim modules |
+| Lists, maps, `to` tasks, `a ... has` groups | Package registry & third-party Tricks modules |
 | `try` / `catch` error handling | Visual debugger / IDE step-through |
 | `use web` (Go 1.22+ `net/http`), `files`, `json`, `http`, `time`, `math`, `env`, `text` | Built-in ORM / database migrations |
 | Basic concurrency (`background`, channels) | Automatic distributed clustering |
-| `glim run`, `glim build`, `glim show-go`, `glim format`, `glim lsp` | Browser/WASM target |
+| `tricks run`, `tricks build`, `tricks show-go`, `tricks format`, `tricks lsp` | Browser/WASM target |
 
 ---
 
@@ -593,7 +593,7 @@ To help the team ship v1 cleanly and quickly without scope creep:
 1. **Parser Prototype (Week 1–2):** Implement lexer (with `INDENT`/`DEDENT`) and parser supporting the core web example (`use web`, `get`, `give`, `start`).
 2. **Core Language Pass (Week 3–4):** Add variables, decisions, loops, lists, maps, `to` tasks, and `a ... has` groups with Go code generation.
 3. **Error Handling & Stdlib (Week 5–6):** Implement `try`/`catch`, `files`, `json`, `http`, `time`, `math`, `env`, `text`, and friendly error translation.
-4. **Concurrency & CLI Polish (Week 7–8):** Add `background`, channels, `glim format`, `glim show-go`, `glim lsp` with an editor extension, and publish the v1 docs site.
+4. **Concurrency & CLI Polish (Week 7–8):** Add `background`, channels, `tricks format`, `tricks show-go`, `tricks lsp` with an editor extension, and publish the v1 docs site.
 
 ---
 
@@ -608,26 +608,26 @@ words instead of running.
 **`expect`.** `expect <yes/no check>` is a test assertion, not a
 failure: when the check is no, the program stops and reports
 `expectation failed in <file> on line <n>`, even inside `try`.
-`glim test` builds on it.
+`tricks test` builds on it.
 
 **Multiple files.** A program is an entry file plus the sibling
-`.glim` files in the same folder, excluding `*_test.glim`. The
-entry is `main.glim`, or the `entry` named in `glim.info` when a
+`.trx` files in the same folder, excluding `*_test.trx`. The
+entry is `main.trx`, or the `entry` named in `tricks.info` when a
 folder is given. Tasks, groups, methods and `keep` constants may
 live in any file; top-level statements that run belong in the
 entry file only, and one anywhere else is an error naming its
 file. Each file lists its own `use` lines. Running a named file
-that is neither `main.glim` nor the `glim.info` entry runs just
+that is neither `main.trx` nor the `tricks.info` entry runs just
 that file, so standalone examples can share a folder.
 
-**CLI details.** `glim new <name>` creates `main.glim` and
-`glim.info`, and refuses a folder that already holds files.
-`glim run`, `check`, `show-go` and `build` accept a file or a
-folder, defaulting to the current folder. `glim build` compiles
+**CLI details.** `tricks new <name>` creates `main.trx` and
+`tricks.info`, and refuses a folder that already holds files.
+`tricks run`, `check`, `show-go` and `build` accept a file or a
+folder, defaulting to the current folder. `tricks build` compiles
 to `build/<name>.exe` on Windows and `build/<name>` elsewhere
-(name from `glim.info`, else the folder or file name), keeping
-the generated Go beside it as `build/<name>.go`. `glim test
-[folder]` runs each `*_test.glim` file as its own entry with the
+(name from `tricks.info`, else the folder or file name), keeping
+the generated Go beside it as `build/<name>.go`. `tricks test
+[folder]` runs each `*_test.trx` file as its own entry with the
 project's declaration files available and the program's entry
 file left out, prints pass/fail per file with a summary, and
 exits 1 when any test fails. The run cache key covers every
@@ -673,7 +673,7 @@ is exactly one `start`, nothing may follow it (it listens and
 never returns), and routes or serve lines without a `start` are
 an error. The port is a whole number, checked at write time when
 literal (1–65535) and at run time when computed; `start` prints
-`Glim web server listening on http://localhost:<port>` and a
+`Tricks web server listening on http://localhost:<port>` and a
 port already in use is a friendly message, not a stack trace.
 Route paths are plain paths: `[param]` must be a whole segment,
 there are no wildcards, mixed segments, query strings or
@@ -755,7 +755,7 @@ fields, route answers, request bodies or json values, and a
 top-level channel cannot be reassigned inside a route,
 `background` or `together`, where other work may already hold
 it. A deadlock-prone receive is the program's design to fix;
-Glim reports failures in plain words but cannot untangle a
+Tricks reports failures in plain words but cannot untangle a
 wait cycle.
 
 **Shared values and locking.** The checker works out which
@@ -781,16 +781,16 @@ channel while holding the mutex can deadlock against work that
 needs the mutex to send — plain send/receive ping-pong without
 shared values is never locked and is safe, and a task whose
 `together` branches change shared values should not be called
-from inside a shared route or block. `glim check` warns, per
+from inside a shared route or block. `tricks check` warns, per
 section 6.4, when a `background` or `together` block changes a
 shared value: updates are not lost, but ordering is the
 program's job and a channel makes it explicit. Warnings never
 stop a run or build.
 
-**`glim test` and the race detector.** Per section 6.4, test
+**`tricks test` and the race detector.** Per section 6.4, test
 programs are built with Go's race detector when the machine
 supports it. That needs cgo and a C compiler, which a plain
-Windows install does not have, so `glim test` probes once per
+Windows install does not have, so `tricks test` probes once per
 run and falls back with a printed note, running the tests
 without it rather than failing them. Race and plain builds
 cache separately. The Todo API example
@@ -801,13 +801,13 @@ answers 201 with a unique id and the final list is complete.
 
 ## 12. Phase 6 Implementation Notes (v0.0.5)
 
-Editor tools: `glim format`, `glim lsp`, and the VS Code
+Editor tools: `tricks format`, `tricks lsp`, and the VS Code
 extension in `editors/vscode`. Done when errors appear while
 typing in VS Code.
 
-**Formatter.** `glim format [file-or-folder]` formats in place
-(a folder means its `.glim` files); `--check` only reports and
-exits 1; `glim format -` formats standard input. The canonical
+**Formatter.** `tricks format [file-or-folder]` formats in place
+(a folder means its `.trx` files); `--check` only reports and
+exits 1; `tricks format -` formats standard input. The canonical
 style: 4-space indentation per block level, one space around
 operators and after commas, no space before commas, dots or
 index brackets, at most one blank line in a row, no trailing
@@ -820,9 +820,9 @@ any is written — so it cannot change a program's meaning.
 Formatting is idempotent, and every shipped example is already
 canonical (the test suite asserts formatting them is a no-op).
 
-**Language server.** `glim lsp` speaks JSON-RPC 2.0 over stdio
+**Language server.** `tricks lsp` speaks JSON-RPC 2.0 over stdio
 with Content-Length framing and full document sync. Diagnostics
-come from the same lexer, parser and checker as `glim check`:
+come from the same lexer, parser and checker as `tricks check`:
 the first error per project with its What and Fix in the
 message, shared-value warnings (section 6.4) at Warning
 severity, ranges in UTF-16 columns, Windows `file:///C:/...`
@@ -837,18 +837,18 @@ and methods after a dot; when the checker is failing mid-typing,
 names fall back to a declaration scan so completion keeps
 working in broken files. Hover shows task signatures (noting
 tasks that can fail), group fields, variable types and keyword
-help. Formatting reuses the `glim format` core. Quick fixes:
+help. Formatting reuses the `tricks format` core. Quick fixes:
 add a missing `use <module>` line, and wrap an
 unhandled-failure line in try/catch.
 
 **VS Code extension.** `editors/vscode` has no npm
 dependencies: `extension.js` is a minimal LSP client spawning
-`glim lsp` (configurable via the `glim.path` setting) and
+`tricks lsp` (configurable via the `tricks.path` setting) and
 wiring diagnostics, completion, hover, formatting and code
 actions into the VS Code API, alongside a TextMate grammar and
 language configuration (comments, brackets, indentation).
 `python editors/vscode/build-vsix.py` packages
-`glim-vscode-<version>.vsix` without npm; install it with
+`tricks-vscode-<version>.vsix` without npm; install it with
 `code --install-extension`. Marketplace publishing is Phase 7
 territory and out of scope here.
 
@@ -861,19 +861,19 @@ done, each tested on real Windows before the next began.
 
 **Branding.** The fox logo and icon live in `assets/` (light and
 dark lockups with transparent backgrounds, 512/256/128 icons,
-multi-size `glim.ico`/`favicon.ico`, a 1280x640 social preview,
+multi-size `tricks.ico`/`favicon.ico`, a 1280x640 social preview,
 Inno wizard bitmaps), extracted from the project brand sheet.
 They appear in the README header (light/dark via `<picture>`),
 the installer (setup icon, wizard images, uninstall entry), the
 VS Code extension icon, and the docs site.
 
-**Upgrade and doctor.** `glim upgrade [--check]` asks GitHub's
+**Upgrade and doctor.** `tricks upgrade [--check]` asks GitHub's
 latest-release API, compares versions, and on Windows downloads
 the setup `.exe` to the temp folder and launches it; elsewhere
 (or with `--check`) it reports and links. The API endpoint can be
-overridden with `GLIM_UPGRADE_API`, which is also how the tests
-run offline against a local server. `glim doctor` reports the
-Glim version, program path, PATH status, the Go Glim found, and
+overridden with `TRICKS_UPGRADE_API`, which is also how the tests
+run offline against a local server. `tricks doctor` reports the
+Tricks version, program path, PATH status, the Go Tricks found, and
 the cache folder, with a fix line for anything missing — a
 self-check a new user can paste into a bug report. Uninstall
 removes the PATH entry and, unless silent, asks whether to also
@@ -888,7 +888,7 @@ concurrency, the CLI, editor setup, and FAQ/troubleshooting
 v0.0.1 through v0.1.0.
 
 **Code signing preparation.** The release workflow signs
-`glim.exe` (before the installer is compiled, so the installed
+`tricks.exe` (before the installer is compiled, so the installed
 copy is signed too) and the installer with `signtool` — SHA-256
 with an RFC 3161 timestamp, verified in-workflow — but only when
 the `WINDOWS_CERT_BASE64` / `WINDOWS_CERT_PASSWORD` secrets
@@ -899,3 +899,12 @@ paid certificate (OV, EV, or Azure Trusted Signing) that the
 project does not have yet, so SmartScreen still warns;
 `docs/code-signing.md` documents the options, costs, and the
 exact secret names and switch-on steps.
+
+## 14. Rename to Tricks (v0.2.0)
+
+From v0.2.0 the language is named **Tricks** (formerly Glim). The
+command is `tricks`, source files end in `.trx`, the project file is
+`tricks.info`, and environment variables use the `TRICKS_` prefix.
+The syntax in this spec is unchanged. Tricks is positioned as a
+human-first, CLI-first language for building CLI apps, compiling to
+native programs with Go under the hood.

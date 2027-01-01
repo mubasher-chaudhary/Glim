@@ -62,36 +62,36 @@ start 8080
 func TestGenerateWebRoutes(t *testing.T) {
 	out := generate(t, webProgram)
 	for _, want := range []string{
-		`_glimMux := http.NewServeMux()`,
+		`_tricksMux := http.NewServeMux()`,
 		`HandleFunc("GET /{$}"`,
 		`HandleFunc("GET /users/{id}"`,
 		`HandleFunc("POST /todos"`,
 		`HandleFunc("DELETE /todos/{id}"`,
-		`title := _glimRequest.URL.Query().Get("title")`,
-		`glimWebErrorJSON(_glimResponse, 400, "title is required")`,
-		`strconv.Atoi(_glimNeeds_age)`,
-		`glimNeedsDecimal(_glimNeeds_score)`,
-		`glimNeedsBool(_glimNeeds_active)`,
-		`var _glimMu sync.Mutex`,
-		`_glimMu.Lock()`,
-		`defer _glimMu.Unlock()`,
-		`_glimRequest.Header.Get("Authorization")`,
-		`glimWebErrorJSON(_glimResponse, 401, "Log in first")`,
-		`_glimRequest.PathValue("id")`,
-		`glimWebErrorResponse(_glimResponse,`,
-		`glimWebErrorJSON(_glimResponse, 404, "Not found")`,
+		`title := _tricksRequest.URL.Query().Get("title")`,
+		`tricksWebErrorJSON(_tricksResponse, 400, "title is required")`,
+		`strconv.Atoi(_tricksNeeds_age)`,
+		`tricksNeedsDecimal(_tricksNeeds_score)`,
+		`tricksNeedsBool(_tricksNeeds_active)`,
+		`var _tricksMu sync.Mutex`,
+		`_tricksMu.Lock()`,
+		`defer _tricksMu.Unlock()`,
+		`_tricksRequest.Header.Get("Authorization")`,
+		`tricksWebErrorJSON(_tricksResponse, 401, "Log in first")`,
+		`_tricksRequest.PathValue("id")`,
+		`tricksWebErrorResponse(_tricksResponse,`,
+		`tricksWebErrorJSON(_tricksResponse, 404, "Not found")`,
 		`html.EscapeString(fmt.Sprint(id))`,
-		`glimWebHTML(_glimResponse, 200,`,
-		`glimWebJSON(_glimResponse, 201,`,
-		`glimBodyAs(_glimRequest, &_glimBody, &_glimBodyRead, User{IsAdmin: false})`,
-		`glimBodyAs(_glimRequest, &_glimBody, &_glimBodyRead, map[string]any{})`,
-		`_glimRequest.URL.Query().Get("search")`,
-		`glimWebText(_glimResponse, 200, term)`,
-		`http.Redirect(_glimResponse, _glimRequest, "/", http.StatusFound)`,
-		`_glimResponse.WriteHeader(204)`,
-		`_glimMux.Handle("/static/", http.StripPrefix("/static", http.FileServer(http.Dir("public"))))`,
-		`Glim web server listening on http://localhost:%d`,
-		`http.ListenAndServe(fmt.Sprintf(":%d", 8080), _glimMux)`,
+		`tricksWebHTML(_tricksResponse, 200,`,
+		`tricksWebJSON(_tricksResponse, 201,`,
+		`tricksBodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, User{IsAdmin: false})`,
+		`tricksBodyAs(_tricksRequest, &_tricksBody, &_tricksBodyRead, map[string]any{})`,
+		`_tricksRequest.URL.Query().Get("search")`,
+		`tricksWebText(_tricksResponse, 200, term)`,
+		`http.Redirect(_tricksResponse, _tricksRequest, "/", http.StatusFound)`,
+		`_tricksResponse.WriteHeader(204)`,
+		`_tricksMux.Handle("/static/", http.StripPrefix("/static", http.FileServer(http.Dir("public"))))`,
+		`Tricks web server listening on http://localhost:%d`,
+		`http.ListenAndServe(fmt.Sprintf(":%d", 8080), _tricksMux)`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
@@ -101,10 +101,10 @@ func TestGenerateWebRoutes(t *testing.T) {
 
 func TestGenerateStatelessRouteHasNoMutex(t *testing.T) {
 	out := generate(t, "use web\nget \"/\"\n    give \"hi\"\nstart 8080\n")
-	if strings.Contains(out, "_glimMu.") || strings.Contains(out, "sync.Mutex") || strings.Contains(out, `"sync"`) {
+	if strings.Contains(out, "_tricksMu.") || strings.Contains(out, "sync.Mutex") || strings.Contains(out, `"sync"`) {
 		t.Errorf("stateless route should not generate a mutex:\n%s", out)
 	}
-	if !strings.Contains(out, `glimWebText(_glimResponse, 200, "hi")`) {
+	if !strings.Contains(out, `tricksWebText(_tricksResponse, 200, "hi")`) {
 		t.Errorf("generated Go missing plain-text give:\n%s", out)
 	}
 }
@@ -172,8 +172,8 @@ func TestGenerateConcurrencyForms(t *testing.T) {
 	for _, want := range []string{
 		`inbox = make(chan string)`,
 		`go func() {`,
-		`_glimMu.Lock()`,
-		`defer _glimMu.Unlock()`,
+		`_tricksMu.Lock()`,
+		`defer _tricksMu.Unlock()`,
 		`inbox <- "done"`,
 		`:= <-inbox`,
 	} {
@@ -185,7 +185,7 @@ func TestGenerateConcurrencyForms(t *testing.T) {
 	// Channel-only background work needs no mutex: channels are
 	// already safe, and locking around them could deadlock.
 	out = generate(t, "inbox = channel of text\nbackground\n    send \"done\" to inbox\nsay receive from inbox\n")
-	if strings.Contains(out, "_glimMu.") || strings.Contains(out, "sync.Mutex") {
+	if strings.Contains(out, "_tricksMu.") || strings.Contains(out, "sync.Mutex") {
 		t.Errorf("channel-only background should not generate a mutex:\n%s", out)
 	}
 
@@ -194,7 +194,7 @@ func TestGenerateConcurrencyForms(t *testing.T) {
 		`sync.WaitGroup`,
 		`.Add(2)`,
 		`.Wait()`,
-		`_glimMu.Lock()`,
+		`_tricksMu.Lock()`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
@@ -278,8 +278,8 @@ catch problem
 func TestGenerateTogetherFailStatusInRoute(t *testing.T) {
 	out := generate(t, "use web\nget \"/thing\"\n    together\n        fail 404 \"Not found\"\n        say \"other\"\n    give \"ok\"\nstart 8080\n")
 	for _, want := range []string{
-		`return &glimWebError{Status: 404, Message: "Not found"}`,
-		`glimWebErrorResponse(_glimResponse,`,
+		`return &tricksWebError{Status: 404, Message: "Not found"}`,
+		`tricksWebErrorResponse(_tricksResponse,`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)

@@ -1,0 +1,13 @@
+-- The smallest Tricks web server. Run it with:
+--     tricks run examples/hello-web
+-- Then open http://localhost:8080/ or http://localhost:8080/hello/Mubashir
+use web
+
+get "/"
+    give "Hello from Tricks!"
+
+get "/hello/[name]"
+    name = param "name"
+    give "Hello [name]!"
+
+start 8080

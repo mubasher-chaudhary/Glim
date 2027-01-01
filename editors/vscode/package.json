@@ -1,6 +1,6 @@
 {
   "activationEvents": [
-    "onLanguage:glim"
+    "onLanguage:tricks"
   ],
   "categories": [
     "Programming Languages",
@@ -11,50 +11,50 @@
   "contributes": {
     "commands": [
       {
-        "command": "glim.restartServer",
-        "title": "Glim: Restart Language Server"
+        "command": "tricks.restartServer",
+        "title": "Tricks: Restart Language Server"
       }
     ],
     "configuration": {
       "properties": {
-        "glim.path": {
-          "default": "glim",
-          "description": "Path to the glim executable used for the language server (glim lsp). Leave as \"glim\" if it is on your PATH.",
+        "tricks.path": {
+          "default": "tricks",
+          "description": "Path to the tricks executable used for the language server (tricks lsp). Leave as \"tricks\" if it is on your PATH.",
           "type": "string"
         }
       },
-      "title": "Glim"
+      "title": "Tricks"
     },
     "grammars": [
       {
-        "language": "glim",
-        "path": "./syntaxes/glim.tmLanguage.json",
-        "scopeName": "source.glim"
+        "language": "tricks",
+        "path": "./syntaxes/tricks.tmLanguage.json",
+        "scopeName": "source.trx"
       }
     ],
     "languages": [
       {
         "aliases": [
-          "Glim",
-          "glim"
+          "Tricks",
+          "tricks"
         ],
         "configuration": "./language-configuration.json",
         "extensions": [
-          ".glim"
+          ".trx"
         ],
-        "id": "glim"
+        "id": "tricks"
       }
     ]
   },
-  "description": "Glim language support: errors while typing, completion, hover, formatting and quick fixes from glim lsp. Write it like you say it.",
-  "displayName": "Glim",
+  "description": "Tricks language support: errors while typing, completion, hover, formatting and quick fixes from tricks lsp. Write it like you say it.",
+  "displayName": "Tricks",
   "engines": {
     "vscode": "^1.80.0"
   },
   "icon": "icon.png",
   "license": "Apache-2.0",
   "main": "./extension.js",
-  "name": "glim",
+  "name": "tricks",
   "publisher": "mubasher-chaudhary",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

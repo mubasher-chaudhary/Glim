@@ -27,12 +27,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/diag"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // Warning is one non-fatal diagnostic (spec 6.4), in the same
-// Where/What/Fix shape as an error. glim check prints warnings;
+// Where/What/Fix shape as an error. tricks check prints warnings;
 // run and build do not stop for them.
 type Warning struct {
 	File   string
@@ -156,7 +156,7 @@ func (c *checker) routeParamsOf(st *parser.RouteStatement) ([]string, error) {
 	}
 	if strings.ContainsAny(path, " ?#{}*\\") {
 		return bad(
-			fmt.Sprintf("The route path %q holds a character Glim paths do not use.", path),
+			fmt.Sprintf("The route path %q holds a character Tricks paths do not use.", path),
 			"Use plain segments and [param] values, like: "+st.Method+" \"/users/[id]\"")
 	}
 	if path != "/" && strings.HasSuffix(path, "/") {
@@ -183,7 +183,7 @@ func (c *checker) routeParamsOf(st *parser.RouteStatement) ([]string, error) {
 			name := segment[1 : len(segment)-1]
 			if !validParamName(name) {
 				return bad(
-					fmt.Sprintf("The path value [%s] is not a name Glim can read back.", name),
+					fmt.Sprintf("The path value [%s] is not a name Tricks can read back.", name),
 					"Name path values with a small letter first, like [id] or [user_id], and read them with param \"id\".")
 			}
 			if seen[name] {
@@ -597,7 +597,7 @@ func (c *checker) checkPhase5Expr(expr parser.Expression, s *scope) (exprResult,
 	case *parser.WebHelperExpr:
 		return c.checkWebHelper(e, s)
 	}
-	return exprResult{}, fmt.Errorf("glim bug: unknown phase 5 expression %T", expr)
+	return exprResult{}, fmt.Errorf("tricks bug: unknown phase 5 expression %T", expr)
 }
 
 func (c *checker) checkWebHelper(e *parser.WebHelperExpr, s *scope) (exprResult, error) {
@@ -660,5 +660,5 @@ func (c *checker) checkWebHelper(e *parser.WebHelperExpr, s *scope) (exprResult,
 		}
 		return c.record(e, exprResult{typ: typ}), nil
 	}
-	return exprResult{}, fmt.Errorf("glim bug: unknown web helper %q", e.Kind)
+	return exprResult{}, fmt.Errorf("tricks bug: unknown web helper %q", e.Kind)
 }

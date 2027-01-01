@@ -16,7 +16,7 @@ func TestParseWithKnownDeclarationsAcrossFiles(t *testing.T) {
 		"\n" +
 		"to greet count number\n" +
 		"    say count\n"
-	known, err := ScanDeclarations("helpers.glim", helpers)
+	known, err := ScanDeclarations("helpers.trx", helpers)
 	if err != nil {
 		t.Fatalf("ScanDeclarations: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestParseWithKnownDeclarationsAcrossFiles(t *testing.T) {
 		"greet 3\n" +
 		"todos = [Todo Title \"one\", Todo Title \"two\"]\n" +
 		"say todos.length\n"
-	program, err := ParseWithKnown("main.glim", entry, known)
+	program, err := ParseWithKnown("main.trx", entry, known)
 	if err != nil {
 		t.Fatalf("ParseWithKnown: %v", err)
 	}
@@ -45,23 +45,23 @@ func TestParseWithKnownDeclarationsAcrossFiles(t *testing.T) {
 // TestJoinProgramsKeepsFiles: sibling statements come first and
 // every statement remembers its file.
 func TestJoinProgramsKeepsFiles(t *testing.T) {
-	entry, err := Parse("main.glim", "say \"hi\"\n")
+	entry, err := Parse("main.trx", "say \"hi\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	helpers, err := Parse("helpers.glim", "keep limit = 10\n")
+	helpers, err := Parse("helpers.trx", "keep limit = 10\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	joined := JoinPrograms(entry, []*Program{helpers})
-	if joined.SourceFile != "main.glim" || len(joined.Files) != 2 {
+	if joined.SourceFile != "main.trx" || len(joined.Files) != 2 {
 		t.Fatalf("joined = %+v", joined)
 	}
-	if got := joined.FileOf(joined.Statements[0]).Name; got != "helpers.glim" {
-		t.Errorf("first statement file = %q, want helpers.glim (siblings first)", got)
+	if got := joined.FileOf(joined.Statements[0]).Name; got != "helpers.trx" {
+		t.Errorf("first statement file = %q, want helpers.trx (siblings first)", got)
 	}
-	if got := joined.FileOf(joined.Statements[1]).Name; got != "main.glim" {
-		t.Errorf("second statement file = %q, want main.glim", got)
+	if got := joined.FileOf(joined.Statements[1]).Name; got != "main.trx" {
+		t.Errorf("second statement file = %q, want main.trx", got)
 	}
 	if line, _ := StatementPos(joined.Statements[1]); line != 1 {
 		t.Errorf("StatementPos line = %d, want 1", line)

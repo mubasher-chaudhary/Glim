@@ -1,9 +1,9 @@
-// Package runner transpiles a Glim program to Go, compiles it with
+// Package runner transpiles a Tricks program to Go, compiles it with
 // the Go toolchain, caches the compiled program, and runs it. A
-// program is one .glim file or a project folder of files
+// program is one .trx file or a project folder of files
 // (project.go).
 //
-// The cache key is a hash of the Glim version and the exact source
+// The cache key is a hash of the Tricks version and the exact source
 // of every file in the program, so running an unchanged program
 // again reuses the compiled binary instead of recompiling. Go's
 // own build cache is kept in a stable folder too, which makes
@@ -22,44 +22,44 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
 )
 
-// Options controls one glim run. The zero value is usable: it reads
+// Options controls one tricks run. The zero value is usable: it reads
 // the real cache folder, finds Go automatically, and uses the
 // process's standard streams.
 type Options struct {
-	File      string    // the .glim file or project folder to run
+	File      string    // the .trx file or project folder to run
 	Args      []string  // arguments passed to the program
 	Stdin     io.Reader // defaults to os.Stdin
 	Stdout    io.Writer // defaults to os.Stdout
 	Stderr    io.Writer // defaults to os.Stderr
-	CacheRoot string    // defaults to <user cache>/Glim; tests override it
+	CacheRoot string    // defaults to <user cache>/Tricks; tests override it
 	GoPath    string    // defaults to FindGo(); tests override it
 	Timing    bool      // print elapsed time and cached/fresh to Stderr
 	WorkDir   string    // folder the program runs in; defaults to the caller's
-	Race      bool      // build with Go's race detector (glim test)
+	Race      bool      // build with Go's race detector (tricks test)
 }
 
-// CacheKey identifies one compiled program: the Glim version plus the
+// CacheKey identifies one compiled program: the Tricks version plus the
 // exact source bytes. Any change to either means a fresh compile.
-func CacheKey(glimVersion string, source []byte) string {
+func CacheKey(tricksVersion string, source []byte) string {
 	hash := sha256.New()
-	hash.Write([]byte(glimVersion))
+	hash.Write([]byte(tricksVersion))
 	hash.Write([]byte{0})
 	hash.Write(source)
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // DefaultCacheRoot is where compiled programs and Go's build cache
-// live: os.UserCacheDir()/Glim (for example
-// %LOCALAPPDATA%\Glim on Windows, ~/.cache/Glim on Linux).
+// live: os.UserCacheDir()/Tricks (for example
+// %LOCALAPPDATA%\Tricks on Windows, ~/.cache/Tricks on Linux).
 func DefaultCacheRoot() (string, error) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("could not find your cache folder: %w", err)
 	}
-	return filepath.Join(cacheDir, "Glim"), nil
+	return filepath.Join(cacheDir, "Tricks"), nil
 }
 
 // ProgramPath is the cached executable for a cache key.
@@ -81,16 +81,16 @@ func goExeName() string {
 
 // FindGo locates the Go toolchain, in this order:
 //
-//  1. the GLIM_GO environment variable
-//  2. go/bin/go next to the glim executable (installer-downloaded Go)
+//  1. the TRICKS_GO environment variable
+//  2. go/bin/go next to the tricks executable (installer-downloaded Go)
 //  3. go on the PATH
 //  4. common install locations
 func FindGo() (string, error) {
-	if fromEnv := os.Getenv("GLIM_GO"); fromEnv != "" {
+	if fromEnv := os.Getenv("TRICKS_GO"); fromEnv != "" {
 		if isExecutableFile(fromEnv) {
 			return fromEnv, nil
 		}
-		return "", fmt.Errorf("GLIM_GO is set to %q, but that is not a Go program I can run.\nFix: point GLIM_GO at your go binary, or unset it and let Glim find Go itself.", fromEnv)
+		return "", fmt.Errorf("TRICKS_GO is set to %q, but that is not a Go program I can run.\nFix: point TRICKS_GO at your go binary, or unset it and let Tricks find Go itself.", fromEnv)
 	}
 
 	if exe, err := os.Executable(); err == nil {
@@ -113,8 +113,8 @@ func FindGo() (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("Glim needs Go to compile your program, but I could not find it.\n" +
-		"Fix: install Go from https://go.dev/dl/, or reinstall Glim and let the installer download Go for you.")
+	return "", fmt.Errorf("Tricks needs Go to compile your program, but I could not find it.\n" +
+		"Fix: install Go from https://go.dev/dl/, or reinstall Tricks and let the installer download Go for you.")
 }
 
 // commonGoLocations lists where Go usually lives when it is not on
@@ -146,9 +146,9 @@ func isExecutableFile(path string) bool {
 	return info.Mode()&0o111 != 0
 }
 
-// Run executes a Glim program (one file or a project folder) and
-// returns the program's exit code. A non-nil error means Glim
-// itself could not run the program (missing file, Glim error in
+// Run executes a Tricks program (one file or a project folder) and
+// returns the program's exit code. A non-nil error means Tricks
+// itself could not run the program (missing file, Tricks error in
 // the source, no Go, compile failure).
 func Run(opts Options) (int, error) {
 	proj, err := loadProject(opts.File)
@@ -173,7 +173,7 @@ func runProject(proj *project, opts Options) (int, error) {
 	}
 
 	// Generate runs the strict type checker first, so a type
-	// mistake stops the run with the friendly Glim error.
+	// mistake stops the run with the friendly Tricks error.
 	goSource, err := proj.generate()
 	if err != nil {
 		return 1, err
@@ -199,7 +199,7 @@ func runProject(proj *project, opts Options) (int, error) {
 		}
 		dir := filepath.Dir(exePath)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return 1, fmt.Errorf("could not create the Glim cache folder %q: %w", dir, err)
+			return 1, fmt.Errorf("could not create the Tricks cache folder %q: %w", dir, err)
 		}
 		goFile := filepath.Join(dir, "main.go")
 		if err := os.WriteFile(goFile, []byte(goSource), 0o644); err != nil {
@@ -222,7 +222,7 @@ func runProject(proj *project, opts Options) (int, error) {
 		if cached {
 			kind = "cached"
 		}
-		fmt.Fprintf(opts.Stderr, "glim: %s (%s)\n", time.Since(start).Round(time.Millisecond), kind)
+		fmt.Fprintf(opts.Stderr, "tricks: %s (%s)\n", time.Since(start).Round(time.Millisecond), kind)
 	}
 
 	if runErr != nil {
@@ -254,7 +254,7 @@ func resolveCacheRoot(configured string) (string, error) {
 // persistent Go build cache. It builds to a temporary name, then
 // renames, so an interrupted build never leaves a half-written
 // program behind. With race set it builds with Go's race
-// detector, which needs cgo and a C compiler; glim test probes
+// detector, which needs cgo and a C compiler; tricks test probes
 // for that first and falls back gracefully without it.
 func compileGoFile(goPath, cacheRoot, goFile, exePath, label string, race bool) error {
 	tmpExe := fmt.Sprintf("%s.tmp-%d", exePath, os.Getpid())
@@ -278,26 +278,26 @@ func compileGoFile(goPath, cacheRoot, goFile, exePath, label string, race bool) 
 	build.Stderr = &buildOutput
 	if err := build.Run(); err != nil {
 		os.Remove(tmpExe)
-		return fmt.Errorf("Oops — Go could not compile the code Glim generated from %s.\n%s\n"+
-			"If your Glim program looks correct, this is a Glim bug — please report it with your .glim file. "+
+		return fmt.Errorf("Oops — Go could not compile the code Tricks generated from %s.\n%s\n"+
+			"If your Tricks program looks correct, this is a Tricks bug — please report it with your .trx file. "+
 			"The generated Go is at %s.", label, strings.TrimSpace(buildOutput.String()), goFile)
 	}
 	if err := os.Rename(tmpExe, exePath); err != nil {
 		os.Remove(tmpExe)
 		if isExecutableFile(exePath) {
-			return nil // another glim run compiled it first
+			return nil // another tricks run compiled it first
 		}
 		return fmt.Errorf("could not save the compiled program to %q: %w", exePath, err)
 	}
 	return nil
 }
 
-// readSource reads a .glim file with a friendly error when missing.
+// readSource reads a .trx file with a friendly error when missing.
 func readSource(file string) ([]byte, error) {
 	source, err := os.ReadFile(file)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("Oops — I can't find the file %q.\nFix: check the name and folder, then try again. Glim files end in .glim, like main.glim.", file)
+			return nil, fmt.Errorf("Oops — I can't find the file %q.\nFix: check the name and folder, then try again. Tricks files end in .trx, like main.trx.", file)
 		}
 		return nil, fmt.Errorf("Oops — I could not read %q: %w", file, err)
 	}
@@ -305,7 +305,7 @@ func readSource(file string) ([]byte, error) {
 }
 
 // CheckFile parses and type-checks a program (one file or a
-// project folder) without running it (glim check). A nil error
+// project folder) without running it (tricks check). A nil error
 // means the program is good to run.
 func CheckFile(file string) error {
 	_, err := CheckTarget(file)
@@ -322,7 +322,7 @@ func CheckTarget(target string) (string, error) {
 // CheckTargetWarnings is CheckTarget that also returns the
 // checker's non-fatal warnings (spec 6.4: background or together
 // blocks that change shared values), formatted for printing.
-// glim check prints them; they never stop a run or a build.
+// tricks check prints them; they never stop a run or a build.
 func CheckTargetWarnings(target string) (string, []string, error) {
 	proj, err := loadProject(target)
 	if err != nil {
@@ -340,7 +340,7 @@ func CheckTargetWarnings(target string) (string, []string, error) {
 }
 
 // ShowGo returns the Go code a program transpiles to
-// (glim show-go), after the same checks glim run does.
+// (tricks show-go), after the same checks tricks run does.
 func ShowGo(file string) (string, error) {
 	proj, err := loadProject(file)
 	if err != nil {

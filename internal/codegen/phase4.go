@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // compiled is one generated expression: Go code for its value, the
@@ -78,15 +78,15 @@ func (g *generator) failurePropagates() bool {
 
 func (g *generator) temp() string {
 	g.tempCount++
-	return fmt.Sprintf("_glimValue%d", g.tempCount)
+	return fmt.Sprintf("_tricksValue%d", g.tempCount)
 }
 
 func (g *generator) errTemp() string {
 	g.tempCount++
-	return fmt.Sprintf("_glimErr%d", g.tempCount)
+	return fmt.Sprintf("_tricksErr%d", g.tempCount)
 }
 
-// zeroCode is the Go zero value for a Glim type, used when a task
+// zeroCode is the Go zero value for a Tricks type, used when a task
 // or closure returns a failure instead of a value.
 func (g *generator) zeroCode(typ checker.Type) string {
 	switch typ.Kind {
@@ -181,10 +181,10 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 			"}",
 		}
 	case ctxRoute:
-		g.useHelper("glimWebErrorResponse")
+		g.useHelper("tricksWebErrorResponse")
 		return []string{
 			fmt.Sprintf("if %s != nil {", errVar),
-			fmt.Sprintf("\tglimWebErrorResponse(%s, %s)", g.routeWriter, errVar),
+			fmt.Sprintf("\ttricksWebErrorResponse(%s, %s)", g.routeWriter, errVar),
 			"\treturn",
 			"}",
 		}
@@ -242,7 +242,7 @@ func (g *generator) declarations(b *strings.Builder, program *parser.Program) er
 		}
 		group := g.info.Groups[decl.Name]
 		if group == nil {
-			return fmt.Errorf("glim bug: group %s missing from checker info", decl.Name)
+			return fmt.Errorf("tricks bug: group %s missing from checker info", decl.Name)
 		}
 		g.line(b, 0, fmt.Sprintf("type %s struct {", group.Name))
 		for _, field := range group.Fields {
@@ -253,9 +253,9 @@ func (g *generator) declarations(b *strings.Builder, program *parser.Program) er
 	}
 	if g.info.NeedsMutex {
 		g.needsSync = true
-		g.line(b, 0, "// _glimMu guards the top-level values that requests,")
+		g.line(b, 0, "// _tricksMu guards the top-level values that requests,")
 		g.line(b, 0, "// background work and together blocks share.")
-		g.line(b, 0, "var _glimMu sync.Mutex")
+		g.line(b, 0, "var _tricksMu sync.Mutex")
 		b.WriteString("\n")
 	}
 	// Top-level variables a task reaches are lifted to package
@@ -322,7 +322,7 @@ func (g *generator) taskFunc(b *strings.Builder, decl *parser.TaskDecl) error {
 		sig = g.info.Tasks[decl.Name]
 	}
 	if sig == nil {
-		return fmt.Errorf("glim bug: signature for %s missing from checker info", decl.Name)
+		return fmt.Errorf("tricks bug: signature for %s missing from checker info", decl.Name)
 	}
 	inputs := make([]string, len(sig.Inputs))
 	for i, input := range sig.Inputs {
@@ -356,7 +356,7 @@ func (g *generator) taskFunc(b *strings.Builder, decl *parser.TaskDecl) error {
 	if err != nil {
 		return err
 	}
-	// Go needs a return at the end even when every Glim path
+	// Go needs a return at the end even when every Tricks path
 	// gives: try/catch and check shapes are not always obvious
 	// to Go's own flow check.
 	if sig.ReturnType != nil && !bodyDefinitelyReturns(decl.Body) {
@@ -769,13 +769,13 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 
 	case *parser.GiveStatement:
 		if g.inConcurrency() {
-			return true, fmt.Errorf("glim bug: give inside background/together reached codegen")
+			return true, fmt.Errorf("tricks bug: give inside background/together reached codegen")
 		}
 		if g.inRoute {
 			return true, g.routeGive(b, s, level)
 		}
 		if g.currentSig == nil {
-			return true, fmt.Errorf("glim bug: give outside a task reached codegen")
+			return true, fmt.Errorf("tricks bug: give outside a task reached codegen")
 		}
 		if s.Value == nil {
 			if g.currentSig.CanFail {
@@ -811,8 +811,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		if s.Status != 0 {
 			// fail 404 "msg" answers that status, including from
 			// a task a route calls: the status rides the error.
-			g.useHelper("glimWebErrorResponse")
-			errCode := fmt.Sprintf("&glimWebError{Status: %d, Message: %s}", s.Status, message.code)
+			g.useHelper("tricksWebErrorResponse")
+			errCode := fmt.Sprintf("&tricksWebError{Status: %d, Message: %s}", s.Status, message.code)
 			switch ctx.kind {
 			case ctxTry:
 				g.line(b, level, fmt.Sprintf("%s = %s", ctx.problemVar, message.code))
@@ -835,8 +835,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 				g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
 				g.line(b, level, "return")
 			case ctxRoute:
-				g.useHelper("glimWebErrorJSON")
-				g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
+				g.useHelper("tricksWebErrorJSON")
+				g.line(b, level, fmt.Sprintf("tricksWebErrorJSON(%s, %d, %s)", g.routeWriter, s.Status, message.code))
 				g.line(b, level, "return")
 			default:
 				g.needsFmt = true
@@ -870,8 +870,8 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 			g.line(b, level, fmt.Sprintf("fmt.Fprintf(os.Stderr, \"Oops — background work stopped: %%s\\n\", %s)", message.code))
 			g.line(b, level, "return")
 		case ctxRoute:
-			g.useHelper("glimWebErrorJSON")
-			g.line(b, level, fmt.Sprintf("glimWebErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
+			g.useHelper("tricksWebErrorJSON")
+			g.line(b, level, fmt.Sprintf("tricksWebErrorJSON(%s, 500, %s)", g.routeWriter, message.code))
 			g.line(b, level, "return")
 		default:
 			// The checker requires fail to be handled or inside
@@ -898,7 +898,7 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 		message := fmt.Sprintf("expectation failed in %s on line %d", expectFile, s.Line)
 		// expect is a test assertion, not a failure to catch: it
 		// stops the program with where it failed, even inside
-		// try. glim test will build on this.
+		// try. tricks test will build on this.
 		g.needsFmt = true
 		g.needsOs = true
 		g.line(b, level, fmt.Sprintf("if !%s {", value.code))
@@ -921,9 +921,9 @@ func (g *generator) phase4Statement(b *strings.Builder, stmt parser.Statement, l
 // hidden problem variable carries the message into it.
 func (g *generator) tryStatement(b *strings.Builder, s *parser.TryStatement, level int) error {
 	g.labelCount++
-	catchLabel := fmt.Sprintf("_glimCatch%d", g.labelCount)
-	afterLabel := fmt.Sprintf("_glimAfter%d", g.labelCount)
-	problemVar := fmt.Sprintf("_glimProblem%d", g.labelCount)
+	catchLabel := fmt.Sprintf("_tricksCatch%d", g.labelCount)
+	afterLabel := fmt.Sprintf("_tricksAfter%d", g.labelCount)
+	problemVar := fmt.Sprintf("_tricksProblem%d", g.labelCount)
 	catchName := goName(s.CatchName)
 
 	g.line(b, level, fmt.Sprintf("%s := \"\"", problemVar))
@@ -1030,8 +1030,8 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		case checker.Text, checker.List, checker.Map:
 			value.code = fmt.Sprintf("(len(%s) == 0)", value.code)
 		default:
-			g.useHelper("glimIsEmpty")
-			value.code = fmt.Sprintf("glimIsEmpty(%s)", value.code)
+			g.useHelper("tricksIsEmpty")
+			value.code = fmt.Sprintf("tricksIsEmpty(%s)", value.code)
 		}
 		return value, nil
 	case *parser.ListLiteral:
@@ -1055,11 +1055,11 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 		if err != nil {
 			return compiled{}, err
 		}
-		g.useHelper("glimAsk")
+		g.useHelper("tricksAsk")
 		// ask always goes through a temp so several asks (and
 		// asks beside other calls) happen in written order.
 		temp := g.temp()
-		prelude := append(prompt.prelude, fmt.Sprintf("%s := glimAsk(%s)", temp, prompt.code))
+		prelude := append(prompt.prelude, fmt.Sprintf("%s := tricksAsk(%s)", temp, prompt.code))
 		return compiled{code: temp, prelude: prelude, sideEffect: true}, nil
 	case *parser.Conversion:
 		return g.conversionExpr(e)
@@ -1074,7 +1074,7 @@ func (g *generator) compileExpr(expr parser.Expression) (compiled, error) {
 	case *parser.ModulePhrase:
 		return g.modulePhrase(e)
 	}
-	return compiled{}, fmt.Errorf("glim bug: unknown expression type %T", expr)
+	return compiled{}, fmt.Errorf("tricks bug: unknown expression type %T", expr)
 }
 
 func (g *generator) currentMethodName() string {
@@ -1176,32 +1176,32 @@ func (g *generator) indexExpr(e *parser.Index) (compiled, error) {
 	switch baseType.Kind {
 	case checker.List:
 		if inTryOrCapture {
-			g.useHelper("glimAtErr")
+			g.useHelper("tricksAtErr")
 			temp, errVar := g.temp(), g.errTemp()
 			prelude = append(prelude,
-				fmt.Sprintf("%s, %s := glimAtErr(%s, %s)", temp, errVar, base.code, index.code))
+				fmt.Sprintf("%s, %s := tricksAtErr(%s, %s)", temp, errVar, base.code, index.code))
 			prelude = append(prelude, g.errorCheck(errVar, false)...)
 			return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
 		}
-		g.useHelper("glimAt")
+		g.useHelper("tricksAt")
 		return compiled{
-			code:       fmt.Sprintf("glimAt(%s, %s)", base.code, index.code),
+			code:       fmt.Sprintf("tricksAt(%s, %s)", base.code, index.code),
 			prelude:    prelude,
 			sideEffect: sideEffect,
 		}, nil
 	case checker.Map:
 		keyCode := convert(index.code, g.info.ExprTypes[e.Index], *baseType.Key)
 		if inTryOrCapture {
-			g.useHelper("glimMapAtErr")
+			g.useHelper("tricksMapAtErr")
 			temp, errVar := g.temp(), g.errTemp()
 			prelude = append(prelude,
-				fmt.Sprintf("%s, %s := glimMapAtErr(%s, %s)", temp, errVar, base.code, keyCode))
+				fmt.Sprintf("%s, %s := tricksMapAtErr(%s, %s)", temp, errVar, base.code, keyCode))
 			prelude = append(prelude, g.errorCheck(errVar, false)...)
 			return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
 		}
-		g.useHelper("glimMapAt")
+		g.useHelper("tricksMapAt")
 		return compiled{
-			code:       fmt.Sprintf("glimMapAt(%s, %s)", base.code, keyCode),
+			code:       fmt.Sprintf("tricksMapAt(%s, %s)", base.code, keyCode),
 			prelude:    prelude,
 			sideEffect: sideEffect,
 		}, nil
@@ -1210,16 +1210,16 @@ func (g *generator) indexExpr(e *parser.Index) (compiled, error) {
 		// of mixed values, or a request body read as a map).
 		_ = elemType
 		if inTryOrCapture {
-			g.useHelper("glimIndexErr")
+			g.useHelper("tricksIndexErr")
 			temp, errVar := g.temp(), g.errTemp()
 			prelude = append(prelude,
-				fmt.Sprintf("%s, %s := glimIndexErr(%s, %s)", temp, errVar, base.code, index.code))
+				fmt.Sprintf("%s, %s := tricksIndexErr(%s, %s)", temp, errVar, base.code, index.code))
 			prelude = append(prelude, g.errorCheck(errVar, false)...)
 			return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
 		}
-		g.useHelper("glimIndex")
+		g.useHelper("tricksIndex")
 		return compiled{
-			code:       fmt.Sprintf("glimIndex(%s, %s)", base.code, index.code),
+			code:       fmt.Sprintf("tricksIndex(%s, %s)", base.code, index.code),
 			prelude:    prelude,
 			sideEffect: sideEffect,
 		}, nil
@@ -1252,19 +1252,19 @@ func (g *generator) propertyExpr(e *parser.Property) (compiled, error) {
 	case "length":
 		switch baseType.Kind {
 		case checker.Text:
-			g.useHelper("glimLength")
-			base.code = fmt.Sprintf("glimLength(%s)", base.code)
+			g.useHelper("tricksLength")
+			base.code = fmt.Sprintf("tricksLength(%s)", base.code)
 		case checker.List, checker.Map:
 			base.code = fmt.Sprintf("len(%s)", base.code)
 		default:
-			g.useHelper("glimLength")
-			base.code = fmt.Sprintf("glimLength(%s)", base.code)
+			g.useHelper("tricksLength")
+			base.code = fmt.Sprintf("tricksLength(%s)", base.code)
 		}
 		return base, nil
 	case "first", "last":
-		helper := "glimFirst"
+		helper := "tricksFirst"
 		if e.Name == "last" {
-			helper = "glimLast"
+			helper = "tricksLast"
 		}
 		if baseType.Kind == checker.List && inTryOrCapture {
 			g.useHelper(helper + "Err")
@@ -1278,7 +1278,7 @@ func (g *generator) propertyExpr(e *parser.Property) (compiled, error) {
 		base.code = fmt.Sprintf("%s(%s)", helper, base.code)
 		return base, nil
 	}
-	return compiled{}, fmt.Errorf("glim bug: unknown property %s reached codegen", e.Name)
+	return compiled{}, fmt.Errorf("tricks bug: unknown property %s reached codegen", e.Name)
 }
 
 // stringLiteral joins text and [interpolations].
@@ -1304,8 +1304,8 @@ func (g *generator) stringLiteral(e *parser.StringLiteral) (compiled, error) {
 		case checker.Text:
 			codes = append(codes, value.code)
 		case checker.Time:
-			g.useHelper("glimTimeText")
-			codes = append(codes, fmt.Sprintf("glimTimeText(%s)", value.code))
+			g.useHelper("tricksTimeText")
+			codes = append(codes, fmt.Sprintf("tricksTimeText(%s)", value.code))
 		case checker.Bool:
 			g.needsFmt = true
 			codes = append(codes, fmt.Sprintf("fmt.Sprint(%s)", value.code))
@@ -1382,9 +1382,9 @@ func (g *generator) binaryExpr(e *parser.Binary) (compiled, error) {
 		if isNonZeroLiteral(e.Right) {
 			return compiled{code: fmt.Sprintf("(%s %% %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
 		}
-		g.useHelper("glimMod")
+		g.useHelper("tricksMod")
 		temp, errVar := g.temp(), g.errTemp()
-		prelude = append(prelude, fmt.Sprintf("%s, %s := glimMod(%s, %s)", temp, errVar, leftCode, rightCode))
+		prelude = append(prelude, fmt.Sprintf("%s, %s := tricksMod(%s, %s)", temp, errVar, leftCode, rightCode))
 		prelude = append(prelude, g.errorCheck(errVar, false)...)
 		return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
 	case "/":
@@ -1396,10 +1396,10 @@ func (g *generator) binaryExpr(e *parser.Binary) (compiled, error) {
 				sideEffect: sideEffect,
 			}, nil
 		}
-		g.useHelper("glimDivide")
+		g.useHelper("tricksDivide")
 		temp, errVar := g.temp(), g.errTemp()
 		prelude = append(prelude,
-			fmt.Sprintf("%s, %s := glimDivide(float64(%s), float64(%s))", temp, errVar, leftCode, rightCode))
+			fmt.Sprintf("%s, %s := tricksDivide(float64(%s), float64(%s))", temp, errVar, leftCode, rightCode))
 		prelude = append(prelude, g.errorCheck(errVar, false)...)
 		return compiled{code: temp, prelude: prelude, sideEffect: sideEffect}, nil
 	case "contains":
@@ -1408,13 +1408,13 @@ func (g *generator) binaryExpr(e *parser.Binary) (compiled, error) {
 			g.needsStrings = true
 			return compiled{code: fmt.Sprintf("strings.Contains(%s, %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
 		case checker.Map:
-			g.useHelper("glimHasKey")
+			g.useHelper("tricksHasKey")
 			rightCode = convert(rightCode, rightType, *leftType.Key)
-			return compiled{code: fmt.Sprintf("glimHasKey(%s, %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
+			return compiled{code: fmt.Sprintf("tricksHasKey(%s, %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
 		default: // list
-			g.useHelper("glimContains")
+			g.useHelper("tricksContains")
 			rightCode = convert(rightCode, rightType, *leftType.Elem)
-			return compiled{code: fmt.Sprintf("glimContains(%s, %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
+			return compiled{code: fmt.Sprintf("tricksContains(%s, %s)", leftCode, rightCode), prelude: prelude, sideEffect: sideEffect}, nil
 		}
 	default: // + - * and ordering comparisons
 		resultType := g.info.ExprTypes[e]
@@ -1450,7 +1450,7 @@ func isNonZeroLiteral(expr parser.Expression) bool {
 func (g *generator) callExpr(e *parser.Call) (compiled, error) {
 	sig := g.info.CallSigs[e]
 	if sig == nil {
-		return compiled{}, fmt.Errorf("glim bug: call to %s missing from checker info", e.Name)
+		return compiled{}, fmt.Errorf("tricks bug: call to %s missing from checker info", e.Name)
 	}
 	callee := goName(e.Name)
 	if sig.Group != "" {
@@ -1462,7 +1462,7 @@ func (g *generator) callExpr(e *parser.Call) (compiled, error) {
 func (g *generator) methodCallExpr(e *parser.MethodCall) (compiled, error) {
 	sig := g.info.MethodSigs[e]
 	if sig == nil {
-		return compiled{}, fmt.Errorf("glim bug: method %s missing from checker info", e.Name)
+		return compiled{}, fmt.Errorf("tricks bug: method %s missing from checker info", e.Name)
 	}
 	return g.methodCall(e.Base, e.Name, e.Args, sig)
 }
@@ -1502,8 +1502,8 @@ func (g *generator) methodCall(baseExpr parser.Expression, name string, args []p
 		prelude = append(prelude, fmt.Sprintf("%s := %s", temp, element.code))
 		var writeback []string
 		if g.info.ExprTypes[index.Base].Kind == checker.List {
-			g.useHelper("glimSetAt")
-			writeback = []string{fmt.Sprintf("glimSetAt(%s, %s, %s)", rootCode, indexCode, temp)}
+			g.useHelper("tricksSetAt")
+			writeback = []string{fmt.Sprintf("tricksSetAt(%s, %s, %s)", rootCode, indexCode, temp)}
 		} else {
 			writeback = []string{fmt.Sprintf("%s[%s] = %s", rootCode, indexCode, temp)}
 		}
@@ -1530,27 +1530,27 @@ func (g *generator) indexRead(rootCode, indexCode string, e *parser.Index) (comp
 	switch baseType.Kind {
 	case checker.List:
 		if inTryOrCapture {
-			g.useHelper("glimAtErr")
+			g.useHelper("tricksAtErr")
 			temp, errVar := g.temp(), g.errTemp()
-			prelude := []string{fmt.Sprintf("%s, %s := glimAtErr(%s, %s)", temp, errVar, rootCode, indexCode)}
+			prelude := []string{fmt.Sprintf("%s, %s := tricksAtErr(%s, %s)", temp, errVar, rootCode, indexCode)}
 			prelude = append(prelude, g.errorCheck(errVar, false)...)
 			return compiled{code: temp, prelude: prelude}, nil
 		}
-		g.useHelper("glimAt")
-		return compiled{code: fmt.Sprintf("glimAt(%s, %s)", rootCode, indexCode)}, nil
+		g.useHelper("tricksAt")
+		return compiled{code: fmt.Sprintf("tricksAt(%s, %s)", rootCode, indexCode)}, nil
 	case checker.Map:
 		keyCode := convert(indexCode, g.info.ExprTypes[e.Index], *baseType.Key)
 		if inTryOrCapture {
-			g.useHelper("glimMapAtErr")
+			g.useHelper("tricksMapAtErr")
 			temp, errVar := g.temp(), g.errTemp()
-			prelude := []string{fmt.Sprintf("%s, %s := glimMapAtErr(%s, %s)", temp, errVar, rootCode, keyCode)}
+			prelude := []string{fmt.Sprintf("%s, %s := tricksMapAtErr(%s, %s)", temp, errVar, rootCode, keyCode)}
 			prelude = append(prelude, g.errorCheck(errVar, false)...)
 			return compiled{code: temp, prelude: prelude}, nil
 		}
-		g.useHelper("glimMapAt")
-		return compiled{code: fmt.Sprintf("glimMapAt(%s, %s)", rootCode, keyCode)}, nil
+		g.useHelper("tricksMapAt")
+		return compiled{code: fmt.Sprintf("tricksMapAt(%s, %s)", rootCode, keyCode)}, nil
 	}
-	return compiled{}, fmt.Errorf("glim bug: method call on indexed %s reached codegen", baseType)
+	return compiled{}, fmt.Errorf("tricks bug: method call on indexed %s reached codegen", baseType)
 }
 
 func isAddressable(expr parser.Expression) bool {
@@ -1628,7 +1628,7 @@ func (g *generator) groupConstruct(e *parser.GroupConstruct) (compiled, error) {
 	}
 	group := g.info.Groups[e.Group]
 	if group == nil {
-		return compiled{}, fmt.Errorf("glim bug: group %s missing from checker info", e.Group)
+		return compiled{}, fmt.Errorf("tricks bug: group %s missing from checker info", e.Group)
 	}
 	provided := map[string]parser.Expression{}
 	for _, field := range e.Fields {
@@ -1674,17 +1674,17 @@ func (g *generator) conversionExpr(e *parser.Conversion) (compiled, error) {
 		case checker.Text:
 			return value, nil
 		case checker.Bool:
-			g.useHelper("glimYesNo")
-			value.code = fmt.Sprintf("glimYesNo(%s)", value.code)
+			g.useHelper("tricksYesNo")
+			value.code = fmt.Sprintf("tricksYesNo(%s)", value.code)
 			return value, nil
 		case checker.Time:
-			g.useHelper("glimTimeText")
-			value.code = fmt.Sprintf("glimTimeText(%s)", value.code)
+			g.useHelper("tricksTimeText")
+			value.code = fmt.Sprintf("tricksTimeText(%s)", value.code)
 			return value, nil
 		case checker.Any, checker.Unknown:
-			g.useHelper("glimTextFrom")
-			g.useHelper("glimYesNo")
-			value.code = fmt.Sprintf("glimTextFrom(%s)", value.code)
+			g.useHelper("tricksTextFrom")
+			g.useHelper("tricksYesNo")
+			value.code = fmt.Sprintf("tricksTextFrom(%s)", value.code)
 			return value, nil
 		default:
 			g.needsFmt = true
@@ -1699,12 +1699,12 @@ func (g *generator) conversionExpr(e *parser.Conversion) (compiled, error) {
 			value.code = fmt.Sprintf("float64(%s)", value.code)
 			return value, nil
 		case checker.Text:
-			g.useHelper("glimDecimalFromText")
-			return g.fallibleValue(value, fmt.Sprintf("glimDecimalFromText(%s)", value.code))
+			g.useHelper("tricksDecimalFromText")
+			return g.fallibleValue(value, fmt.Sprintf("tricksDecimalFromText(%s)", value.code))
 		default: // any
-			g.useHelper("glimDecimalFromAny")
-			g.useHelper("glimDecimalFromText")
-			return g.fallibleValue(value, fmt.Sprintf("glimDecimalFromAny(%s)", value.code))
+			g.useHelper("tricksDecimalFromAny")
+			g.useHelper("tricksDecimalFromText")
+			return g.fallibleValue(value, fmt.Sprintf("tricksDecimalFromAny(%s)", value.code))
 		}
 	default: // number
 		switch from.Kind {
@@ -1714,12 +1714,12 @@ func (g *generator) conversionExpr(e *parser.Conversion) (compiled, error) {
 			value.code = fmt.Sprintf("int(%s)", value.code)
 			return value, nil
 		case checker.Text:
-			g.useHelper("glimNumberFromText")
-			return g.fallibleValue(value, fmt.Sprintf("glimNumberFromText(%s)", value.code))
+			g.useHelper("tricksNumberFromText")
+			return g.fallibleValue(value, fmt.Sprintf("tricksNumberFromText(%s)", value.code))
 		default: // any
-			g.useHelper("glimNumberFromAny")
-			g.useHelper("glimNumberFromText")
-			return g.fallibleValue(value, fmt.Sprintf("glimNumberFromAny(%s)", value.code))
+			g.useHelper("tricksNumberFromAny")
+			g.useHelper("tricksNumberFromText")
+			return g.fallibleValue(value, fmt.Sprintf("tricksNumberFromAny(%s)", value.code))
 		}
 	}
 }
@@ -1796,7 +1796,7 @@ func (g *generator) orElseExpr(e *parser.OrElse) (compiled, error) {
 func (g *generator) fieldAssign(b *strings.Builder, s *parser.FieldAssignStatement, level int) error {
 	targetProp, ok := s.Target.(*parser.Property)
 	if !ok {
-		return fmt.Errorf("glim bug: field assignment target is %T", s.Target)
+		return fmt.Errorf("tricks bug: field assignment target is %T", s.Target)
 	}
 	if index, isIndex := targetProp.Base.(*parser.Index); isIndex {
 		root, err := g.compileExpr(index.Base)
@@ -1835,8 +1835,8 @@ func (g *generator) fieldAssign(b *strings.Builder, s *parser.FieldAssignStateme
 		code := convert(value.code, g.info.ExprTypes[s.Value], g.info.FieldAssignTypes[s])
 		g.line(b, level, fmt.Sprintf("%s.%s = %s", temp, targetProp.Name, code))
 		if g.info.ExprTypes[index.Base].Kind == checker.List {
-			g.useHelper("glimSetAt")
-			g.line(b, level, fmt.Sprintf("glimSetAt(%s, %s, %s)", rootCode, indexCode, temp))
+			g.useHelper("tricksSetAt")
+			g.line(b, level, fmt.Sprintf("tricksSetAt(%s, %s, %s)", rootCode, indexCode, temp))
 		} else {
 			g.line(b, level, fmt.Sprintf("%s[%s] = %s", rootCode, indexCode, temp))
 		}
@@ -1865,41 +1865,41 @@ func (g *generator) fieldAssign(b *strings.Builder, s *parser.FieldAssignStateme
 
 // Phase 4 runtime helpers, added to the shared helper table.
 func init() {
-	helperCode["glimYesNo"] = `// glimYesNo writes a bool the way Glim says it.
-func glimYesNo(value bool) string {
+	helperCode["tricksYesNo"] = `// tricksYesNo writes a bool the way Tricks says it.
+func tricksYesNo(value bool) string {
 	if value {
 		return "yes"
 	}
 	return "no"
 }
 `
-	helperCode["glimTextFrom"] = `// glimTextFrom turns any value into text.
-func glimTextFrom(value any) string {
+	helperCode["tricksTextFrom"] = `// tricksTextFrom turns any value into text.
+func tricksTextFrom(value any) string {
 	switch typed := value.(type) {
 	case string:
 		return typed
 	case bool:
-		return glimYesNo(typed)
+		return tricksYesNo(typed)
 	default:
 		return fmt.Sprint(value)
 	}
 }
 `
-	helperCode["glimAsk"] = `// glimInput is the one buffered reader ask reads from, so
+	helperCode["tricksAsk"] = `// tricksInput is the one buffered reader ask reads from, so
 // several asks in a row never lose typed-ahead answers.
-var glimInput = bufio.NewReader(os.Stdin)
+var tricksInput = bufio.NewReader(os.Stdin)
 
-// glimAsk prints the prompt, reads one line, and gives it back
+// tricksAsk prints the prompt, reads one line, and gives it back
 // without the trailing newline. End of input gives empty text.
-func glimAsk(prompt string) string {
+func tricksAsk(prompt string) string {
 	fmt.Fprint(os.Stdout, prompt)
-	line, _ := glimInput.ReadString('\n')
+	line, _ := tricksInput.ReadString('\n')
 	return strings.TrimRight(line, "\r\n")
 }
 `
-	helperCode["glimNumberFromText"] = `// glimNumberFromText reads a whole number from text, failing in
+	helperCode["tricksNumberFromText"] = `// tricksNumberFromText reads a whole number from text, failing in
 // plain words when the text is not a number.
-func glimNumberFromText(text string) (int, error) {
+func tricksNumberFromText(text string) (int, error) {
 	trimmed := strings.TrimSpace(text)
 	value, err := strconv.Atoi(trimmed)
 	if err != nil {
@@ -1908,9 +1908,9 @@ func glimNumberFromText(text string) (int, error) {
 	return value, nil
 }
 `
-	helperCode["glimDecimalFromText"] = `// glimDecimalFromText reads a decimal from text, failing in
+	helperCode["tricksDecimalFromText"] = `// tricksDecimalFromText reads a decimal from text, failing in
 // plain words when the text is not a number.
-func glimDecimalFromText(text string) (float64, error) {
+func tricksDecimalFromText(text string) (float64, error) {
 	trimmed := strings.TrimSpace(text)
 	value, err := strconv.ParseFloat(trimmed, 64)
 	if err != nil {
@@ -1919,39 +1919,39 @@ func glimDecimalFromText(text string) (float64, error) {
 	return value, nil
 }
 `
-	helperCode["glimNumberFromAny"] = `// glimNumberFromAny reads a whole number from a value whose type
+	helperCode["tricksNumberFromAny"] = `// tricksNumberFromAny reads a whole number from a value whose type
 // only shows at run time.
-func glimNumberFromAny(value any) (int, error) {
+func tricksNumberFromAny(value any) (int, error) {
 	switch typed := value.(type) {
 	case int:
 		return typed, nil
 	case float64:
 		return int(typed), nil
 	case string:
-		return glimNumberFromText(typed)
+		return tricksNumberFromText(typed)
 	default:
 		return 0, fmt.Errorf("could not turn %v into a number", value)
 	}
 }
 `
-	helperCode["glimDecimalFromAny"] = `// glimDecimalFromAny reads a decimal from a value whose type
+	helperCode["tricksDecimalFromAny"] = `// tricksDecimalFromAny reads a decimal from a value whose type
 // only shows at run time.
-func glimDecimalFromAny(value any) (float64, error) {
+func tricksDecimalFromAny(value any) (float64, error) {
 	switch typed := value.(type) {
 	case float64:
 		return typed, nil
 	case int:
 		return float64(typed), nil
 	case string:
-		return glimDecimalFromText(typed)
+		return tricksDecimalFromText(typed)
 	default:
 		return 0, fmt.Errorf("could not turn %v into a decimal", value)
 	}
 }
 `
-	helperCode["glimAtErr"] = `// glimAtErr is glimAt for try/or else: the failure is handed
+	helperCode["tricksAtErr"] = `// tricksAtErr is tricksAt for try/or else: the failure is handed
 // back instead of stopping the program.
-func glimAtErr[T any](list []T, position int) (T, error) {
+func tricksAtErr[T any](list []T, position int) (T, error) {
 	var zero T
 	if position < 1 || position > len(list) {
 		return zero, fmt.Errorf("position %d does not exist in this list of %d items", position, len(list))
@@ -1959,8 +1959,8 @@ func glimAtErr[T any](list []T, position int) (T, error) {
 	return list[position-1], nil
 }
 `
-	helperCode["glimMapAtErr"] = `// glimMapAtErr is glimMapAt for try/or else.
-func glimMapAtErr[K comparable, V any](values map[K]V, key K) (V, error) {
+	helperCode["tricksMapAtErr"] = `// tricksMapAtErr is tricksMapAt for try/or else.
+func tricksMapAtErr[K comparable, V any](values map[K]V, key K) (V, error) {
 	value, ok := values[key]
 	if !ok {
 		var zero V
@@ -1969,8 +1969,8 @@ func glimMapAtErr[K comparable, V any](values map[K]V, key K) (V, error) {
 	return value, nil
 }
 `
-	helperCode["glimFirstErr"] = `// glimFirstErr is glimFirst for try/or else.
-func glimFirstErr[T any](list []T) (T, error) {
+	helperCode["tricksFirstErr"] = `// tricksFirstErr is tricksFirst for try/or else.
+func tricksFirstErr[T any](list []T) (T, error) {
 	if len(list) == 0 {
 		var zero T
 		return zero, errors.New("this list is empty, so it has no first item")
@@ -1978,8 +1978,8 @@ func glimFirstErr[T any](list []T) (T, error) {
 	return list[0], nil
 }
 `
-	helperCode["glimLastErr"] = `// glimLastErr is glimLast for try/or else.
-func glimLastErr[T any](list []T) (T, error) {
+	helperCode["tricksLastErr"] = `// tricksLastErr is tricksLast for try/or else.
+func tricksLastErr[T any](list []T) (T, error) {
 	if len(list) == 0 {
 		var zero T
 		return zero, errors.New("this list is empty, so it has no last item")
@@ -1987,17 +1987,17 @@ func glimLastErr[T any](list []T) (T, error) {
 	return list[len(list)-1], nil
 }
 `
-	helperCode["glimDivide"] = `// glimDivide divides decimals, failing on zero instead of
+	helperCode["tricksDivide"] = `// tricksDivide divides decimals, failing on zero instead of
 // quietly giving an infinity.
-func glimDivide(a, b float64) (float64, error) {
+func tricksDivide(a, b float64) (float64, error) {
 	if b == 0 {
 		return 0, errors.New("cannot divide by zero")
 	}
 	return a / b, nil
 }
 `
-	helperCode["glimMod"] = `// glimMod is the remainder after division, failing on zero.
-func glimMod(a, b int) (int, error) {
+	helperCode["tricksMod"] = `// tricksMod is the remainder after division, failing on zero.
+func tricksMod(a, b int) (int, error) {
 	if b == 0 {
 		return 0, errors.New("cannot work out a remainder with zero")
 	}

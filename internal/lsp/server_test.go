@@ -159,14 +159,14 @@ func (c *client) shutdown(done chan int, wantCode int) {
 
 func TestDiagnosticsAppearAndClear(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "main.glim")
+	path := filepath.Join(dir, "main.trx")
 	uri := pathToURI(path)
 	client, done := startClient(t)
 	client.initialize()
 
 	client.send("textDocument/didOpen", 0, map[string]any{
 		"textDocument": map[string]any{
-			"uri": uri, "languageId": "glim", "version": 1,
+			"uri": uri, "languageId": "tricks", "version": 1,
 			"text": "age = 16\nage = \"sixteen\"\nsay age\n",
 		},
 	})
@@ -206,8 +206,8 @@ func TestExitWithoutShutdown(t *testing.T) {
 
 func TestCrossFileDiagnostics(t *testing.T) {
 	dir := t.TempDir()
-	mainPath := filepath.Join(dir, "main.glim")
-	helperPath := filepath.Join(dir, "helper.glim")
+	mainPath := filepath.Join(dir, "main.trx")
+	helperPath := filepath.Join(dir, "helper.trx")
 	os.WriteFile(mainPath, []byte("say greet \"Ali\"\n"), 0o644)
 	os.WriteFile(helperPath, []byte("to greet name text returns text\n    give \"Hello [name]\"\n"), 0o644)
 
@@ -216,7 +216,7 @@ func TestCrossFileDiagnostics(t *testing.T) {
 	mainURI, helperURI := pathToURI(mainPath), pathToURI(helperPath)
 	client.send("textDocument/didOpen", 0, map[string]any{
 		"textDocument": map[string]any{
-			"uri": mainURI, "languageId": "glim", "version": 1,
+			"uri": mainURI, "languageId": "tricks", "version": 1,
 			"text": "say greet \"Ali\"\n",
 		},
 	})
@@ -226,7 +226,7 @@ func TestCrossFileDiagnostics(t *testing.T) {
 	// still works but the declared return type is wrong.
 	client.send("textDocument/didOpen", 0, map[string]any{
 		"textDocument": map[string]any{
-			"uri": helperURI, "languageId": "glim", "version": 1,
+			"uri": helperURI, "languageId": "tricks", "version": 1,
 			"text": "to greet name text returns text\n    give 42\n",
 		},
 	})
@@ -238,13 +238,13 @@ func TestCrossFileDiagnostics(t *testing.T) {
 }
 
 func TestURIPathRoundTrip(t *testing.T) {
-	if got := uriToPath("file:///C:/Users/Mubashir/my%20app/main.glim"); got != filepath.FromSlash("C:/Users/Mubashir/my app/main.glim") {
+	if got := uriToPath("file:///C:/Users/Mubashir/my%20app/main.trx"); got != filepath.FromSlash("C:/Users/Mubashir/my app/main.trx") {
 		t.Errorf("windows uri -> %q", got)
 	}
-	if got := uriToPath("file:///home/user/main.glim"); got != "/home/user/main.glim" {
+	if got := uriToPath("file:///home/user/main.trx"); got != "/home/user/main.trx" {
 		t.Errorf("unix uri -> %q", got)
 	}
-	uri := pathToURI(filepath.Join(string(filepath.Separator), "home", "user", "my app", "main.glim"))
+	uri := pathToURI(filepath.Join(string(filepath.Separator), "home", "user", "my app", "main.trx"))
 	if !strings.Contains(uri, "my%20app") {
 		t.Errorf("path -> uri %q", uri)
 	}

@@ -7,7 +7,7 @@ import (
 
 func TestParseHelloProgram(t *testing.T) {
 	source := "name = \"Mubashir\"\nage = 16\nsay \"Hello [name], next year you will be [age + 1]\"\n"
-	program, err := Parse("main.glim", source)
+	program, err := Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestParseHelloProgram(t *testing.T) {
 }
 
 func TestParsePrecedence(t *testing.T) {
-	program, err := Parse("main.glim", "say 2 + 3 * 4\n")
+	program, err := Parse("main.trx", "say 2 + 3 * 4\n")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestParsePrecedence(t *testing.T) {
 }
 
 func TestParseParenthesesAndUnary(t *testing.T) {
-	program, err := Parse("main.glim", "say -(2 + 3)\n")
+	program, err := Parse("main.trx", "say -(2 + 3)\n")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestParseParenthesesAndUnary(t *testing.T) {
 }
 
 func TestParseBlankLinesAndComments(t *testing.T) {
-	program, err := Parse("main.glim", "\n-- note\n\nsay \"hi\" -- trailing\n\n")
+	program, err := Parse("main.trx", "\n-- note\n\nsay \"hi\" -- trailing\n\n")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestParseErrorsAreFriendly(t *testing.T) {
 		"say \"[age +]\"\n": "missing a value",
 	}
 	for source, want := range cases {
-		_, err := Parse("main.glim", source)
+		_, err := Parse("main.trx", source)
 		if err == nil {
 			t.Errorf("%q: expected error", source)
 			continue
@@ -101,7 +101,7 @@ func TestParseDecisionsAndLoops(t *testing.T) {
 		"repeat 3\n    say \"hi\"\n" +
 		"for n in 1 to 5\n    say n\n" +
 		"while score < 100\n    add 1 to score\n"
-	program, err := Parse("main.glim", source)
+	program, err := Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestParseCheckAndCollections(t *testing.T) {
 		"price as decimal = 19.99\n" +
 		"for country, city in capitals\n    say city\n" +
 		"for task in tasks\n    if task is not empty and tasks contains task\n        say tasks[1]\n        say tasks.length\n"
-	program, err := Parse("main.glim", source)
+	program, err := Parse("main.trx", source)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestParseCheckAndCollections(t *testing.T) {
 }
 
 func TestParseLogicPrecedence(t *testing.T) {
-	program, err := Parse("main.glim", "ready = yes\nage = 20\nsay not ready or age >= 18 and age mod 2 = 0\n")
+	program, err := Parse("main.trx", "ready = yes\nage = 20\nsay not ready or age >= 18 and age mod 2 = 0\n")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestParseBlockErrorsAreFriendly(t *testing.T) {
 		"add 5 count\n":               "word to",
 	}
 	for source, want := range cases {
-		_, err := Parse("main.glim", source)
+		_, err := Parse("main.trx", source)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Fix:") {
 			t.Errorf("%q: err = %v, want it to mention %q and a Fix", source, err, want)
 		}

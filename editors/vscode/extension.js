@@ -1,5 +1,5 @@
-// Glim for VS Code. No npm dependencies: this file speaks just
-// enough LSP (JSON-RPC over stdio) to `glim lsp` itself and
+// Tricks for VS Code. No npm dependencies: this file speaks just
+// enough LSP (JSON-RPC over stdio) to `tricks lsp` itself and
 // wires diagnostics, completion, hover, formatting and quick
 // fixes into the VS Code API.
 "use strict";
@@ -22,17 +22,17 @@ class LspClient {
     this.process = spawn(command, ["lsp"], { shell: false });
     this.process.stdout.on("data", (chunk) => this.onData(chunk));
     this.process.stderr.on("data", (chunk) =>
-      output.append("[glim lsp] " + chunk.toString()));
+      output.append("[tricks lsp] " + chunk.toString()));
     this.process.on("error", (err) => {
-      output.appendLine("Could not start glim lsp: " + err.message);
+      output.appendLine("Could not start tricks lsp: " + err.message);
       vscode.window.showErrorMessage(
-        "Glim: could not start `" + command + " lsp`. " +
-        "Install Glim or set glim.path in settings.");
+        "Tricks: could not start `" + command + " lsp`. " +
+        "Install Tricks or set tricks.path in settings.");
     });
     this.process.on("exit", (code) => {
-      output.appendLine("glim lsp exited with code " + code);
+      output.appendLine("tricks lsp exited with code " + code);
       for (const { reject } of this.pending.values()) {
-        reject(new Error("glim lsp exited"));
+        reject(new Error("tricks lsp exited"));
       }
       this.pending.clear();
     });
@@ -113,22 +113,22 @@ function applyDiagnostics(params) {
       d.severity === 2
         ? vscode.DiagnosticSeverity.Warning
         : vscode.DiagnosticSeverity.Error);
-    diagnostic.source = d.source || "glim";
+    diagnostic.source = d.source || "tricks";
     return diagnostic;
   });
   diagnostics.set(uri, converted);
 }
 
-function isGlim(document) {
-  return document && document.languageId === "glim";
+function isTricks(document) {
+  return document && document.languageId === "tricks";
 }
 
 function didOpen(document) {
-  if (!client || !isGlim(document)) return;
+  if (!client || !isTricks(document)) return;
   client.notify("textDocument/didOpen", {
     textDocument: {
       uri: document.uri.toString(),
-      languageId: "glim",
+      languageId: "tricks",
       version: document.version,
       text: document.getText(),
     },
@@ -136,9 +136,9 @@ function didOpen(document) {
 }
 
 async function start(context) {
-  const output = vscode.window.createOutputChannel("Glim");
+  const output = vscode.window.createOutputChannel("Tricks");
   context.subscriptions.push(output);
-  const command = vscode.workspace.getConfiguration("glim").get("path") || "glim";
+  const command = vscode.workspace.getConfiguration("tricks").get("path") || "tricks";
   client = new LspClient(command, output);
   try {
     await client.request("initialize", {
@@ -151,7 +151,7 @@ async function start(context) {
     });
     client.notify("initialized", {});
   } catch (err) {
-    output.appendLine("glim lsp initialize failed: " + err.message);
+    output.appendLine("tricks lsp initialize failed: " + err.message);
     return;
   }
   for (const document of vscode.workspace.textDocuments) {
@@ -160,17 +160,17 @@ async function start(context) {
 }
 
 async function activate(context) {
-  diagnostics = vscode.languages.createDiagnosticCollection("glim");
+  diagnostics = vscode.languages.createDiagnosticCollection("tricks");
   context.subscriptions.push(diagnostics);
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("glim.restartServer", async () => {
+    vscode.commands.registerCommand("tricks.restartServer", async () => {
       if (client) await client.stop();
       await start(context);
     }),
     vscode.workspace.onDidOpenTextDocument(didOpen),
     vscode.workspace.onDidChangeTextDocument((event) => {
-      if (!client || !isGlim(event.document)) return;
+      if (!client || !isTricks(event.document)) return;
       client.notify("textDocument/didChange", {
         textDocument: {
           uri: event.document.uri.toString(),
@@ -180,13 +180,13 @@ async function activate(context) {
       });
     }),
     vscode.workspace.onDidCloseTextDocument((document) => {
-      if (!client || !isGlim(document)) return;
+      if (!client || !isTricks(document)) return;
       client.notify("textDocument/didClose", {
         textDocument: { uri: document.uri.toString() },
       });
       diagnostics.delete(document.uri);
     }),
-    vscode.languages.registerCompletionItemProvider("glim", {
+    vscode.languages.registerCompletionItemProvider("tricks", {
       async provideCompletionItems(document, position) {
         if (!client) return [];
         const items = await client.request("textDocument/completion", {
@@ -206,7 +206,7 @@ async function activate(context) {
         });
       },
     }, "."),
-    vscode.languages.registerHoverProvider("glim", {
+    vscode.languages.registerHoverProvider("tricks", {
       async provideHover(document, position) {
         if (!client) return null;
         const hover = await client.request("textDocument/hover", {
@@ -218,7 +218,7 @@ async function activate(context) {
           new vscode.MarkdownString(hover.contents.value));
       },
     }),
-    vscode.languages.registerDocumentFormattingEditProvider("glim", {
+    vscode.languages.registerDocumentFormattingEditProvider("tricks", {
       async provideDocumentFormattingEdits(document) {
         if (!client) return [];
         const edits = await client.request("textDocument/formatting", {
@@ -229,7 +229,7 @@ async function activate(context) {
           vscode.TextEdit.replace(toRange(edit.range), edit.newText));
       },
     }),
-    vscode.languages.registerCodeActionsProvider("glim", {
+    vscode.languages.registerCodeActionsProvider("tricks", {
       async provideCodeActions(document, range, context) {
         if (!client) return [];
         const uri = document.uri.toString();

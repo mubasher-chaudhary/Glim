@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mubasher-chaudhary/Glim/internal/checker"
-	"github.com/mubasher-chaudhary/Glim/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/checker"
+	"github.com/mubasher-chaudhary/Tricks/internal/parser"
 )
 
 // compilePhraseArgs compiles phrase inputs left to right, saving
@@ -78,45 +78,45 @@ func (g *generator) modulePhrase(e *parser.ModulePhrase) (compiled, error) {
 	switch e.Phrase {
 	// use files
 	case "read file":
-		g.useHelper("glimReadFile")
-		return g.falliblePhrase(prelude, fmt.Sprintf("glimReadFile(%s)", codes[0]))
+		g.useHelper("tricksReadFile")
+		return g.falliblePhrase(prelude, fmt.Sprintf("tricksReadFile(%s)", codes[0]))
 	case "write to file":
-		g.useHelper("glimWriteFile")
-		return g.voidPhrase(prelude, fmt.Sprintf("glimWriteFile(%s, %s)", codes[1], codes[0]))
+		g.useHelper("tricksWriteFile")
+		return g.voidPhrase(prelude, fmt.Sprintf("tricksWriteFile(%s, %s)", codes[1], codes[0]))
 	case "append to file":
-		g.useHelper("glimAppendFile")
-		return g.voidPhrase(prelude, fmt.Sprintf("glimAppendFile(%s, %s)", codes[1], codes[0]))
+		g.useHelper("tricksAppendFile")
+		return g.voidPhrase(prelude, fmt.Sprintf("tricksAppendFile(%s, %s)", codes[1], codes[0]))
 	case "delete file":
-		g.useHelper("glimDeleteFile")
-		return g.voidPhrase(prelude, fmt.Sprintf("glimDeleteFile(%s)", codes[0]))
+		g.useHelper("tricksDeleteFile")
+		return g.voidPhrase(prelude, fmt.Sprintf("tricksDeleteFile(%s)", codes[0]))
 	case "file exists":
-		g.useHelper("glimFileExists")
+		g.useHelper("tricksFileExists")
 		return compiled{
-			code:       fmt.Sprintf("glimFileExists(%s)", codes[0]),
+			code:       fmt.Sprintf("tricksFileExists(%s)", codes[0]),
 			prelude:    prelude,
 			sideEffect: true,
 		}, nil
 
 	// use json
 	case "turn into json":
-		g.useHelper("glimToJSON")
-		return g.falliblePhrase(prelude, fmt.Sprintf("glimToJSON(%s)", codes[0]))
+		g.useHelper("tricksToJSON")
+		return g.falliblePhrase(prelude, fmt.Sprintf("tricksToJSON(%s)", codes[0]))
 	case "read json":
-		g.useHelper("glimReadJSON")
+		g.useHelper("tricksReadJSON")
 		prototype, protoPrelude, err := g.jsonPrototype(g.info.ExprTypes[e])
 		if err != nil {
 			return compiled{}, err
 		}
 		prelude = append(prelude, protoPrelude...)
 		result, err := g.falliblePhrase(prelude,
-			fmt.Sprintf("glimReadJSON(%s, %s)", codes[0], prototype))
+			fmt.Sprintf("tricksReadJSON(%s, %s)", codes[0], prototype))
 		if err != nil {
 			return compiled{}, err
 		}
 		if g.info.ExprTypes[e].Kind == checker.List {
 			// A json null (or an empty read) still gives a real
 			// empty list, so length, add and turn into json all
-			// behave the way Glim lists do.
+			// behave the way Tricks lists do.
 			result.prelude = append(result.prelude,
 				fmt.Sprintf("if %s == nil {", result.code),
 				fmt.Sprintf("\t%s = %s{}", result.code, g.info.ExprTypes[e].GoType()),
@@ -126,19 +126,19 @@ func (g *generator) modulePhrase(e *parser.ModulePhrase) (compiled, error) {
 
 	// use http
 	case "fetch":
-		g.useHelper("glimFetch")
-		return g.falliblePhrase(prelude, fmt.Sprintf("glimFetch(%s)", codes[0]))
+		g.useHelper("tricksFetch")
+		return g.falliblePhrase(prelude, fmt.Sprintf("tricksFetch(%s)", codes[0]))
 	case "send to url":
-		g.useHelper("glimSend")
-		return g.falliblePhrase(prelude, fmt.Sprintf("glimSend(%s, %s)", codes[1], codes[0]))
+		g.useHelper("tricksSend")
+		return g.falliblePhrase(prelude, fmt.Sprintf("tricksSend(%s, %s)", codes[1], codes[0]))
 
 	// use time
 	case "now":
 		g.needsTime = true
 		return compiled{code: "time.Now()", prelude: prelude, sideEffect: true}, nil
 	case "today":
-		g.useHelper("glimToday")
-		return compiled{code: "glimToday()", prelude: prelude, sideEffect: true}, nil
+		g.useHelper("tricksToday")
+		return compiled{code: "tricksToday()", prelude: prelude, sideEffect: true}, nil
 	case "wait":
 		g.needsTime = true
 		unit := map[string]string{
@@ -183,26 +183,26 @@ func (g *generator) modulePhrase(e *parser.ModulePhrase) (compiled, error) {
 	case "random between":
 		resultType := g.info.ExprTypes[e]
 		if resultType.Kind == checker.Decimal {
-			g.useHelper("glimRandomDecimal")
+			g.useHelper("tricksRandomDecimal")
 			low := convert(codes[0], argType(0), resultType)
 			high := convert(codes[1], argType(1), resultType)
 			return compiled{
-				code:       fmt.Sprintf("glimRandomDecimal(%s, %s)", low, high),
+				code:       fmt.Sprintf("tricksRandomDecimal(%s, %s)", low, high),
 				prelude:    prelude,
 				sideEffect: true,
 			}, nil
 		}
-		g.useHelper("glimRandomNumber")
+		g.useHelper("tricksRandomNumber")
 		return compiled{
-			code:       fmt.Sprintf("glimRandomNumber(%s, %s)", codes[0], codes[1]),
+			code:       fmt.Sprintf("tricksRandomNumber(%s, %s)", codes[0], codes[1]),
 			prelude:    prelude,
 			sideEffect: true,
 		}, nil
 
 	// use env
 	case "get setting":
-		g.useHelper("glimGetSetting")
-		return g.falliblePhrase(prelude, fmt.Sprintf("glimGetSetting(%s)", codes[0]))
+		g.useHelper("tricksGetSetting")
+		return g.falliblePhrase(prelude, fmt.Sprintf("tricksGetSetting(%s)", codes[0]))
 
 	// use text
 	case "uppercase of":
@@ -241,7 +241,7 @@ func (g *generator) modulePhrase(e *parser.ModulePhrase) (compiled, error) {
 			sideEffect: sideEffect,
 		}, nil
 	}
-	return compiled{}, fmt.Errorf("glim: the %s module phrase %q is recognised but not implemented yet", e.Module, e.Phrase)
+	return compiled{}, fmt.Errorf("tricks: the %s module phrase %q is recognised but not implemented yet", e.Module, e.Phrase)
 }
 
 // jsonPrototype is the starting value read json fills in: a group
@@ -253,7 +253,7 @@ func (g *generator) jsonPrototype(typ checker.Type) (string, []string, error) {
 	case checker.Group:
 		group := g.info.Groups[typ.Name]
 		if group == nil {
-			return "", nil, fmt.Errorf("glim bug: group %s missing from checker info", typ.Name)
+			return "", nil, fmt.Errorf("tricks bug: group %s missing from checker info", typ.Name)
 		}
 		var prelude []string
 		var fields []string
@@ -279,8 +279,8 @@ func (g *generator) jsonPrototype(typ checker.Type) (string, []string, error) {
 
 // Standard module runtime helpers, added to the shared helper table.
 func init() {
-	helperCode["glimReadFile"] = `// glimReadFile reads a whole file as text.
-func glimReadFile(path string) (string, error) {
+	helperCode["tricksReadFile"] = `// tricksReadFile reads a whole file as text.
+func tricksReadFile(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("could not read the file %q: %w", path, err)
@@ -288,18 +288,18 @@ func glimReadFile(path string) (string, error) {
 	return string(content), nil
 }
 `
-	helperCode["glimWriteFile"] = `// glimWriteFile writes text to a file, replacing what was there.
+	helperCode["tricksWriteFile"] = `// tricksWriteFile writes text to a file, replacing what was there.
 // The folder must already exist.
-func glimWriteFile(path, content string) error {
+func tricksWriteFile(path, content string) error {
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 		return fmt.Errorf("could not write the file %q: %w", path, err)
 	}
 	return nil
 }
 `
-	helperCode["glimAppendFile"] = `// glimAppendFile adds text to the end of a file, creating the
+	helperCode["tricksAppendFile"] = `// tricksAppendFile adds text to the end of a file, creating the
 // file first when it does not exist yet.
-func glimAppendFile(path, content string) error {
+func tricksAppendFile(path, content string) error {
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return fmt.Errorf("could not open the file %q to append to it: %w", path, err)
@@ -314,22 +314,22 @@ func glimAppendFile(path, content string) error {
 	return nil
 }
 `
-	helperCode["glimDeleteFile"] = `// glimDeleteFile removes a file.
-func glimDeleteFile(path string) error {
+	helperCode["tricksDeleteFile"] = `// tricksDeleteFile removes a file.
+func tricksDeleteFile(path string) error {
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("could not delete the file %q: %w", path, err)
 	}
 	return nil
 }
 `
-	helperCode["glimFileExists"] = `// glimFileExists reports whether a file (or folder) is there.
-func glimFileExists(path string) bool {
+	helperCode["tricksFileExists"] = `// tricksFileExists reports whether a file (or folder) is there.
+func tricksFileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 `
-	helperCode["glimToJSON"] = `// glimToJSON turns a value into readable, indented json text.
-func glimToJSON(value any) (string, error) {
+	helperCode["tricksToJSON"] = `// tricksToJSON turns a value into readable, indented json text.
+func tricksToJSON(value any) (string, error) {
 	content, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("could not turn this value into json: %w", err)
@@ -337,9 +337,9 @@ func glimToJSON(value any) (string, error) {
 	return string(content), nil
 }
 `
-	helperCode["glimReadJSON"] = `// glimReadJSON reads json text into a value shaped like target,
+	helperCode["tricksReadJSON"] = `// tricksReadJSON reads json text into a value shaped like target,
 // which also supplies defaults for fields the json leaves out.
-func glimReadJSON[T any](content string, target T) (T, error) {
+func tricksReadJSON[T any](content string, target T) (T, error) {
 	if err := json.Unmarshal([]byte(content), &target); err != nil {
 		var zero T
 		return zero, fmt.Errorf("could not read this json: %w", err)
@@ -347,19 +347,19 @@ func glimReadJSON[T any](content string, target T) (T, error) {
 	return target, nil
 }
 `
-	helperCode["glimFetch"] = `// glimFetch downloads a page as text, waiting at most 30 seconds.
-func glimFetch(url string) (string, error) {
+	helperCode["tricksFetch"] = `// tricksFetch downloads a page as text, waiting at most 30 seconds.
+func tricksFetch(url string) (string, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	response, err := client.Get(url)
 	if err != nil {
 		return "", fmt.Errorf("could not fetch %q: %w", url, err)
 	}
-	return glimHTTPResult(url, response)
+	return tricksHTTPResult(url, response)
 }
 `
-	helperCode["glimSend"] = `// glimSend posts text to a url and gives back the reply as text,
+	helperCode["tricksSend"] = `// tricksSend posts text to a url and gives back the reply as text,
 // waiting at most 30 seconds. Json text is labelled as json.
-func glimSend(url, content string) (string, error) {
+func tricksSend(url, content string) (string, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	trimmed := strings.TrimSpace(content)
 	contentType := "text/plain; charset=utf-8"
@@ -370,13 +370,13 @@ func glimSend(url, content string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("could not send to %q: %w", url, err)
 	}
-	return glimHTTPResult(url, response)
+	return tricksHTTPResult(url, response)
 }
 `
-	helperCode["glimHTTPResult"] = `// glimHTTPResult reads a response body as text. A status of 400
+	helperCode["tricksHTTPResult"] = `// tricksHTTPResult reads a response body as text. A status of 400
 // or more is a failure carrying the status and the start of the
 // reply, so catch problem can show what the server said.
-func glimHTTPResult(url string, response *http.Response) (string, error) {
+func tricksHTTPResult(url string, response *http.Response) (string, error) {
 	defer response.Body.Close()
 	content, err := io.ReadAll(response.Body)
 	if err != nil {
@@ -395,10 +395,10 @@ func glimHTTPResult(url string, response *http.Response) (string, error) {
 	return string(content), nil
 }
 `
-	helperCode["glimGetSetting"] = `// glimGetSetting reads a setting from the environment. A setting
+	helperCode["tricksGetSetting"] = `// tricksGetSetting reads a setting from the environment. A setting
 // that is missing or empty is a failure, so or else can supply
 // the default.
-func glimGetSetting(name string) (string, error) {
+func tricksGetSetting(name string) (string, error) {
 	value, set := os.LookupEnv(name)
 	if !set || value == "" {
 		return "", fmt.Errorf("the setting %q is not set", name)
@@ -406,29 +406,29 @@ func glimGetSetting(name string) (string, error) {
 	return value, nil
 }
 `
-	helperCode["glimToday"] = `// glimToday is the start of today, in this computer's time zone.
-func glimToday() time.Time {
+	helperCode["tricksToday"] = `// tricksToday is the start of today, in this computer's time zone.
+func tricksToday() time.Time {
 	now := time.Now()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 }
 `
-	helperCode["glimTimeText"] = `// glimTimeText writes a time the way Glim says it.
-func glimTimeText(value time.Time) string {
+	helperCode["tricksTimeText"] = `// tricksTimeText writes a time the way Tricks says it.
+func tricksTimeText(value time.Time) string {
 	return value.Format("2006-01-02 15:04:05")
 }
 `
-	helperCode["glimRandomNumber"] = `// glimRandomNumber picks a whole number from low to high, both
+	helperCode["tricksRandomNumber"] = `// tricksRandomNumber picks a whole number from low to high, both
 // ends included. The ends may be written in either order.
-func glimRandomNumber(low, high int) int {
+func tricksRandomNumber(low, high int) int {
 	if high < low {
 		low, high = high, low
 	}
 	return low + rand.IntN(high-low+1)
 }
 `
-	helperCode["glimRandomDecimal"] = `// glimRandomDecimal picks a decimal from low up to high. The
+	helperCode["tricksRandomDecimal"] = `// tricksRandomDecimal picks a decimal from low up to high. The
 // ends may be written in either order.
-func glimRandomDecimal(low, high float64) float64 {
+func tricksRandomDecimal(low, high float64) float64 {
 	if high < low {
 		low, high = high, low
 	}
