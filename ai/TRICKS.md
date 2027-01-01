@@ -493,7 +493,7 @@ start 8080
 - Exactly one `start port` is required. Duplicate routes are
   compile errors. Shared top-level values used by routes are
   lock-guarded automatically (safe under concurrent requests).
-- Automatic docs: GET /docs lists every route (method, path,
+- Automatic docs: GET /docs lists every route (method, path, try-it form per route: enter required fields, send, see request+response,
   needs inputs); GET /openapi.json is the OpenAPI 3 version.
   Your own get "/docs" or get "/openapi.json" route wins.
 

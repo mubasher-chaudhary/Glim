@@ -31,8 +31,8 @@ func TestInstallOfficialWebSimple(t *testing.T) {
 		t.Errorf("tricks.lock = %q, %v; want native yes official yes", data, err)
 	}
 	info, err := os.ReadFile(filepath.Join(project, "tricks.info"))
-	if err != nil || !strings.Contains(string(info), `needs web "1.0.0"`) ||
-		strings.Contains(string(info), "needs web \"1.0.0\" from") {
+	if err != nil || !strings.Contains(string(info), `needs web "1.1.0"`) ||
+		strings.Contains(string(info), "needs web \"1.1.0\" from") {
 		t.Errorf("tricks.info = %q, %v; want needs web with no source", info, err)
 	}
 	// Reproduce from the lock after deleting tiki_libs: still no

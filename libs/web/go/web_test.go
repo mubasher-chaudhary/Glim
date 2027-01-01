@@ -115,3 +115,46 @@ func TestServeFolderRejectsBadAddress(t *testing.T) {
 		t.Error("ServeFolder with empty folder should fail")
 	}
 }
+
+func TestDocsTryItForm(t *testing.T) {
+	_, body := get(t, testApp(), "/docs")
+	for _, want := range []string{
+		// expandable route sections with method/path data
+		`<details class="route" data-method="POST" data-path="/todos">`,
+		`<details class="route" data-method="GET" data-path="/todos/[id]">`,
+		// required needs input for POST, path input for GET
+		`data-kind="query" data-name="title"`,
+		`data-kind="path" data-name="id"`,
+		"required",
+		// JSON body textarea on POST, send button, result areas
+		`data-kind="body"`,
+		"Send request",
+		`class="request"`, `class="response"`,
+		// fetch wiring + required validation message
+		"fetch(url, options)",
+		"Fill the required field(s) first",
+		// sharp dev style: no rounded corners, no gradients
+		"border-radius:0",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/docs try-it should contain %q", want)
+		}
+	}
+	for _, banned := range []string{"linear-gradient", "transition:", "border-radius:10px"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("/docs style must stay plain sharp, found %q", banned)
+		}
+	}
+}
+
+func TestDocsEscapesTitleAndPath(t *testing.T) {
+	app := NewApp(`<script>alert(1)</script>`)
+	app.Route("get", "/x/[id]", nil, func(w http.ResponseWriter, r *http.Request) {})
+	_, body := get(t, app, "/docs")
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Errorf("/docs must escape the title:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Errorf("/docs should show the escaped title:\n%s", body)
+	}
+}

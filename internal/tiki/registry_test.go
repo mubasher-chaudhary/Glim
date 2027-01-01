@@ -160,16 +160,17 @@ func TestRegistryIndexValidation(t *testing.T) {
 	}
 	for _, name := range []string{"greet", "web"} {
 		lib, ok := shipped.Find(name)
-		if !ok || len(lib.Versions) != 1 {
+		if !ok || len(lib.Versions) == 0 {
 			t.Fatalf("shipped index %s = %+v", name, lib)
 		}
 		actual, err := ChecksumDir(filepath.Join("..", "..", "libs", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if lib.Versions[0].Checksum != actual {
-			t.Errorf("registry %s checksum %s != libs/%s checksum %s; update registry/index.json",
-				name, lib.Versions[0].Checksum, name, actual)
+		latest := lib.Versions[len(lib.Versions)-1]
+		if latest.Checksum != actual {
+			t.Errorf("registry %s latest checksum %s != libs/%s checksum %s; update registry/index.json",
+				name, latest.Checksum, name, actual)
 		}
 	}
 	// web is the official framework: native, official, and
