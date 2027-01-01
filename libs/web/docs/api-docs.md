@@ -2,17 +2,19 @@
 
 Every web app documents itself, FastAPI-style. No setup:
 
-- **`/docs`** — a plain sharp dev-style page (monospace, thin
-  borders, no gradients) listing each route: method, path, path
-  parameters and `needs` inputs with their types. Every route
-  expands into a **try-it form**, FastAPI-style: enter the
-  required fields (path and query inputs, plus a JSON body box
-  on POST/PUT/PATCH), press **Send request**, and the page shows
-  the request it sent and the response it got — status, headers
-  and body, pretty-printed when JSON. Empty required fields are
-  flagged before anything is sent. The page is self-contained
-  (inline CSS/JS, no CDN), so it works offline and inside your
-  single binary. The title is your project name.
+- **`/docs`** — a FastAPI/Swagger-style page in the Tricks site
+  design (black background, white headings, monospace accents,
+  sharp corners, no gradients): title with version and OAS3
+  badges, route rows with solid method blocks, and each route
+  expands into **Parameters** with a **Try it out** button,
+  a **Request body** example on POST/PUT/PATCH, and a
+  **Responses** table. In try mode, enter the required fields
+  and press **Execute**: the page shows the request URL and the
+  server response — status code, body (pretty-printed when
+  JSON) and headers. Empty required fields are flagged before
+  anything is sent. The page is self-contained (inline CSS/JS,
+  no CDN), so it works offline and inside your single binary.
+  The title is your project name.
 - **`/openapi.json`** — the same routes as an OpenAPI 3
   document for tools: paths, methods, query/path parameters
   with types.

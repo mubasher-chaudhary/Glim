@@ -7,6 +7,15 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.8.0 — Web docs UI: Swagger layout, Tricks design
+
+- `/docs` rebuilt: FastAPI Swagger layout (title with version
+  and OAS3 badges, method rows, Parameters with Try it out,
+  Request body, Execute, Server response, Responses table)
+  in the Tricks landing-page design (black, white, sharp,
+  monospace).
+- Web library 1.2.0.
+
 ## v0.7.2 — Tiki version constraint fix
 
 - `tiki install web` now honours the exact version in

@@ -48,6 +48,11 @@
           "version": "1.1.0",
           "ref": "main",
           "checksum": "622867e034c0abfb6eb16f5e5fc770db8cf75cc6be75a1f17ec3f8e562c13cb5"
+        },
+        {
+          "version": "1.2.0",
+          "ref": "main",
+          "checksum": "865961e1c078e13ed69a9051e5ce4975c93b80fef00608fcd36d2425f8e71e0f"
         }
       ]
     }

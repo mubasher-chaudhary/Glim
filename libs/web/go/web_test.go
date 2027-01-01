@@ -37,7 +37,7 @@ func TestDocsPageListsRoutes(t *testing.T) {
 	}
 	for _, want := range []string{
 		"demo-api", "GET", "POST", "/todos", "/todos/[id]",
-		"title", "query (needs)", "/openapi.json",
+		"title", "(query)", "(path)", "/openapi.json",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/docs should mention %q:\n%s", want, body)
@@ -119,28 +119,37 @@ func TestServeFolderRejectsBadAddress(t *testing.T) {
 func TestDocsTryItForm(t *testing.T) {
 	_, body := get(t, testApp(), "/docs")
 	for _, want := range []string{
-		// expandable route sections with method/path data
-		`<details class="route" data-method="POST" data-path="/todos">`,
-		`<details class="route" data-method="GET" data-path="/todos/[id]">`,
-		// required needs input for POST, path input for GET
+		// Swagger layout: top bar, title badges, group head
+		`class="topbar"`, "Tricks", `badge badge-version`, "OAS3",
+		`class="group-head"`, "default",
+		// route rows: solid method block, path, derived summary
+		`<details class="route route-post" data-method="POST" data-path="/todos">`,
+		`<details class="route route-get" data-method="GET" data-path="/todos/[id]">`,
+		"Create todos", "Read todos by id", "Read root",
+		// Parameters section with Try it out, Swagger param rows
+		"Parameters", "Try it out", "* required", "(query)", "(path)",
 		`data-kind="query" data-name="title"`,
 		`data-kind="path" data-name="id"`,
-		"required",
-		// JSON body textarea on POST, send button, result areas
+		// Request body example + editable textarea on POST
+		"Request body", "application/json", "Example Value",
 		`data-kind="body"`,
-		"Send request",
-		`class="request"`, `class="response"`,
+		// Execute/Clear bar and server response area
+		"Execute", "Clear", "Request URL", "Server response",
+		"Response body", "Response headers",
+		// Responses table incl. validation error for needs route
+		"Responses", "Successful Response", "Validation Error",
+		"No links",
 		// fetch wiring + required validation message
 		"fetch(url, options)",
 		"Fill the required field(s) first",
-		// sharp dev style: no rounded corners, no gradients
-		"border-radius:0",
+		// Tricks site design: black bg, sharp corners
+		"background:#000", "border-radius:0", "max-width:1100px",
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("/docs try-it should contain %q", want)
+			t.Errorf("/docs should contain %q", want)
 		}
 	}
-	for _, banned := range []string{"linear-gradient", "transition:", "border-radius:10px"} {
+	for _, banned := range []string{"linear-gradient", "transition:", "box-shadow", "border-radius:10px"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("/docs style must stay plain sharp, found %q", banned)
 		}

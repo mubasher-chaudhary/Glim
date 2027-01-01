@@ -24,7 +24,7 @@ func TestWebOfficialLibraryEndToEnd(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "Mubasher Developer", "workspace")
 	project := filepath.Join(root, "api-demo")
 	writeFiles(t, project, map[string]string{
-		"tricks.info": "name \"api-demo\"\nversion \"0.1.0\"\nentry \"main.trx\"\nneeds web \"1.1.0\"\n",
+		"tricks.info": "name \"api-demo\"\nversion \"0.1.0\"\nentry \"main.trx\"\nneeds web \"1.2.0\"\n",
 		"main.trx": "use web\n" +
 			"\n" +
 			"get \"/\"\n" +
