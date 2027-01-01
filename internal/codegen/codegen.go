@@ -79,7 +79,13 @@ type generator struct {
 // Generate type-checks program and produces formatted Go source.
 // file and source describe the original .trx file, for errors.
 func Generate(file, source string, program *parser.Program) (string, error) {
-	info, err := checker.Check(file, source, program)
+	return GenerateWithLibs(file, source, program, nil)
+}
+
+// GenerateWithLibs is Generate for a program using installed
+// Tiki libraries (see checker.CheckWithLibs).
+func GenerateWithLibs(file, source string, program *parser.Program, libs []string) (string, error) {
+	info, err := checker.CheckWithLibs(file, source, program, libs)
 	if err != nil {
 		return "", err
 	}

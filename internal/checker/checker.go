@@ -290,6 +290,7 @@ type checker struct {
 	tasks         map[string]*taskSig
 	methods       map[string]map[string]*taskSig
 	uses          map[string]bool
+	libs          map[string]bool            // installed Tiki libraries (use <lib>)
 	fileUses      map[string]map[string]bool // use lines per file
 	declFiles     map[string]string          // declaration name -> file, for duplicates
 	globalScope   *scope
@@ -315,7 +316,7 @@ type checker struct {
 	firstRoute   *parser.RouteStatement
 }
 
-func newChecker(file, source string, program *parser.Program, preset *presetState) *checker {
+func newChecker(file, source string, program *parser.Program, preset *presetState, libs map[string]bool) *checker {
 	return &checker{
 		file:    file,
 		source:  source,
@@ -350,6 +351,7 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 		tasks:       map[string]*taskSig{},
 		methods:     map[string]map[string]*taskSig{},
 		uses:        map[string]bool{},
+		libs:        libs,
 		fileUses:    map[string]map[string]bool{},
 		declFiles:   map[string]string{},
 		routeShapes: map[string]*parser.RouteStatement{},
@@ -366,10 +368,21 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 // back in, and it is checked again until nothing changes. The last
 // pass is strict, with every type resolved.
 func Check(file, source string, program *parser.Program) (*Info, error) {
+	return CheckWithLibs(file, source, program, nil)
+}
+
+// CheckWithLibs is Check for a program that uses installed Tiki
+// libraries: use <lib> is accepted for each name in libs, whose
+// declaration files the runner has already joined into program.
+func CheckWithLibs(file, source string, program *parser.Program, libs []string) (*Info, error) {
+	libSet := map[string]bool{}
+	for _, lib := range libs {
+		libSet[lib] = true
+	}
 	var preset *presetState
 	var lastErr error
 	for pass := 0; pass < 6; pass++ {
-		c := newChecker(file, source, program, preset)
+		c := newChecker(file, source, program, preset, libSet)
 		collected, changed, err := c.run()
 		if err == nil && !changed {
 			return c.info, nil

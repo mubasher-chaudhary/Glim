@@ -73,11 +73,11 @@ func TestParseProjectInfo(t *testing.T) {
 		t.Errorf("info = %+v", info)
 	}
 	for _, bad := range []string{
-		"nam \"my-app\"\n",            // unknown key
-		"name \"a\"\nname \"b\"\n",    // duplicate
-		"name\n",                      // no value
+		"nam \"my-app\"\n",           // unknown key
+		"name \"a\"\nname \"b\"\n",   // duplicate
+		"name\n",                     // no value
 		"entry \"../outside.trx\"\n", // escapes the project
-		"entry \"main.txt\"\n",        // not a .trx file
+		"entry \"main.txt\"\n",       // not a .trx file
 	} {
 		if _, err := ParseProjectInfo("tricks.info", []byte(bad)); err == nil ||
 			!strings.Contains(err.Error(), "Fix:") {
@@ -177,10 +177,10 @@ func TestTricksInfoEntryAndBuildName(t *testing.T) {
 	goPath := requireGo(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"tricks.info":  "name \"my-app\"\nversion \"1.0.0\"\ntricks \"1\"\nentry \"app.trx\"\n",
-		"app.trx":   "say greeting\n",
-		"words.trx": "keep greeting = \"from app entry\"\n",
-		"main.trx":  "say \"not the entry\"\n",
+		"tricks.info": "name \"my-app\"\nversion \"1.0.0\"\ntricks \"1\"\nentry \"app.trx\"\n",
+		"app.trx":     "say greeting\n",
+		"words.trx":   "keep greeting = \"from app entry\"\n",
+		"main.trx":    "say \"not the entry\"\n",
 	})
 	// main.trx is a sibling here and holds a top-level statement,
 	// which the rule rejects: remove it and the program is clean.

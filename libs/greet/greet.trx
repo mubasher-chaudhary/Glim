@@ -1,0 +1,20 @@
+-- greet — friendly greetings for CLI apps.
+-- Install with: tricks tiki install greet
+-- Then write use greet at the top of your file.
+
+keep default_greeting = "Assalam-o-Alaikum"
+
+a Person has
+    Name text
+    Title text
+
+to greet name
+    give "[default_greeting], [name]!"
+
+to greet_person person
+    if person.Title is empty
+        give greet person.Name
+    give "[default_greeting], [person.Title] [person.Name]!"
+
+to farewell name
+    give "Allah Hafiz, [name]. See you soon!"

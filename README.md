@@ -382,6 +382,30 @@ go test ./...
 go build -o tricks.exe ./cmd/tricks
 ```
 
+## Libraries with Tiki
+
+Tiki is the Tricks package manager. Install a library, then
+`use` it like a built-in module:
+
+```text
+tricks tiki install greet
+tricks tiki list
+tricks tiki remove greet
+```
+
+```tricks
+use greet
+
+say greet "Mubashir"
+```
+
+Dependencies live as `needs` lines in `tricks.info`, exact
+versions and checksums are pinned in `tricks.lock`, and code
+installs into `tiki_libs/`. Design, sources (local, GitHub,
+cache, bundled), the library format and the registry roadmap:
+[docs/tiki.md](docs/tiki.md). The first official library is
+[libs/greet](libs/greet); see `examples/tiki-demo`.
+
 ## For AI assistants
 
 Tricks ships an official AI Knowledge Pack so ChatGPT, Claude, and

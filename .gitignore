@@ -2,3 +2,6 @@ dist/
 *.exe
 build/
 .trx-cache/
+
+# Tiki installed libraries (rebuilt from tricks.lock)
+tiki_libs/

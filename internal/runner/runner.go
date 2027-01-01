@@ -339,7 +339,7 @@ func CheckTargetWarnings(target string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	info, err := checker.Check(proj.entryPath, string(proj.entrySource()), proj.program)
+	info, err := checker.CheckWithLibs(proj.entryPath, string(proj.entrySource()), proj.program, proj.libs)
 	if err != nil {
 		return proj.entryPath, nil, err
 	}

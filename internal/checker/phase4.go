@@ -275,19 +275,19 @@ func (c *checker) collectTaskName(st *parser.TaskDecl) error {
 }
 
 func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
-	known := false
+	known := c.libs[st.Module]
 	for _, module := range knownModules {
 		if st.Module == module {
 			known = true
 		}
 	}
 	if !known {
-		fix := "Available modules are: " + strings.Join(knownModules, ", ") + ". Write it like: use files"
+		fix := "Available modules are: " + strings.Join(knownModules, ", ") + ". Write it like: use files. For a library, install it first: tricks tiki install " + st.Module
 		if suggestion := closestName(st.Module, knownModules); suggestion != "" {
 			fix = fmt.Sprintf("Did you mean use %s? Available modules are: %s.", suggestion, strings.Join(knownModules, ", "))
 		}
 		return c.errorAt(st.Line, st.Column,
-			fmt.Sprintf("I don't know a module called %q.", st.Module), fix)
+			fmt.Sprintf("I don't know a module or installed library called %q.", st.Module), fix)
 	}
 	if seenOther {
 		return c.errorAt(st.Line, st.Column,

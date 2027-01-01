@@ -956,3 +956,14 @@ CLI, task manager, expense tracker, file manager, web API; TUI
 honestly marked planned). Every program in the pack is compiled
 and run against the real compiler; the pack must never document
 behaviour the compiler does not enforce.
+
+## 17. Tiki package manager (Phase 1)
+
+Tiki installs pure-Tricks libraries into a project:
+`tricks tiki install/list/remove/info`, `needs` dependency
+lines in tricks.info, exact versions and SHA-256 checksums in
+tricks.lock, code in `tiki_libs/<name>/`, and `use <lib>`
+loading the library's declarations into scope. Built-in module
+names are reserved. No registry and no native libraries yet;
+both are designed in docs/tiki.md, which is the normative
+document for Tiki.

@@ -1,0 +1,10 @@
+-- tiki-demo: a program that uses the greet library.
+-- First install the library, then run:
+--   tricks tiki install greet
+--   tricks run examples/tiki-demo
+use greet
+
+say greet "Mubashir"
+person = Person Name "Fatima", Title "Dr."
+say greet_person person
+say farewell "Mubashir"

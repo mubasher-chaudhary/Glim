@@ -1,0 +1,5 @@
+name "greet"
+version "1.0.0"
+tricks "0.2.0"
+entry "greet.trx"
+description "Friendly greetings for CLI apps: greet a person by name, with a title and a mood."

@@ -24,12 +24,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/mubasher-chaudhary/Tricks/internal/codegen"
 	"github.com/mubasher-chaudhary/Tricks/internal/diag"
 	"github.com/mubasher-chaudhary/Tricks/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/tiki"
 	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
@@ -40,70 +40,33 @@ import (
 //	tricks "1"
 //	entry "main.trx"
 type ProjectInfo struct {
-	Name    string
-	Version string
-	Tricks    string
-	Entry   string
-	Path    string // where it was read from
+	Name         string
+	Version      string
+	Tricks       string
+	Entry        string
+	Description  string
+	Dependencies []tiki.Dependency
+	Path         string // where it was read from
 }
 
-// ParseProjectInfo parses tricks.info content. Each line is a key
-// and a quoted value; blank lines and -- comments are skipped.
+// ParseProjectInfo parses tricks.info content, including
+// description and needs dependency lines (Tiki). The grammar
+// lives in internal/tiki so the package manager and the runner
+// can never disagree about the file.
 func ParseProjectInfo(path string, content []byte) (*ProjectInfo, error) {
-	info := &ProjectInfo{Path: path}
-	seen := map[string]bool{}
-	for index, raw := range strings.Split(string(content), "\n") {
-		line := strings.TrimSpace(strings.TrimRight(raw, "\r"))
-		if line == "" || strings.HasPrefix(line, "--") {
-			continue
-		}
-		key, rest, found := strings.Cut(line, " ")
-		rest = strings.TrimSpace(rest)
-		if !found || rest == "" {
-			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("This tricks.info line does not say a value: %s", line),
-				"Write each line as a key and a quoted value, like: name \"my-app\"")
-		}
-		value := rest
-		if strings.HasPrefix(rest, "\"") {
-			unquoted, err := strconv.Unquote(rest)
-			if err != nil {
-				return nil, diag.New(path, string(content), index+1, len(key)+2,
-					"This value's quotes do not close properly.",
-					"Write the value in double quotes, like: name \"my-app\"")
-			}
-			value = unquoted
-		}
-		if seen[key] {
-			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("tricks.info says %s twice.", key),
-				"Keep one line for each key: name, version, tricks, entry.")
-		}
-		seen[key] = true
-		switch key {
-		case "name":
-			info.Name = value
-		case "version":
-			info.Version = value
-		case "tricks":
-			info.Tricks = value
-		case "entry":
-			info.Entry = value
-		default:
-			return nil, diag.New(path, string(content), index+1, 1,
-				fmt.Sprintf("I don't know the tricks.info key %q.", key),
-				"The keys are name, version, tricks and entry, like: entry \"main.trx\"")
-		}
+	parsed, err := tiki.ParseInfo(path, content)
+	if err != nil {
+		return nil, err
 	}
-	if info.Entry != "" {
-		if filepath.IsAbs(info.Entry) || !strings.HasSuffix(info.Entry, ".trx") ||
-			strings.Contains(info.Entry, "..") {
-			return nil, diag.New(path, string(content), 1, 1,
-				fmt.Sprintf("The entry %q is not a .trx file in this project.", info.Entry),
-				"Name the entry file in this folder, like: entry \"main.trx\"")
-		}
-	}
-	return info, nil
+	return &ProjectInfo{
+		Name:         parsed.Name,
+		Version:      parsed.Version,
+		Tricks:       parsed.Tricks,
+		Entry:        parsed.Entry,
+		Description:  parsed.Description,
+		Dependencies: parsed.Dependencies,
+		Path:         parsed.Path,
+	}, nil
 }
 
 // readProjectInfo reads dir/tricks.info when it exists.
@@ -136,6 +99,7 @@ type project struct {
 	files     []projectFile
 	program   *parser.Program
 	name      string
+	libs      []string // installed Tiki libraries this program uses
 }
 
 func (p *project) entrySource() []byte {
@@ -144,7 +108,7 @@ func (p *project) entrySource() []byte {
 
 // generate transpiles the program to Go, checking it first.
 func (p *project) generate() (string, error) {
-	return codegen.Generate(p.entryPath, string(p.entrySource()), p.program)
+	return codegen.GenerateWithLibs(p.entryPath, string(p.entrySource()), p.program, p.libs)
 }
 
 // FileSource is one file's contribution to a cache key.
@@ -288,9 +252,106 @@ func loadProject(target string) (*project, error) {
 	return loadFiles(target, dir, entryPath, info, siblings)
 }
 
-// loadFiles reads, parses and joins the entry and sibling files.
+// builtinModules are the use lines the compiler itself provides;
+// any other use line names an installed Tiki library.
+var builtinModules = map[string]bool{
+	"web": true, "files": true, "json": true, "http": true,
+	"time": true, "math": true, "env": true, "text": true, "go": true,
+}
+
+// scanUseLines lists the use lines at the top of one source file,
+// with their line numbers, without a full parse: library files
+// must join the program before parsing so calls into them parse
+// as calls.
+func scanUseLines(source []byte) []struct {
+	name string
+	line int
+} {
+	var uses []struct {
+		name string
+		line int
+	}
+	for index, raw := range strings.Split(string(source), "\n") {
+		line := strings.TrimSpace(strings.TrimRight(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "--") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "use" {
+			uses = append(uses, struct {
+				name string
+				line int
+			}{fields[1], index + 1})
+			continue
+		}
+		break // use lines belong at the top; the checker enforces it
+	}
+	return uses
+}
+
+// resolveLibFiles finds every installed Tiki library the program
+// uses (directly or through another library) and returns the
+// library names and their declaration files. A used library that
+// is not installed, or whose contents no longer match
+// tricks.lock, is a friendly error naming the install command.
+func resolveLibFiles(dir string, projectPaths []string) (names []string, files []string, err error) {
+	lock, err := tiki.ReadLock(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	seen := map[string]bool{}
+	queue := append([]string(nil), projectPaths...)
+	for len(queue) > 0 {
+		path := queue[0]
+		queue = queue[1:]
+		source, err := readSource(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, use := range scanUseLines(source) {
+			if builtinModules[use.name] || seen[use.name] {
+				continue
+			}
+			seen[use.name] = true
+			libDir, _, libPaths, libErr := tiki.InstalledLib(dir, use.name)
+			if libErr != nil {
+				if libErr.Error() == "missing" {
+					return nil, nil, diag.New(path, string(source), use.line, 1,
+						fmt.Sprintf("This program uses the library %s, but it is not installed in this project.", use.name),
+						fmt.Sprintf("Install it with: tricks tiki install %s", use.name))
+				}
+				return nil, nil, libErr
+			}
+			if entry, ok := tiki.FindLock(lock, use.name); ok {
+				checksum, sumErr := tiki.ChecksumDir(libDir)
+				if sumErr != nil {
+					return nil, nil, sumErr
+				}
+				if checksum != entry.Checksum {
+					return nil, nil, diag.New(path, string(source), use.line, 1,
+						fmt.Sprintf("The installed library %s does not match the checksum in tricks.lock, so its contents changed after it was installed.", use.name),
+						fmt.Sprintf("Reinstall it with: tricks tiki remove %s, then tricks tiki install %s", use.name, use.name))
+				}
+			}
+			names = append(names, use.name)
+			files = append(files, libPaths...)
+			queue = append(queue, libPaths...)
+		}
+	}
+	sort.Strings(names)
+	return names, files, nil
+}
+
+// loadFiles reads, parses and joins the entry and sibling files,
+// plus the declaration files of every installed Tiki library the
+// program uses.
 func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []string) (*project, error) {
-	paths := append([]string{entryPath}, siblingPaths...)
+	projectPaths := append([]string{entryPath}, siblingPaths...)
+	libNames, libPaths, err := resolveLibFiles(dir, projectPaths)
+	if err != nil {
+		return nil, err
+	}
+	paths := append(projectPaths, libPaths...)
 	files := make([]projectFile, len(paths))
 	known := &parser.KnownDeclarations{}
 	for i, path := range paths {
@@ -332,6 +393,7 @@ func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []
 		info:      info,
 		files:     files,
 		program:   parser.JoinPrograms(programs[0], programs[1:]),
+		libs:      libNames,
 	}
 	proj.name = proj.defaultName()
 	return proj, nil

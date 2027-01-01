@@ -1,0 +1,341 @@
+// Package tiki is Tiki, the Tricks package manager (Phase 1:
+// pure-Tricks libraries). It installs libraries into a project's
+// tiki_libs folder, pins exact versions and SHA-256 checksums in
+// tricks.lock, and records dependencies as needs lines in
+// tricks.info. Installing never runs code: a library is data
+// (.trx declarations, docs) until a program uses it.
+//
+// Sources in Phase 1: a local folder, a GitHub repository
+// (owner/repo or an https://github.com/... URL, optionally
+// @version), a library already in the user cache, or a bundled
+// official library shipped beside the tricks program. The
+// central registry is Phase 2; native Go-backed libraries are
+// Phase 3. See docs/tiki.md for the full design.
+package tiki
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/mubasher-chaudhary/Tricks/internal/diag"
+)
+
+// ReservedNames are the built-in module names. A library may not
+// use one, so use web always means the built-in web module.
+var ReservedNames = []string{"web", "files", "json", "http", "time", "math", "env", "text", "go"}
+
+// IsReserved reports whether name is a built-in module name.
+func IsReserved(name string) bool {
+	for _, reserved := range ReservedNames {
+		if name == reserved {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidLibName reports whether name may be a library name: small
+// letters, numbers and underscores, starting with a letter, so
+// use <name> always parses as one word.
+func ValidLibName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case i > 0 && (r >= '0' && r <= '9' || r == '_'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// Dependency is one needs line in tricks.info:
+//
+//	needs greet "1.0.0"
+//	needs greet "^1.0" from "mubashir/greet"
+//	needs greet "1.0.0" from "../libs/greet"
+type Dependency struct {
+	Name       string
+	Constraint string // exact "1.2.0", caret "^1.2", or "" for any
+	Source     string // local path or owner/repo or URL; "" = cache/bundled
+}
+
+// Info is a parsed tricks.info file. The same file describes a
+// project and a library; a library must also have a valid name,
+// a semver version and an entry file.
+type Info struct {
+	Name         string
+	Version      string
+	Tricks       string
+	Entry        string
+	Description  string
+	Dependencies []Dependency
+	Path         string
+}
+
+// ParseInfo parses tricks.info content. Each line is a key and a
+// quoted value, except needs lines (see Dependency). Blank lines
+// and -- comments are skipped; CRLF is tolerated.
+func ParseInfo(path string, content []byte) (*Info, error) {
+	info := &Info{Path: path}
+	seen := map[string]bool{}
+	seenDep := map[string]bool{}
+	for index, raw := range strings.Split(string(content), "\n") {
+		line := strings.TrimSpace(strings.TrimRight(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "--") {
+			continue
+		}
+		key, rest, found := strings.Cut(line, " ")
+		rest = strings.TrimSpace(rest)
+		if !found || rest == "" {
+			return nil, diag.New(path, string(content), index+1, 1,
+				fmt.Sprintf("This tricks.info line does not say a value: %s", line),
+				"Write each line as a key and a quoted value, like: name \"my-app\"")
+		}
+		if key == "needs" {
+			dep, err := parseNeeds(rest)
+			if err != nil {
+				return nil, diag.New(path, string(content), index+1, 1,
+					err.Error(),
+					"Write a dependency like: needs greet \"1.0.0\" from \"owner/greet\"")
+			}
+			if seenDep[dep.Name] {
+				return nil, diag.New(path, string(content), index+1, 1,
+					fmt.Sprintf("tricks.info needs %s twice.", dep.Name),
+					"Keep one needs line for each library.")
+			}
+			seenDep[dep.Name] = true
+			info.Dependencies = append(info.Dependencies, dep)
+			continue
+		}
+		value := rest
+		if strings.HasPrefix(rest, "\"") {
+			unquoted, err := strconv.Unquote(rest)
+			if err != nil {
+				return nil, diag.New(path, string(content), index+1, len(key)+2,
+					"This value's quotes do not close properly.",
+					"Write the value in double quotes, like: name \"my-app\"")
+			}
+			value = unquoted
+		}
+		if seen[key] {
+			return nil, diag.New(path, string(content), index+1, 1,
+				fmt.Sprintf("tricks.info says %s twice.", key),
+				"Keep one line for each key: name, version, tricks, entry, description.")
+		}
+		seen[key] = true
+		switch key {
+		case "name":
+			info.Name = value
+		case "version":
+			info.Version = value
+		case "tricks":
+			info.Tricks = value
+		case "entry":
+			info.Entry = value
+		case "description":
+			info.Description = value
+		default:
+			return nil, diag.New(path, string(content), index+1, 1,
+				fmt.Sprintf("I don't know the tricks.info key %q.", key),
+				"The keys are name, version, tricks, entry, description and needs, like: entry \"main.trx\"")
+		}
+	}
+	if info.Entry != "" {
+		if filepath.IsAbs(info.Entry) || !strings.HasSuffix(info.Entry, ".trx") ||
+			strings.Contains(info.Entry, "..") {
+			return nil, diag.New(path, string(content), 1, 1,
+				fmt.Sprintf("The entry %q is not a .trx file in this project.", info.Entry),
+				"Name the entry file in this folder, like: entry \"main.trx\"")
+		}
+	}
+	return info, nil
+}
+
+// parseNeeds parses the part after "needs": name "constraint"
+// with an optional from "source".
+func parseNeeds(rest string) (Dependency, error) {
+	fields, err := splitQuoted(rest)
+	if err != nil {
+		return Dependency{}, err
+	}
+	if len(fields) != 2 && len(fields) != 4 {
+		return Dependency{}, fmt.Errorf("This needs line is not complete: needs %s", rest)
+	}
+	dep := Dependency{Name: fields[0], Constraint: fields[1]}
+	if !ValidLibName(dep.Name) {
+		return Dependency{}, fmt.Errorf("%q is not a library name Tiki can use.", dep.Name)
+	}
+	if dep.Constraint != "" {
+		if _, err := ParseConstraint(dep.Constraint); err != nil {
+			return Dependency{}, err
+		}
+	}
+	if len(fields) == 4 {
+		if fields[2] != "from" {
+			return Dependency{}, fmt.Errorf("This needs line says %q where from belongs.", fields[2])
+		}
+		dep.Source = fields[3]
+	}
+	return dep, nil
+}
+
+// splitQuoted splits a line on spaces, keeping quoted values as
+// one unquoted field.
+func splitQuoted(line string) ([]string, error) {
+	var fields []string
+	rest := strings.TrimSpace(line)
+	for rest != "" {
+		if rest[0] == '"' {
+			end := 1
+			for end < len(rest) && rest[end] != '"' {
+				if rest[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(rest) {
+				return nil, fmt.Errorf("This value's quotes do not close properly: %s", line)
+			}
+			value, err := strconv.Unquote(rest[:end+1])
+			if err != nil {
+				return nil, fmt.Errorf("This value's quotes do not close properly: %s", line)
+			}
+			fields = append(fields, value)
+			rest = strings.TrimSpace(rest[end+1:])
+			continue
+		}
+		field, tail, _ := strings.Cut(rest, " ")
+		fields = append(fields, field)
+		rest = strings.TrimSpace(tail)
+	}
+	return fields, nil
+}
+
+// ReadInfo reads dir/tricks.info. A missing file is (nil, nil).
+func ReadInfo(dir string) (*Info, error) {
+	path := filepath.Join(dir, "tricks.info")
+	content, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Oops — I could not read %q: %w", path, err)
+	}
+	return ParseInfo(path, content)
+}
+
+// Version is a semantic version x.y.z.
+type Version struct{ Major, Minor, Patch int }
+
+func (v Version) String() string {
+	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
+}
+
+// Compare orders versions: -1, 0 or 1.
+func (v Version) Compare(other Version) int {
+	if v.Major != other.Major {
+		return compareInt(v.Major, other.Major)
+	}
+	if v.Minor != other.Minor {
+		return compareInt(v.Minor, other.Minor)
+	}
+	return compareInt(v.Patch, other.Patch)
+}
+
+func compareInt(a, b int) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+// ParseVersion parses "1.2.3" (a leading v is allowed).
+func ParseVersion(text string) (Version, error) {
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(text), "v"), ".")
+	if len(parts) != 3 {
+		return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
+	}
+	var numbers [3]int
+	for i, part := range parts {
+		number, err := strconv.Atoi(part)
+		if err != nil || number < 0 || strconv.Itoa(number) != part {
+			return Version{}, fmt.Errorf("%q is not a version like 1.2.0.", text)
+		}
+		numbers[i] = number
+	}
+	return Version{numbers[0], numbers[1], numbers[2]}, nil
+}
+
+// Constraint is an exact version or a caret range: ^1.2 means
+// >=1.2.0 and <2.0.0; ^0.2 means >=0.2.0 and <0.3.0.
+type Constraint struct {
+	Text  string
+	Exact *Version
+	Low   Version // caret lower bound, inclusive
+	High  Version // caret upper bound, exclusive
+}
+
+// ParseConstraint parses "1.2.0", "^1.2" or "^1.2.3".
+func ParseConstraint(text string) (Constraint, error) {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "^") {
+		body := strings.TrimPrefix(text, "^")
+		parts := strings.Split(body, ".")
+		if len(parts) == 2 {
+			body += ".0"
+		}
+		low, err := ParseVersion(body)
+		if err != nil {
+			return Constraint{}, fmt.Errorf("%q is not a version range like ^1.2.", text)
+		}
+		high := Version{low.Major + 1, 0, 0}
+		if low.Major == 0 {
+			high = Version{0, low.Minor + 1, 0}
+		}
+		return Constraint{Text: text, Low: low, High: high}, nil
+	}
+	exact, err := ParseVersion(text)
+	if err != nil {
+		return Constraint{}, err
+	}
+	return Constraint{Text: text, Exact: &exact}, nil
+}
+
+// Allows reports whether version satisfies the constraint. An
+// empty constraint allows everything.
+func (c Constraint) Allows(version Version) bool {
+	if c.Exact != nil {
+		return version.Compare(*c.Exact) == 0
+	}
+	if c.Text == "" {
+		return true
+	}
+	return version.Compare(c.Low) >= 0 && version.Compare(c.High) < 0
+}
+
+// AllowsText is Allows for a version string; an unparsable
+// version is never allowed.
+func AllowsText(constraint, version string) bool {
+	if strings.TrimSpace(constraint) == "" {
+		return true
+	}
+	parsedConstraint, err := ParseConstraint(constraint)
+	if err != nil {
+		return false
+	}
+	parsedVersion, err := ParseVersion(version)
+	if err != nil {
+		return false
+	}
+	return parsedConstraint.Allows(parsedVersion)
+}

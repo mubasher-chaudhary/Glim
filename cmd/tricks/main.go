@@ -13,13 +13,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/mubasher-chaudhary/Tricks/internal/lsp"
 	"github.com/mubasher-chaudhary/Tricks/internal/runner"
+	"github.com/mubasher-chaudhary/Tricks/internal/tiki"
 	"github.com/mubasher-chaudhary/Tricks/internal/version"
 )
 
 func main() {
+	// The same binary is installed as tiki.exe beside tricks.exe:
+	// invoked as "tiki", it is the package manager directly, so
+	// `tiki install web` works exactly like pip.
+	if name := strings.ToLower(filepath.Base(os.Args[0])); name == "tiki" || name == "tiki.exe" {
+		os.Exit(tikiCommand(os.Args[1:]))
+	}
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -55,6 +64,8 @@ func run(args []string) int {
 	case "doctor":
 		runner.Doctor(os.Stdout)
 		return 0
+	case "tiki":
+		return tikiCommand(args[1:])
 	case "lsp":
 		return lsp.NewServer(os.Stdin, os.Stdout).Serve()
 	default:
@@ -242,6 +253,10 @@ Usage:
   tricks build [target]    Compile a standalone program into build/
   tricks test [folder]     Run every *_test.trx file in a folder
   tricks format [target]   Format .trx files in place (--check only reports)
+  tricks tiki install [lib...]  Install libraries (no lib: from tricks.lock)
+  tricks tiki list         List installed libraries
+  tricks tiki remove <lib> Remove an installed library
+  tricks tiki info <lib>   Show what a library is
   tricks lsp               Run the language server (for editors)
   tricks upgrade           Download and install the newest Tricks (--check only reports)
   tricks doctor            Check your Tricks install (version, Go, PATH, cache)
@@ -263,4 +278,67 @@ background, together, channels). Editor tools arrived in Phase 6: tricks format,
 the VS Code extension, so errors appear while typing.
 Phase 7 adds tricks upgrade, tricks doctor and the docs site.
 `, version.Version)
+}
+
+// tikiCommand implements tricks tiki install/list/remove/info.
+// The standalone tiki command (installed beside tricks) is this
+// same tool; see docs/tiki.md.
+func tikiCommand(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "Oops — tricks tiki needs a command: install, list, remove or info.")
+		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki install greet")
+		return 1
+	}
+	opts := tiki.Options{}
+	switch args[0] {
+	case "install":
+		if _, err := tiki.Install(opts, args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	case "list":
+		entries, err := tiki.List(opts)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if len(entries) == 0 {
+			fmt.Println("No libraries installed in this project yet.")
+			fmt.Println("Fix: add one with tricks tiki install <name>, like: tricks tiki install greet")
+			return 0
+		}
+		for _, entry := range entries {
+			fmt.Printf("%s %s (from %s)\n", entry.Name, entry.Version, entry.Source)
+		}
+		return 0
+	case "remove":
+		if len(args) != 2 {
+			fmt.Fprintln(os.Stderr, "Oops — tricks tiki remove needs one library name.")
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki remove greet")
+			return 1
+		}
+		if err := tiki.Remove(opts, args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	case "info":
+		if len(args) != 2 {
+			fmt.Fprintln(os.Stderr, "Oops — tricks tiki info needs one library name.")
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki info greet")
+			return 1
+		}
+		text, err := tiki.Describe(opts, args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Print(text)
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "Oops — I don't know the tiki command %q yet.\n", args[0])
+		fmt.Fprintln(os.Stderr, "Fix: the tiki commands are install, list, remove and info, like: tricks tiki install greet")
+		return 1
+	}
 }

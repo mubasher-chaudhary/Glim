@@ -13,6 +13,7 @@ import (
 	"github.com/mubasher-chaudhary/Tricks/internal/checker"
 	"github.com/mubasher-chaudhary/Tricks/internal/diag"
 	"github.com/mubasher-chaudhary/Tricks/internal/parser"
+	"github.com/mubasher-chaudhary/Tricks/internal/tiki"
 )
 
 type position struct {
@@ -141,6 +142,65 @@ func (s *Server) checkProject(changed *document) *checkResult {
 		paths = append(paths, siblings...)
 	}
 
+	// Installed Tiki libraries join the program like sibling
+	// files: use <lib> at the top of a project file pulls in the
+	// library's declaration files from tiki_libs. A missing
+	// library is reported on the use line.
+	libNames := map[string]bool{}
+	{
+		builtin := map[string]bool{"web": true, "files": true, "json": true,
+			"http": true, "time": true, "math": true, "env": true,
+			"text": true, "go": true}
+		seenPaths := map[string]bool{}
+		for _, path := range paths {
+			seenPaths[path] = true
+		}
+		queue := append([]string(nil), paths...)
+		for len(queue) > 0 {
+			path := queue[0]
+			queue = queue[1:]
+			text, ok := read(path)
+			if !ok {
+				continue
+			}
+			for index, raw := range strings.Split(text, "\n") {
+				line := strings.TrimSpace(strings.TrimRight(raw, "\r"))
+				if line == "" || strings.HasPrefix(line, "--") {
+					continue
+				}
+				fields := strings.Fields(line)
+				if len(fields) < 2 || fields[0] != "use" {
+					break
+				}
+				name := fields[1]
+				if builtin[name] || libNames[name] {
+					continue
+				}
+				_, _, libFiles, libErr := tiki.InstalledLib(dir, name)
+				if libErr != nil {
+					result := &checkResult{dir: dir, entryPath: entryPath, diags: map[string][]diagnostic{}}
+					result.files = append(result.files, fileSource{path, text})
+					if libErr.Error() == "missing" {
+						result.addError(diag.New(path, text, index+1, 1,
+							fmt.Sprintf("This program uses the library %s, but it is not installed in this project.", name),
+							fmt.Sprintf("Install it with: tricks tiki install %s", name)), path, text)
+					} else {
+						result.addError(libErr, path, text)
+					}
+					return result
+				}
+				libNames[name] = true
+				for _, libFile := range libFiles {
+					if !seenPaths[libFile] {
+						seenPaths[libFile] = true
+						paths = append(paths, libFile)
+						queue = append(queue, libFile)
+					}
+				}
+			}
+		}
+	}
+
 	result := &checkResult{dir: dir, entryPath: entryPath, diags: map[string][]diagnostic{}}
 	known := &parser.KnownDeclarations{}
 	for _, path := range paths {
@@ -185,7 +245,12 @@ func (s *Server) checkProject(changed *document) *checkResult {
 	}
 	result.known = known
 	result.program = parser.JoinPrograms(programs[0], programs[1:])
-	info, err := checker.Check(entryPath, result.files[0].text, result.program)
+	libList := make([]string, 0, len(libNames))
+	for name := range libNames {
+		libList = append(libList, name)
+	}
+	sort.Strings(libList)
+	info, err := checker.CheckWithLibs(entryPath, result.files[0].text, result.program, libList)
 	if err != nil {
 		// The error names its own file; find that file's text.
 		file, text := entryPath, result.files[0].text

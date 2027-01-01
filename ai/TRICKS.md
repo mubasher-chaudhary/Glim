@@ -687,7 +687,45 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 - Inventing `use database`, `use tui`, `command "add"` -> these do
   not exist yet; say so and use the documented patterns.
 
-## 20. Links
+## 21. Tiki — libraries and the package manager
+
+Tiki installs pure-Tricks libraries into a project. Commands
+(the standalone `tiki` command is the same tool):
+
+```text
+tricks tiki install greet          bundled/cache/needs source
+tricks tiki install greet@1.2.0    exact version (greet@^1.2 also works)
+tricks tiki install owner/greet    GitHub repo (optional @version = tag)
+tricks tiki install ../libs/greet  local folder
+tricks tiki install                reproduce from tricks.lock
+tricks tiki list
+tricks tiki remove greet
+tricks tiki info greet
+```
+
+Using a library: `use greet` at the top of a file loads its
+tasks, groups, methods and keep constants into scope, like a
+sibling file. No namespace prefix: a name collision with the
+project is a compile error naming both files. Reserved
+built-in names (web, files, json, http, time, math, env, text,
+go) can never be libraries.
+
+Project files: dependencies are `needs` lines in tricks.info
+(`needs greet "1.0.0"`, optionally `from "owner/greet"`);
+`tricks.lock` pins exact version, source and SHA-256 checksum;
+installed code lives in `tiki_libs/<name>/`. No silent
+upgrades: a locked version stays until an explicit version is
+asked for. A checksum mismatch is a hard error. If a used
+library is not installed, the error says to run
+`tricks tiki install <name>` — do that, never invent the
+library's API. A library folder holds tricks.info (name,
+semver version, entry, description), its entry .trx with
+declarations only, README.md and docs/. Installing never runs
+code and rejects executables. There is no central registry yet
+and no native libraries yet: `use tui` / `use cli` still do not
+exist. Full design: docs/tiki.md.
+
+## 22. Links
 
 - Repository: https://github.com/mubasher-chaudhary/Tricks
 - Website and docs: https://tricks-lang.vercel.app
