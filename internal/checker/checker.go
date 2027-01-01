@@ -25,6 +25,7 @@ package checker
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mubasher-chaudhary/Tricks/internal/diag"
@@ -936,7 +937,7 @@ func (c *checker) lookupTarget(name string, line, column int, s *scope) (*symbol
 
 func (c *checker) unknownVariable(name string, line, column int, s *scope) error {
 	fix := fmt.Sprintf("Create it first on an earlier line, like: %s = 16", name)
-	if suggestion := closestName(name, s.visibleNames()); suggestion != "" {
+	if suggestion := closestName(name, s.visibleNames()); suggestion != "" && suggestion != name {
 		fix = fmt.Sprintf("Did you mean %q? Check the spelling, or create %q first on an earlier line.", suggestion, name)
 	}
 	return c.errorAt(line, column,
@@ -1148,6 +1149,13 @@ func (c *checker) record(expr parser.Expression, result exprResult) exprResult {
 func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error) {
 	switch e := expr.(type) {
 	case *parser.NumberLiteral:
+		if !e.IsDecimal {
+			if _, err := strconv.ParseInt(e.Literal, 10, 64); err != nil {
+				return exprResult{}, c.errorExpr(expr,
+					"This whole number is too large for Tricks to hold exactly.",
+					"Use a smaller whole number (up to 9223372036854775807), or a decimal like 9999999999999999999999.5 if an approximate value is fine.")
+			}
+		}
 		if e.IsDecimal {
 			return c.record(expr, exprResult{typ: simple(Decimal), plainNumber: true}), nil
 		}
@@ -1322,6 +1330,12 @@ func (c *checker) checkComparable(left, right exprResult, at parser.Expression) 
 		return c.errorExpr(at,
 			fmt.Sprintf("These cannot be compared: %s with %s.", left.typ, right.typ),
 			"Compare values of the same type, like text with text or a number with a number.")
+	}
+	if left.typ.Kind == List || left.typ.Kind == Map || left.typ.Kind == Channel ||
+		right.typ.Kind == List || right.typ.Kind == Map || right.typ.Kind == Channel {
+		return c.errorExpr(at,
+			fmt.Sprintf("These cannot be compared with =: %s with %s. Lists and maps have no single equal value.", left.typ, right.typ),
+			"Compare their length, or one item at a time, like: tasks.length = 3")
 	}
 	if left.typ.isNumeric() && right.typ.isNumeric() {
 		if left.typ.Kind == right.typ.Kind {

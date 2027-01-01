@@ -20,7 +20,7 @@ Every valid Tricks program should be short and easy to read out loud — while r
 4. **Inferred types with optional clarity:** Write type words only when you want them.
 5. **Friendly errors, Go performance:** Errors point to the `.trx` line in plain English.
 
-**One canonical way:** each idea has one short form. The older v1 phrases still compile, and `tricks format` rewrites them to the short form.
+**One canonical way:** each idea has one short form. The formal grammar — lexical rules, EBNF, operator precedence, the exact shapes of English-like phrases, and the forms that are deliberately rejected — lives in [`docs/grammar.md`](grammar.md). Where this spec and the grammar disagree, the grammar and the compiler win.
 
 ### Allowed Punctuation
 
@@ -40,19 +40,16 @@ Every valid Tricks program should be short and easy to read out loud — while r
 
 - **File extension:** `.trx` (e.g., `main.trx`, `users.trx`).
 - **Encoding:** UTF-8.
-- **Indentation:** 4 spaces per nesting level. Tabs are converted or rejected with a helpful message suggesting 4 spaces.
+- **Indentation:** 4 spaces per nesting level. Tabs are rejected with a helpful message suggesting 4 spaces.
 - **Case sensitivity:** Names are case-sensitive, so `Title` and `title` are different. Group names and their fields start with a **capital** letter (`Todo`, `Title`). Variables, tasks, and keywords start with a **small** letter (`title`, `greet`, `if`). The compiler reports a name that breaks this rule. Built-in properties such as `length` and `last` stay small.
-- **Comments:**
-  - Single-line comment: starts with `--` (`note:` also accepted).
-  - Multi-line comment: wrapped between `start note` and `end note`.
+- **Comments:** a comment starts with `--` and runs to the end of
+  the line. There are no multi-line comments. Because `--` always
+  starts a comment, `5--3` reads as `5` plus a comment; write
+  `5 - -3` for double negation.
 
 ```tricks
--- This is a single-line comment
-
-start note
-    This is a longer explanation
-    across multiple lines.
-end note
+-- This is a comment
+age = 16  -- trailing comments work too
 ```
 
 ### Basic Values (Literals)
@@ -112,7 +109,7 @@ say "Nice to meet you, [user_name]"
 
 | Kind | Tricks |
 | :--- | :--- |
-| Math | `+` `-` `*` `/`, `a mod b`, `2 to the power of 8` |
+| Math | `+` `-` `*` `/`, `a mod b` (there is no power operator) |
 | Compare | `=` `!=` `>` `<` `>=` `<=` |
 | Logic | `and` `or` `not` |
 | Checks | `x is empty`, `x is not empty`, `list contains x` |
@@ -121,6 +118,26 @@ say "Nice to meet you, [user_name]"
 if age >= 18 and active
     say "Access granted"
 ```
+
+Operator precedence, tightest first (full rules in
+[`docs/grammar.md`](grammar.md) section 3):
+
+| Level | Operators |
+| :--- | :--- |
+| 1 | `[index]`, `.field`, `.method`, call inputs |
+| 2 | unary `-` |
+| 3 | `*` `/` `mod` |
+| 4 | `+` `-` |
+| 5 | `=` `!=` `>` `<` `>=` `<=` `contains` `is [not] empty` |
+| 6 | `not` (looser than comparison: `not age = 16` is `not (age = 16)`) |
+| 7 | `and` |
+| 8 | `or` |
+| 9 | `or else` |
+
+Comparisons do not chain: `1 < 2 < 3` and `x = y = z` are errors;
+write `if 1 < x and x < 3`. The `=` sign assigns only at the start
+of a statement (or pairs a map key with its value); everywhere
+else it compares, so `if x = 5` never assigns.
 
 ---
 
@@ -908,3 +925,20 @@ command is `tricks`, source files end in `.trx`, the project file is
 The syntax in this spec is unchanged. Tricks is positioned as a
 human-first, CLI-first language for building CLI apps, compiling to
 native programs with Go under the hood.
+
+## 15. Strictness phase (formal grammar)
+
+Tricks reads naturally, but behaves precisely: one meaning per
+expression, explicit over implicit, predictable grammar, useful
+errors, consistency. The normative grammar is
+[`docs/grammar.md`](grammar.md) — lexical rules, complete EBNF,
+precedence and associativity, the three roles of `=`, the exact
+shapes of English-like phrases with their rejected variations, the
+type rules, and the write-error/run-failure model. Conformance
+tests pinning these rules live in
+`internal/parser/conformance_test.go`,
+`internal/checker/conformance_test.go` and
+`internal/codegen/conformance_test.go`. Notable strictness rules:
+comparisons cannot chain, lists and maps cannot be compared with
+`=`, whole-number literals beyond the 64-bit range are compile
+errors, and keywords are lower-case only and cannot be names.

@@ -651,6 +651,13 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 	}
 
 	name := p.advance() // the name
+	if isCapitalName(name.Literal) && !p.knownGroups[name.Literal] {
+		if lower := lowerWord(name.Literal); lower != name.Literal && isKeywordWord(lower) {
+			return nil, p.errorAt(name,
+				"Tricks words are written with small letters, so "+name.Literal+" is not understood here.",
+				"Write it with small letters, like: "+lower)
+		}
+	}
 	switch p.current().Type {
 	case lexer.Assign:
 		return p.parseAssignment(name, name, false, "", nil)
@@ -936,6 +943,11 @@ func (p *parser) parseFor() (Statement, error) {
 
 func (p *parser) parseAddSubtractRemove() (Statement, error) {
 	verb := p.advance()
+	if p.current().Type == lexer.Assign {
+		return nil, p.errorAt(verb,
+			verb.Literal+" is a built-in word, so it cannot be a variable name.",
+			"Choose a different name, like: total = 5. The word "+verb.Literal+" starts an instruction, like: "+verb.Literal+" 5 to total")
+	}
 	value, err := p.parseExpression()
 	if err != nil {
 		return nil, err
@@ -1036,6 +1048,11 @@ func (p *parser) parseExpr(minPrec int, allowEquals bool) (Expression, error) {
 			continue
 		}
 		if p.current().Type == lexer.Is && 4 >= minPrec {
+			if isComparison(left) {
+				return nil, p.errorAt(p.current(),
+					"Comparisons cannot be chained together like this.",
+					"Compare one pair at a time and join them with and, like: if 1 < x and x < 3")
+			}
 			isTok := p.advance()
 			negated := false
 			if p.current().Type == lexer.Not {
@@ -1055,6 +1072,11 @@ func (p *parser) parseExpr(minPrec int, allowEquals bool) (Expression, error) {
 		if !ok || prec < minPrec {
 			return left, nil
 		}
+		if prec == 4 && isComparison(left) {
+			return nil, p.errorAt(p.current(),
+				"Comparisons cannot be chained together like this.",
+				"Compare one pair at a time and join them with and, like: if 1 < x and x < 3")
+		}
 		opTok := p.advance()
 		right, err := p.parseExpr(prec+1, true)
 		if err != nil {
@@ -1062,6 +1084,21 @@ func (p *parser) parseExpr(minPrec int, allowEquals bool) (Expression, error) {
 		}
 		left = &Binary{Op: op, Left: left, Right: right, Line: opTok.Line, Column: opTok.Column}
 	}
+}
+
+// isComparison reports whether an expression already is a
+// comparison, so a second comparison operator would chain.
+func isComparison(expr Expression) bool {
+	switch e := expr.(type) {
+	case *IsEmpty:
+		return true
+	case *Binary:
+		switch e.Op {
+		case "=", "!=", ">", "<", ">=", "<=", "contains":
+			return true
+		}
+	}
+	return false
 }
 
 func (p *parser) parseUnary() (Expression, error) {
@@ -1363,6 +1400,11 @@ func (p *parser) parseStringLiteral(tok lexer.Token) (Expression, error) {
 			groupFields:   p.groupFields,
 			taskHasInputs: p.taskHasInputs, methodHasInputs: p.methodHasInputs,
 		}
+		if len(part.Tokens) == 1 { // only EOF: "[]"
+			return nil, p.errorAt(lexer.Token{Line: part.Line, Column: part.Column},
+				"These brackets in the text are empty, so there is no value to put here.",
+				"Put a value inside, like \"Hello [name]\", or write \\[ for a literal bracket.")
+		}
 		value, err := sub.parseExpression()
 		if err != nil {
 			return nil, err
@@ -1375,6 +1417,30 @@ func (p *parser) parseStringLiteral(tok lexer.Token) (Expression, error) {
 		literal.Parts = append(literal.Parts, StringPart{Value: value})
 	}
 	return literal, nil
+}
+
+// lowerWord lower-cases ASCII letters in a word.
+func lowerWord(word string) string {
+	out := []byte(word)
+	for i, c := range out {
+		if c >= 'A' && c <= 'Z' {
+			out[i] = c + ('a' - 'A')
+		}
+	}
+	return string(out)
+}
+
+// isKeywordWord reports whether a small-letter word is a keyword.
+func isKeywordWord(word string) bool {
+	switch word {
+	case "say", "yes", "no", "true", "false", "if", "else", "then",
+		"check", "when", "repeat", "for", "in", "to", "while", "stop",
+		"skip", "add", "subtract", "remove", "from", "keep", "as", "of",
+		"and", "or", "not", "is", "empty", "contains", "mod", "nothing",
+		"give", "fail", "try", "catch", "use", "ask", "expect", "returns":
+		return true
+	}
+	return false
 }
 
 // describe names a token for error messages.

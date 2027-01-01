@@ -249,7 +249,7 @@ func (g *generator) useHelper(name string) {
 	case "tricksFirstErr", "tricksLastErr", "tricksDivide", "tricksMod":
 		g.needsErrors = true
 		g.needsFmt = true
-	case "tricksYesNo":
+	case "tricksYesNo", "tricksRemove", "tricksContains", "tricksHasKey":
 		// No imports needed.
 	case "tricksReadFile", "tricksWriteFile", "tricksAppendFile",
 		"tricksDeleteFile", "tricksFileExists", "tricksGetSetting":
