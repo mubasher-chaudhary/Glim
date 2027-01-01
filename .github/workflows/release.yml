@@ -116,50 +116,29 @@ jobs:
         env:
           TRICKS_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $notes = @'
-          Tricks __VERSION__ — Write it like you say it.
+          # Release notes come from this version's CHANGELOG section,
+          # so every tag describes its own changes. A version with no
+          # changelog entry fails the release instead of publishing
+          # generic notes.
+          $version = $env:TRICKS_VERSION
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## v" + [regex]::Escape($version) + "\b.*?(?=^## v|\z)"
+          $match = [regex]::Match($changelog, $pattern)
+          if (-not $match.Success) {
+            throw "CHANGELOG.md has no section for v$version. Add one before releasing."
+          }
+          $section = $match.Value.Trim()
+          $footer = @"
 
-          Phase 1+2: Windows installer, `tricks -v` / `tricks --version`, and the first `tricks run` (say, variables and math).
+          ## Install
 
-          ## Test on Windows
-
-          1. Download `tricks-setup-__VERSION__-windows-amd64.exe` below and run it.
-             Tricks installs per-user (no admin needed) and adds itself to your PATH.
-             If Go is not installed yet, the installer downloads it for you.
-          2. Open a **new** terminal and check:
-
-             ```powershell
-             tricks -v
-             tricks --version
-             ```
-
-             Both should print `tricks __VERSION__`.
-          3. Create a file named `main.trx` with exactly this:
-
-             ```tricks
-             name = "Mubashir"
-             age = 16
-             say "Hello [name], next year you will be [age + 1]"
-             ```
-          4. Run it twice:
-
-             ```powershell
-             tricks run main.trx
-             tricks run main.trx
-             ```
-
-             Expected output both times:
-
-             ```text
-             Hello Mubashir, next year you will be 17
-             ```
-
-             The first run compiles the program; the second reuses the cached
-             compiled program and should feel instant. Set `TRICKS_TIMING=1` to see
-             the timings.
-          '@
-          $notes = $notes -replace '__VERSION__', $env:TRICKS_VERSION
-          $notes | Set-Content dist\RELEASE_NOTES.md -Encoding utf8
+          Download ``tricks-setup-$version-windows-amd64.exe`` below and run it.
+          Tricks installs per-user (no admin needed) and adds itself to your PATH.
+          If Go is not installed yet, the installer downloads it for you.
+          Open a **new** terminal and check ``tricks -v`` prints ``tricks $version``.
+          "@
+          ($section + $footer) | Set-Content dist\RELEASE_NOTES.md -Encoding utf8
+          Get-Content dist\RELEASE_NOTES.md
 
       - name: Publish prerelease
         shell: pwsh
