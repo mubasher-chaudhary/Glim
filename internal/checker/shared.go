@@ -659,14 +659,14 @@ func collectBoundVars(components []*parser.ComponentStatement, out map[string]bo
 	}
 }
 
-// markGetterComponents records which list, table and progress
+// markGetterComponents records which getter components
 // components must lock in their generated getter: the ones
 // whose value touches a variable concurrent work also touches,
 // so a background update cannot race the screen reading it.
 func (w *walker) markGetterComponents(components []*parser.ComponentStatement, concurrentShared map[string]bool) {
 	for _, component := range components {
 		switch component.Kind {
-		case "list", "table", "progress":
+		case "list", "table", "progress", "title", "text", "footer", "status", "badge", "choose", "checkboxes", "log":
 			touches := newTouchSet()
 			inside := map[string]bool{}
 			expr := component.Value

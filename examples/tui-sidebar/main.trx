@@ -2,9 +2,9 @@ use tui
 
 screen
     row
-        box "" width 25 height full bg gray no border
+        box "" width 25 height full bg #171717 no border
             text ""
-        box "" width 75 height full bg black no border
+        box "" width 75 height full bg #000000 no border
             text ""
 
 start screen

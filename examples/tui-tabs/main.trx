@@ -1,0 +1,33 @@
+-- Tabs dashboard: left/right switch tabs when tabs are focused,
+-- choose a colour, tick options, watch the log.
+-- Install once: tiki install tui
+use tui
+
+colours = ["red", "green", "blue"]
+colour = "green"
+options = ["wifi", "bluetooth", "dark mode"]
+picked = [] of text
+lines = ["boot ok", "wifi connected", "sync done"]
+show_about = no
+
+screen "Settings"
+    theme dark
+    title "Settings" in cyan bold
+    tabs
+        tab "General"
+            choose colours into colour
+            checkboxes options into picked
+        tab "Logs"
+            log lines
+        tab "About"
+            box "About" padding 1 border rounded in #ff8800
+                text "Built with Tricks TUI"
+                badge "v0.10.0" in magenta
+    modal "About this app" when show_about
+        text "Press esc to close"
+    footer "left/right tabs - space toggle - ? help - q quit"
+
+on key "a"
+    show_about = yes
+
+start screen

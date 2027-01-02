@@ -92,6 +92,10 @@ func tokenize(line string) []token {
 		case c == '-' && i+1 < len(line) && line[i+1] == '-':
 			toks = append(toks, token{text: strings.TrimRight(line[i:], " \t"), kind: 'c'})
 			i = len(line)
+		case c == '#' && i+7 <= len(line) && isHexColor(line[i:i+7]):
+			// A hex colour (#171717) is one word token.
+			toks = append(toks, token{text: line[i : i+7], kind: 'w'})
+			i += 7
 		case c == '"':
 			j := scanString(line, i)
 			toks = append(toks, token{text: line[i:j], kind: 's'})
@@ -187,6 +191,10 @@ var valueKeywords = map[string]bool{
 	"box": true, "list": true, "input": true, "confirm": true,
 	"table": true, "progress": true, "spinner": true,
 	"footer": true, "status": true, "into": true, "value": true,
+	"choose": true, "checkboxes": true, "textarea": true, "tab": true,
+	"modal": true, "toast": true, "form": true, "log": true,
+	"badge": true, "theme": true, "spacer": true, "divider": true,
+	"align": true, "border": true, "padding": true, "margin": true,
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
@@ -264,4 +272,16 @@ func isTypeWord(s string) bool {
 		return true
 	}
 	return false
+}
+
+func isHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }

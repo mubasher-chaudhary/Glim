@@ -90,6 +90,9 @@ const (
 	Ask     // ask
 	Expect  // expect
 	Returns // returns
+
+	// TUI hex colours: #ff8800, exactly six hex digits.
+	Color // a hex colour, e.g. #ff8800
 )
 
 // String returns a short human name for the token type, for errors.
@@ -149,6 +152,8 @@ func (t Type) String() string {
 		return ","
 	case Dot:
 		return "."
+	case Color:
+		return "a hex colour like #ff8800"
 	}
 	if name, ok := keywordNames[t]; ok {
 		return name
@@ -390,6 +395,8 @@ scan:
 		return l.scanNumber(line, column)
 	case r == '"':
 		return l.scanString(line, column)
+	case r == '#':
+		return l.scanColor(line, column)
 	}
 
 	// Two-character comparison symbols.
@@ -462,6 +469,33 @@ func (l *lexer) scanNumber(line, column int) (Token, error) {
 		}
 	}
 	return Token{Type: typ, Literal: string(l.runes[start:l.pos]), Line: line, Column: column}, nil
+}
+
+// scanColor scans a hex colour: # followed by exactly six hex
+// digits, like #ff8800 or #171717. Hex colours are TUI style
+// values (text "hello" in #ff8800, box "Panel" bg #171717);
+// anywhere else the parser rejects the token in plain words.
+// A # that is not exactly that shape keeps the friendly error:
+// Tricks notes are -- comments, not # comments.
+func (l *lexer) scanColor(line, column int) (Token, error) {
+	start := l.pos
+	l.advance() // #
+	digits := 0
+	for isHexDigit(l.peek()) {
+		l.advance()
+		digits++
+	}
+	next := l.peek()
+	if digits != 6 || unicode.IsLetter(next) || unicode.IsDigit(next) || next == '_' {
+		return Token{}, l.errorAt(line, column,
+			"# starts a hex colour, but this is not one: a hex colour is # followed by exactly 6 hex digits (0-9 and a-f).",
+			"Write it like: text \"hello\" in #ff8800, or box \"Panel\" bg #171717. Named colours work too (in red, bg blue), and a note is a -- comment, not a # comment.")
+	}
+	return Token{Type: Color, Literal: string(l.runes[start:l.pos]), Line: line, Column: column}, nil
+}
+
+func isHexDigit(r rune) bool {
+	return ('0' <= r && r <= '9') || ('a' <= r && r <= 'f') || ('A' <= r && r <= 'F')
 }
 
 // scanString scans a double-quoted text literal. Inside it, [expr]

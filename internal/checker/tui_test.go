@@ -273,3 +273,153 @@ func TestCheckTUIBorderlessSidebar(t *testing.T) {
 		checkErr(t, tc.source, tc.want)
 	}
 }
+
+// The new components check in their exact shapes: theme first,
+// live text, choose/checkboxes/textarea, tabs/tab, form fields,
+// modal/toast at the top of the screen, log, divider, spacer,
+// badge, hex colours, and the full box tail.
+func TestCheckTUINewComponents(t *testing.T) {
+	checkInfo(t, `use tui
+
+colours = ["red", "blue"]
+toppings = ["cheese"]
+picked = ""
+chosen = [] of text
+notes = ""
+name = ""
+agreed = no
+message = ""
+show_modal = no
+messages = [] of text
+greeting = "hello"
+count = 3
+
+screen "App"
+    theme dark
+    title greeting align center in #ff8800 bold
+    text "Count: [count]" align center
+    badge "NEW" align right in green
+    badge greeting in #00aa88
+    divider
+    divider in gray
+    spacer
+    spacer 20
+    choose colours into picked
+    checkboxes toppings into chosen
+    textarea "Write your notes" into notes
+    log messages
+    tabs
+        tab "Home"
+            text "Welcome"
+            choose colours into picked
+        tab "Settings"
+            text "Options"
+    form "Sign up"
+        input "Your name" into name
+        textarea "About you" into notes
+        confirm "Agree?" into agreed
+    box "Stats" width 50 height 10 padding 0 margin 10 align center border rounded in cyan bg #171717
+        text "3 items"
+    box "Plain" padding 2 border double
+        text "x"
+    box "" margin 1 bg gray no border
+        text "x"
+    modal "Delete all?" when show_modal
+        text "This cannot be undone."
+        confirm "Really delete?" into agreed
+    toast message
+    footer "q quit" align left
+    status greeting align center in #ff8800
+
+on key "enter"
+    message = "saved"
+    greeting = "hi again"
+    show_modal = yes
+
+start screen
+`)
+	// Every theme word, and no theme at all.
+	for _, theme := range []string{"dark", "light", "plain"} {
+		checkInfo(t, "use tui\nscreen\n    theme "+theme+"\n    title \"Hi\"\nstart screen\n")
+	}
+	checkInfo(t, "use tui\nscreen\n    title \"Hi\"\nstart screen\n")
+	// Align on every component that takes it; every border kind.
+	checkInfo(t, "use tui\nscreen\n    title \"t\" align left\n    text \"x\" align center\n    badge \"b\" align right\n    footer \"f\" align center\n    status \"s\" align right\n    box \"B\" align center border normal\n        text \"x\"\n    box \"C\" border thick\n        text \"x\"\nstart screen\n")
+}
+
+func TestCheckTUINewComponentErrors(t *testing.T) {
+	head := "use tui\ncolours = [\"red\"]\npicked = \"\"\nchosen = [] of text\nnotes = \"\"\nmessage = \"\"\nshow_modal = no\ncount = 3\n"
+	for _, tc := range []struct{ source, want string }{
+		// Theme: first line in the screen, once, known word.
+		{head + "screen\n    title \"Hi\"\n    theme dark\nstart screen\n", "first line in the screen"},
+		{head + "screen\n    theme dark\n    theme light\n    title \"Hi\"\nstart screen\n", "written once"},
+		{head + "screen\n    theme blue\n    title \"Hi\"\nstart screen\n", "don't know the theme"},
+		{head + "screen\n    theme drak\n    title \"Hi\"\nstart screen\n", "Did you mean theme dark"},
+		{head + "screen\n    box \"B\"\n        theme dark\nstart screen\n", "first line in the screen"},
+		{head + "screen\n    theme dark\nstart screen\n", "only names a theme"},
+		{head + "theme dark\nscreen\n    title \"Hi\"\nstart screen\n", "outside the screen"},
+		// Nesting: tabs holds only tab, form only fields,
+		// modal/toast at the top of the screen, tab in tabs.
+		{head + "screen\n    tabs\n        text \"Welcome\"\nstart screen\n", "tabs holds only tab"},
+		{head + "screen\n    form \"Sign up\"\n        text \"Welcome\"\nstart screen\n", "form holds only input, textarea and confirm"},
+		{head + "screen\n    form \"Sign up\"\n        list colours\nstart screen\n", "form holds only"},
+		{head + "screen\n    tab \"Home\"\n        text \"Welcome\"\nstart screen\n", "only lives inside a tabs"},
+		{head + "screen\n    box \"B\"\n        modal \"Delete?\" when show_modal\n            text \"x\"\nstart screen\n", "top level of the screen"},
+		{head + "screen\n    row\n        toast message\nstart screen\n", "top level of the screen"},
+		{head + "screen\n    modal \"Delete?\" when show_modal\n        toast message\nstart screen\n", "top level of the screen"},
+		// Types: choose/checkboxes/textarea/log/badge/divider/spacer.
+		{head + "screen\n    choose picked into picked\nstart screen\n", "choose shows a list of text"},
+		{head + "screen\n    choose colours into chosen\nstart screen\n", "choose fills a text variable"},
+		{head + "screen\n    checkboxes colours into picked\nstart screen\n", "checkboxes fills a list of text variable"},
+		{head + "screen\n    checkboxes picked into chosen\nstart screen\n", "checkboxes shows a list of text"},
+		{head + "screen\n    textarea 5 into notes\nstart screen\n", "textarea needs its prompt as text"},
+		{head + "screen\n    textarea \"Notes\" into chosen\nstart screen\n", "textarea fills a text variable"},
+		{head + "screen\n    textarea \"Notes\" into missing\nstart screen\n", "not created above the screen"},
+		{head + "screen\n    log picked\nstart screen\n", "log shows a list of text"},
+		{head + "screen\n    badge 5\nstart screen\n", "badge needs its words as text"},
+		{head + "screen\n    divider \"line\"\nstart screen\n", "divider takes no value"},
+		{head + "screen\n    spacer 0\nstart screen\n", "spacer 0 is outside"},
+		{head + "screen\n    spacer 21\nstart screen\n", "spacer 21 is outside"},
+		{head + "screen\n    spacer -1\nstart screen\n", "spacer -1 is outside"},
+		{head + "screen\n    spacer count\nstart screen\n", "plain whole number"},
+		{head + "screen\n    spacer \"2\"\nstart screen\n", "plain whole number"},
+		// Modal when / toast: plain top-level variables only.
+		{head + "screen\n    modal \"Delete?\" when message\n        text \"x\"\nstart screen\n", "modal uses a yes-no variable"},
+		{head + "screen\n    modal \"Delete?\" when yes\n        text \"x\"\nstart screen\n", "plain yes-no variable"},
+		{head + "screen\n    modal \"Delete?\" when missing\n        text \"x\"\nstart screen\n", "not created above the screen"},
+		{head + "screen\n    modal 5 when show_modal\n        text \"x\"\nstart screen\n", "modal needs its title as text"},
+		{head + "screen\n    toast \"saved\"\nstart screen\n", "plain text variable"},
+		{head + "screen\n    toast count\nstart screen\n", "toast uses a text variable"},
+		{head + "screen\n    toast missing\nstart screen\n", "not created above the screen"},
+		// Box tails: ranges, align/border words and kinds.
+		{head + "screen\n    box \"B\" padding 11\n        text \"x\"\nstart screen\n", "padding 11 is outside"},
+		{head + "screen\n    box \"B\" padding -1\n        text \"x\"\nstart screen\n", "padding -1 is outside"},
+		{head + "screen\n    box \"B\" margin 11\n        text \"x\"\nstart screen\n", "margin 11 is outside"},
+		{head + "screen\n    box \"B\" padding count\n        text \"x\"\nstart screen\n", "plain whole number"},
+		{head + "screen\n    text \"x\" padding 2\nstart screen\n", "Only a box"},
+		{head + "screen\n    text \"x\" align middle\nstart screen\n", "don't know the align"},
+		{head + "screen\n    list colours align center\nstart screen\n", "take align"},
+		{head + "screen\n    spinner \"Working\" align center\nstart screen\n", "take align"},
+		{head + "screen\n    divider align center\nstart screen\n", "take align"},
+		{head + "screen\n    box \"B\" border wavy\n        text \"x\"\nstart screen\n", "don't know the border kind"},
+		{head + "screen\n    box \"B\" border round\n        text \"x\"\nstart screen\n", "Did you mean border rounded"},
+		{head + "screen\n    text \"x\" border rounded\nstart screen\n", "Only a box"},
+		{head + "screen\n    box \"B\" border rounded no border\n        text \"x\"\nstart screen\n", "both border rounded and no border"},
+		// Styles: new styled kinds, unstyled kinds, hex colours.
+		{head + "screen\n    choose colours into picked in red\nstart screen\n", "cannot be styled"},
+		{head + "screen\n    log colours in red\nstart screen\n", "cannot be styled"},
+		{head + "screen\n    toast message in red\nstart screen\n", "cannot be styled"},
+		{head + "screen\n    text \"x\" in red #ff8800\nstart screen\n", "two colours"},
+		{head + "screen\n    text \"x\" in #ff8800 blue\nstart screen\n", "two colours"},
+		// Unknown components suggest the new names too.
+		{head + "screen\n    choos colours into picked\nstart screen\n", "Did you mean choose"},
+		{head + "screen\n    textare \"Notes\" into notes\nstart screen\n", "Did you mean textarea"},
+		{head + "screen\n    modl \"Delete?\" when show_modal\n        text \"x\"\nstart screen\n", "Did you mean modal"},
+		{head + "screen\n    badg \"NEW\"\nstart screen\n", "Did you mean badge"},
+		{head + "screen\n    dividr\nstart screen\n", "Did you mean divider"},
+		{head + "screen\n    spacr 2\nstart screen\n", "Did you mean spacer"},
+		{head + "screen\n    them dark\n    title \"Hi\"\nstart screen\n", "Did you mean theme"},
+	} {
+		checkErr(t, tc.source, tc.want)
+	}
+}

@@ -13,12 +13,23 @@
 // todo app use on key "enter" to add the input's (already synced)
 // value and on key "d" to delete the selected list item without
 // deleting while the user is typing the letter d.
+//
+// The exported surface also includes live-text Fn variants,
+// Badge, Divider, Spacer, Aligned, Choose, Checkboxes,
+// Textarea, Tabs, Modal, Toast, Form, LogView, BoxWith with
+// BoxOptions, App.Theme (dark/light/plain), hex colours in
+// style strings, list filtering ("/"), table sorting ("s"),
+// mouse click/wheel (App.HandleMouse) and a "?" help overlay.
+// Esc closes help, then a modal, then a list filter, and only
+// then quits. See components2.go for the newer components.
 package tui
 
 import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,7 +52,111 @@ type renderCtx struct {
 	// was given (a fixed height from box ... height N), instead
 	// of only stretching for flexible children.
 	fill bool
+	// x, y is the screen origin of the component being
+	// rendered; containers offset it for their children so
+	// interactive components can record mouse rects.
+	x, y int
 }
+
+// at returns a copy of ctx shifted by (dx, dy).
+func (ctx *renderCtx) at(dx, dy int) *renderCtx {
+	if ctx == nil {
+		return &renderCtx{x: dx, y: dy}
+	}
+	c := *ctx
+	c.x += dx
+	c.y += dy
+	return &c
+}
+
+// rect is the on-screen bounds of one interactive component,
+// recorded during Render for mouse hit-testing. header is the
+// number of non-data lines at the top (table header, list
+// filter prompt, textarea prompt); start is the view index of
+// the first data row shown.
+type rect struct {
+	comp   Component
+	x, y   int
+	w, h   int
+	header int
+	start  int
+}
+
+// record stores a mouse rect for comp at the ctx origin.
+func (ctx *renderCtx) record(comp Component, w, h, header, start int) {
+	if ctx == nil || ctx.app == nil || w <= 0 || h <= 0 {
+		return
+	}
+	ctx.app.rects = append(ctx.app.rects, rect{
+		comp: comp, x: ctx.x, y: ctx.y, w: w, h: h,
+		header: header, start: start,
+	})
+}
+
+func (ctx *renderCtx) themeName() string {
+	if ctx == nil || ctx.app == nil || ctx.app.theme == "" {
+		return "dark"
+	}
+	return ctx.app.theme
+}
+
+// Theme SGR codes for the default (non-explicit) styling.
+// Plain strips every default code; explicit user styles are
+// always kept. Raw SGR is used throughout so rendering is
+// deterministic headlessly (no colour-profile detection).
+func (ctx *renderCtx) accentCodes() string { // focused / selected
+	switch ctx.themeName() {
+	case "plain":
+		return ""
+	case "light":
+		return "1;34" // bold blue
+	default:
+		return "1;36" // bold cyan
+	}
+}
+
+func (ctx *renderCtx) dimCodes() string {
+	if ctx.themeName() == "plain" {
+		return ""
+	}
+	return "90" // bright black, never faint (invisible on some terminals)
+}
+
+func (ctx *renderCtx) titleCodes() string {
+	switch ctx.themeName() {
+	case "plain":
+		return ""
+	case "light":
+		return "1;30"
+	default:
+		return "1"
+	}
+}
+
+func (ctx *renderCtx) borderCodes() string {
+	switch ctx.themeName() {
+	case "light":
+		return "90"
+	default: // dark: terminal default; plain: none
+		return ""
+	}
+}
+
+// inputCodes colours typed text: bright white on dark, black
+// on light, unstyled on plain. Never dim.
+func (ctx *renderCtx) inputCodes() string {
+	switch ctx.themeName() {
+	case "plain":
+		return ""
+	case "light":
+		return "30"
+	default:
+		return "97"
+	}
+}
+
+func (ctx *renderCtx) accent(s string) string { return applySGR(s, ctx.accentCodes()) }
+func (ctx *renderCtx) dim(s string) string    { return applySGR(s, ctx.dimCodes()) }
 
 // ---- small text helpers (ANSI-aware, never panic on tiny sizes) ----
 
@@ -52,6 +167,11 @@ func visWidth(s string) int { return lipgloss.Width(s) }
 func truncateVis(s string, width int) string {
 	if width <= 0 {
 		return ""
+	}
+	// A stray newline in user data must never split a
+	// rendered line (line counts are exact).
+	if strings.ContainsAny(s, "\n\r") {
+		s = strings.NewReplacer("\n", " ", "\r", " ").Replace(s)
 	}
 	if visWidth(s) <= width {
 		return s
@@ -161,62 +281,104 @@ func clampInt(v, lo, hi int) int {
 	return v
 }
 
-var (
-	accentStyle = lipgloss.NewStyle().Foreground(lipgloss.Cyan).Bold(true)
-	// Explicit bright gray, never Faint: faint text can render
-	// invisible on some Windows terminals/profiles.
-	dimStyle  = lipgloss.NewStyle().Foreground(lipgloss.BrightBlack)
-	boldStyle = lipgloss.NewStyle().Bold(true)
-)
-
 // ---- simple components ----
+//
+// The Fn variants take a function called on every render, so
+// the text is always live (a counter, a clock, a status that
+// changes while the app runs).
 
-type titleComp struct{ text string }
-
-func Title(text string) Component { return &titleComp{text} }
-func (c *titleComp) flex() bool   { return false }
-func (c *titleComp) naturalHeight(width int) int {
-	return len(wrapText(c.text, width))
+type titleComp struct {
+	text string
+	fn   func() string
 }
-func (c *titleComp) render(_ *renderCtx, width, height int) []string {
-	lines := wrapText(c.text, width)
+
+func Title(text string) Component { return &titleComp{text: text} }
+
+// TitleFn is Title with live text, re-read on every render.
+func TitleFn(fn func() string) Component { return &titleComp{fn: fn} }
+func (c *titleComp) flex() bool          { return false }
+func (c *titleComp) value() string {
+	if c.fn != nil {
+		return c.fn()
+	}
+	return c.text
+}
+func (c *titleComp) naturalHeight(width int) int {
+	return len(wrapText(c.value(), width))
+}
+func (c *titleComp) render(ctx *renderCtx, width, height int) []string {
+	lines := wrapText(c.value(), width)
 	for i := range lines {
-		lines[i] = boldStyle.Render(lines[i])
+		lines[i] = applySGR(lines[i], ctx.titleCodes())
 	}
 	return limitLines(lines, height)
 }
 
-type textComp struct{ text string }
+type textComp struct {
+	text string
+	fn   func() string
+}
 
-func Text(text string) Component { return &textComp{text} }
-func (c *textComp) flex() bool   { return false }
+func Text(text string) Component { return &textComp{text: text} }
+
+// TextFn is Text with live text, re-read on every render.
+func TextFn(fn func() string) Component { return &textComp{fn: fn} }
+func (c *textComp) flex() bool          { return false }
+func (c *textComp) value() string {
+	if c.fn != nil {
+		return c.fn()
+	}
+	return c.text
+}
 func (c *textComp) naturalHeight(width int) int {
-	return len(wrapText(c.text, width))
+	return len(wrapText(c.value(), width))
 }
 func (c *textComp) render(_ *renderCtx, width, height int) []string {
-	return limitLines(wrapText(c.text, width), height)
+	return limitLines(wrapText(c.value(), width), height)
 }
 
-type footerComp struct{ text string }
-
-func Footer(text string) Component { return &footerComp{text} }
-func (c *footerComp) flex() bool   { return false }
-func (c *footerComp) naturalHeight(int) int {
-	return 1
-}
-func (c *footerComp) render(_ *renderCtx, width, height int) []string {
-	return limitLines([]string{dimStyle.Render(truncateVis(c.text, width))}, height)
+type footerComp struct {
+	text string
+	fn   func() string
 }
 
-type statusBarComp struct{ text string }
+func Footer(text string) Component { return &footerComp{text: text} }
 
-func StatusBar(text string) Component { return &statusBarComp{text} }
-func (c *statusBarComp) flex() bool   { return false }
-func (c *statusBarComp) naturalHeight(int) int {
-	return 1
+// FooterFn is Footer with live text, re-read on every render.
+// Like Footer it pins to the bottom of the screen.
+func FooterFn(fn func() string) Component { return &footerComp{fn: fn} }
+func (c *footerComp) flex() bool          { return false }
+func (c *footerComp) value() string {
+	if c.fn != nil {
+		return c.fn()
+	}
+	return c.text
 }
-func (c *statusBarComp) render(_ *renderCtx, width, height int) []string {
-	return limitLines([]string{dimStyle.Render(truncateVis(c.text, width))}, height)
+func (c *footerComp) naturalHeight(int) int { return 1 }
+func (c *footerComp) render(ctx *renderCtx, width, height int) []string {
+	return limitLines([]string{ctx.dim(truncateVis(c.value(), width))}, height)
+}
+
+type statusBarComp struct {
+	text string
+	fn   func() string
+}
+
+func StatusBar(text string) Component { return &statusBarComp{text: text} }
+
+// StatusFn is StatusBar with live text, re-read on every
+// render. Like StatusBar it pins to the bottom of the screen.
+func StatusFn(fn func() string) Component { return &statusBarComp{fn: fn} }
+func (c *statusBarComp) flex() bool       { return false }
+func (c *statusBarComp) value() string {
+	if c.fn != nil {
+		return c.fn()
+	}
+	return c.text
+}
+func (c *statusBarComp) naturalHeight(int) int { return 1 }
+func (c *statusBarComp) render(ctx *renderCtx, width, height int) []string {
+	return limitLines([]string{ctx.dim(truncateVis(c.value(), width))}, height)
 }
 
 func limitLines(lines []string, height int) []string {
@@ -277,6 +439,22 @@ func wantsFullHeight(c Component) bool {
 		}
 	case *styledComp:
 		return wantsFullHeight(v.child)
+	case *alignedComp:
+		return wantsFullHeight(v.child)
+	case *formComp:
+		for _, ch := range v.fields {
+			if wantsFullHeight(ch) {
+				return true
+			}
+		}
+	case *TabsComponent:
+		if t := v.activeTab(); t != nil {
+			for _, ch := range t.children {
+				if wantsFullHeight(ch) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -340,11 +518,14 @@ func allocate(children []Component, width, height int) []int {
 func renderColumn(ctx *renderCtx, children []Component, width, height int) []string {
 	alloc := allocate(children, width, height)
 	var lines []string
+	y := 0
 	for i, c := range children {
 		if c == nil || alloc[i] <= 0 {
 			continue
 		}
-		lines = append(lines, limitLines(c.render(ctx, width, alloc[i]), alloc[i])...)
+		childLines := limitLines(c.render(ctx.at(0, y), width, alloc[i]), alloc[i])
+		lines = append(lines, childLines...)
+		y += len(childLines)
 	}
 	return limitLines(lines, height)
 }
@@ -527,15 +708,18 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 	widths := rowWidths(c.children, width)
 	cols := make([][]string, len(c.children))
 	maxH := 0
+	x := 0
 	for i, ch := range c.children {
 		if ch == nil || widths[i] <= 0 {
+			x += widths[i]
 			continue
 		}
 		if s, ok := ch.(*sizedComp); ok {
-			cols[i] = limitLines(s.renderAt(ctx, widths[i], height), height)
+			cols[i] = limitLines(s.renderAt(ctx.at(x, 0), widths[i], height), height)
 		} else {
-			cols[i] = limitLines(ch.render(ctx, widths[i], height), height)
+			cols[i] = limitLines(ch.render(ctx.at(x, 0), widths[i], height), height)
 		}
+		x += widths[i]
 		if len(cols[i]) > maxH {
 			maxH = len(cols[i])
 		}
@@ -558,20 +742,47 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 type boxComp struct {
 	title    string
 	style    string // in <colour> [bold|dim|underline] words; "" = none
-	bg       string // bg <colour> word; "" = none
+	bg       string // bg <colour> word or #rrggbb; "" = none
 	noBorder bool   // no border: no border, title or padding
 	children []Component
+	// BoxWith options. Box/BoxStyled use padX 1, padY 0 (the
+	// classic "│ content │" card); BoxNoBorder uses 0/0.
+	padX, padY int
+	margin     int
+	align      string // ""|left|center|right, aligns child lines
+	borderKind string // ""|normal|rounded|double|thick
+}
+
+// BoxOptions carries the optional box settings for BoxWith.
+//
+// Padding is spaces inside the border on all sides (vertical
+// padding is blank lines). Margin is blank space outside the
+// box on all sides, inside the width/height the box is given.
+// Align (left|center|right) aligns each child line within the
+// interior. Border is "" or "normal" (┌─┐), "rounded" (╭─╮),
+// "double" (╔═╗) or "thick" (┏━┓). Style colours the border
+// and title (style words or a #rrggbb hex colour); BG fills
+// the interior (a colour word or #rrggbb). NoBorder drops the
+// border and title; padding, margin, align and BG still apply.
+type BoxOptions struct {
+	Padding  int
+	Margin   int
+	Align    string
+	Border   string
+	Style    string
+	BG       string
+	NoBorder bool
 }
 
 func Box(title string, children ...Component) Component {
-	return &boxComp{title: title, children: children}
+	return &boxComp{title: title, children: children, padX: 1}
 }
 
 // BoxStyled is Box with a style: style words colour the border
 // and title (box "Left" in cyan bold), bg fills the card
 // interior (box "Left" bg blue). Either may be empty.
 func BoxStyled(title, style, bg string, children ...Component) Component {
-	return &boxComp{title: title, style: style, bg: bg, children: children}
+	return &boxComp{title: title, style: style, bg: bg, children: children, padX: 1}
 }
 
 // BoxNoBorder is a borderless card (box "" bg gray no border):
@@ -581,114 +792,329 @@ func BoxStyled(title, style, bg string, children ...Component) Component {
 func BoxNoBorder(bg string, children ...Component) Component {
 	return &boxComp{bg: bg, noBorder: true, children: children}
 }
+
+// BoxWith is Box with full options (padding, margin, align,
+// border style, colours). See BoxOptions.
+func BoxWith(title string, opts BoxOptions, children ...Component) Component {
+	pad := max(0, opts.Padding)
+	return &boxComp{
+		title: title, style: opts.Style, bg: opts.BG,
+		noBorder: opts.NoBorder, children: children,
+		padX: pad, padY: pad, margin: max(0, opts.Margin),
+		align: strings.ToLower(opts.Align), borderKind: strings.ToLower(opts.Border),
+	}
+}
+
+// borderChars returns the Lip Gloss border set for a kind:
+// top-left, top, top-right, side, bottom-left, bottom,
+// bottom-right.
+func borderChars(kind string) (tl, top, tr, side, bl, bottom, br string) {
+	var b lipgloss.Border
+	switch kind {
+	case "rounded":
+		b = lipgloss.RoundedBorder()
+	case "double":
+		b = lipgloss.DoubleBorder()
+	case "thick":
+		b = lipgloss.ThickBorder()
+	default: // "", "normal", unknown
+		b = lipgloss.NormalBorder()
+	}
+	return b.TopLeft, b.Top, b.TopRight, b.Left, b.BottomLeft, b.Bottom, b.BottomRight
+}
+
+func (c *boxComp) chromeW() int { // horizontal space not available to children
+	w := 2*c.padX + 2*c.margin
+	if !c.noBorder {
+		w += 2
+	}
+	return w
+}
+
+func (c *boxComp) chromeH() int {
+	h := 2*c.padY + 2*c.margin
+	if !c.noBorder {
+		h += 2
+	}
+	return h
+}
+
 func (c *boxComp) flex() bool { return childrenFlex(c.children) }
 func (c *boxComp) naturalHeight(width int) int {
-	if c.noBorder {
-		return childrenNatural(c.children, width)
-	}
-	return childrenNatural(c.children, max(0, width-4)) + 2
+	return childrenNatural(c.children, max(0, width-c.chromeW())) + c.chromeH()
 }
+
 func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
+	if width <= 0 || height == 0 {
+		return nil
+	}
+	// Margin: blank space outside the box, inside its slot.
+	if c.margin > 0 {
+		inner := *c
+		inner.margin = 0
+		innerH := height
+		if height > 0 {
+			innerH = max(0, height-2*c.margin)
+		}
+		body := inner.render(ctx.at(c.margin, c.margin), max(0, width-2*c.margin), innerH)
+		prefix := strings.Repeat(" ", c.margin)
+		lines := make([]string, 0, len(body)+2*c.margin)
+		for i := 0; i < c.margin; i++ {
+			lines = append(lines, "")
+		}
+		for _, l := range body {
+			lines = append(lines, prefix+l)
+		}
+		for i := 0; i < c.margin; i++ {
+			lines = append(lines, "")
+		}
+		return limitLines(lines, height)
+	}
 	if c.noBorder {
 		return c.renderNoBorder(ctx, width, height)
 	}
-	if width < 2 || height == 0 {
+	if width < 2 {
 		return nil
 	}
 	if height == 1 { // no room for a box; show the title alone
 		return []string{applySGR(truncateVis(c.title, width), styleCodes(c.style))}
 	}
-	innerW := max(0, width-4) // "│ " + content + " │"
-	innerH := height - 2
+	innerW := max(0, width-2-2*c.padX)
+	innerH := height - 2 - 2*c.padY
 	if height < 0 {
 		innerH = childrenNatural(c.children, innerW)
 	}
-	body := renderColumn(ctx, c.children, innerW, innerH)
+	if innerH < 0 {
+		innerH = 0
+	}
+	body := renderColumn(ctx.at(1+c.padX, 1+c.padY), c.children, innerW, innerH)
 	for len(body) < innerH && height >= 0 && (childrenFlex(c.children) || (ctx != nil && ctx.fill)) {
 		body = append(body, "")
 	}
 	// Explicit in colour wins; otherwise a focused child
-	// accents the border, as before.
+	// accents the border (the focus ring), else theme border.
 	borderCodes := styleCodes(c.style)
 	if borderCodes == "" && ctx != nil && ctx.app != nil && containsFocused(ctx.app, c.children) {
-		borderCodes = "1;36" // bold cyan accent
+		borderCodes = ctx.accentCodes()
+	}
+	if borderCodes == "" {
+		borderCodes = ctx.borderCodes()
 	}
 	border := func(s string) string { return applySGR(s, borderCodes) }
-	top := "┌"
+	tl, topCh, tr, side, bl, bottomCh, br := borderChars(c.borderKind)
+	top := tl
 	if c.title != "" {
-		top += "─ " + truncateVis(c.title, max(0, width-5)) + " "
+		top += topCh + " " + truncateVis(c.title, max(0, width-5)) + " "
 	}
-	top += strings.Repeat("─", max(0, width-visWidth(top)-1)) + "┐"
+	top += strings.Repeat(topCh, max(0, width-visWidth(top)-1)) + tr
 	lines := []string{border(truncateVis(top, width))}
 	bgCodes := bgCode(c.bg)
-	for _, l := range body {
-		interior := " " + padVis(l, innerW) + " "
+	pad := strings.Repeat(" ", c.padX)
+	interiorLine := func(content string) string {
+		interior := pad + alignLine(content, innerW, c.align) + pad
+		interior = padVis(interior, max(0, width-2))
 		if bgCodes != "" {
 			// Fill the whole interior, padding included;
 			// re-apply after any inner reset so styled
 			// child text does not punch a hole in the bg.
 			interior = applySGR(strings.ReplaceAll(interior, "\x1b[m", "\x1b[m\x1b["+bgCodes+"m"), bgCodes)
 		}
-		lines = append(lines, border("│")+interior+border("│"))
+		return border(side) + interior + border(side)
 	}
-	lines = append(lines, border("└"+strings.Repeat("─", max(0, width-2))+"┘"))
+	for i := 0; i < c.padY; i++ {
+		lines = append(lines, interiorLine(""))
+	}
+	for _, l := range body {
+		lines = append(lines, interiorLine(l))
+	}
+	for i := 0; i < c.padY; i++ {
+		lines = append(lines, interiorLine(""))
+	}
+	lines = append(lines, border(bl+strings.Repeat(bottomCh, max(0, width-2))+br))
 	return limitLines(lines, height)
 }
 
+// alignLine pads line on the left so it sits left (default),
+// center or right within width visible cells.
+func alignLine(line string, width int, align string) string {
+	line = truncateVis(line, width)
+	gap := width - visWidth(line)
+	if gap <= 0 {
+		return line
+	}
+	switch align {
+	case "center":
+		return strings.Repeat(" ", gap/2) + line
+	case "right":
+		return strings.Repeat(" ", gap) + line
+	default:
+		return line
+	}
+}
+
 // renderNoBorder draws a borderless card: children at the
-// very edge, no padding, bg filling every cell of the
-// rectangle including empty lines.
+// very edge (plus any BoxWith padding), bg filling every cell
+// of the rectangle including empty lines.
 func (c *boxComp) renderNoBorder(ctx *renderCtx, width, height int) []string {
 	if width <= 0 || height == 0 {
 		return nil
 	}
-	body := renderColumn(ctx, c.children, width, height)
+	innerW := max(0, width-2*c.padX)
+	innerH := height
 	if height > 0 {
-		body = limitLines(body, height)
-		for len(body) < height {
+		innerH = max(0, height-2*c.padY)
+	}
+	body := renderColumn(ctx.at(c.padX, c.padY), c.children, innerW, innerH)
+	if height > 0 {
+		body = limitLines(body, innerH)
+		for len(body) < innerH {
 			body = append(body, "")
 		}
 	}
 	bgCodes := bgCode(c.bg)
-	lines := make([]string, len(body))
-	for i, l := range body {
-		line := padVis(l, width)
+	pad := strings.Repeat(" ", c.padX)
+	var lines []string
+	add := func(content string) {
+		line := padVis(pad+alignLine(content, innerW, c.align)+pad, width)
 		if bgCodes != "" {
 			line = applySGR(strings.ReplaceAll(line, "\x1b[m", "\x1b[m\x1b["+bgCodes+"m"), bgCodes)
 		}
-		lines[i] = line
+		lines = append(lines, line)
 	}
-	return lines
+	for i := 0; i < c.padY; i++ {
+		add("")
+	}
+	for _, l := range body {
+		add(l)
+	}
+	for i := 0; i < c.padY; i++ {
+		add("")
+	}
+	return limitLines(lines, height)
 }
 
 // ---- interactive components ----
 
 func isInteractive(c Component) bool {
 	switch c.(type) {
-	case *ListComponent, *InputComponent, *ConfirmComponent, *TableComponent:
+	case *ListComponent, *InputComponent, *ConfirmComponent, *TableComponent,
+		*ChooseComponent, *CheckboxComponent, *TextareaComponent,
+		*TabsComponent, *LogComponent:
 		return true
 	}
 	return false
 }
 
-// flattenInteractives collects interactive components in Add order,
-// descending into containers and styled wrappers.
-func flattenInteractives(children []Component, out *[]Component) {
+// findOpenModal returns the first open modal in the tree, or
+// nil. It descends containers and the active tab; a closed
+// modal's children are never searched (they are inert).
+func findOpenModal(children []Component) *modalComp {
 	for _, c := range children {
 		switch v := c.(type) {
+		case *modalComp:
+			if v.isOpen() {
+				return v
+			}
 		case *boxComp:
-			flattenInteractives(v.children, out)
+			if m := findOpenModal(v.children); m != nil {
+				return m
+			}
 		case *rowComp:
-			flattenInteractives(v.children, out)
+			if m := findOpenModal(v.children); m != nil {
+				return m
+			}
 		case *columnComp:
-			flattenInteractives(v.children, out)
+			if m := findOpenModal(v.children); m != nil {
+				return m
+			}
+		case *formComp:
+			if m := findOpenModal(v.fields); m != nil {
+				return m
+			}
+		case *tabComp:
+			if m := findOpenModal(v.children); m != nil {
+				return m
+			}
+		case *TabsComponent:
+			if t := v.activeTab(); t != nil {
+				if m := findOpenModal(t.children); m != nil {
+					return m
+				}
+			}
 		case *styledComp:
 			if v.child != nil {
-				flattenInteractives([]Component{v.child}, out)
+				if m := findOpenModal([]Component{v.child}); m != nil {
+					return m
+				}
 			}
 		case *sizedComp:
 			if v.child != nil {
-				flattenInteractives([]Component{v.child}, out)
+				if m := findOpenModal([]Component{v.child}); m != nil {
+					return m
+				}
+			}
+		case *alignedComp:
+			if v.child != nil {
+				if m := findOpenModal([]Component{v.child}); m != nil {
+					return m
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// flattenInteractives collects interactive components in Add
+// order, descending into containers and wrappers. Rules:
+//   - an open modal anywhere makes ONLY its children
+//     interactive (the background is inert);
+//   - a closed modal contributes nothing;
+//   - Tabs contributes itself plus the ACTIVE tab's children;
+//   - a Form contributes its fields.
+func flattenInteractives(children []Component, out *[]Component) {
+	if m := findOpenModal(children); m != nil {
+		flattenPlain(m.children, out)
+		return
+	}
+	flattenPlain(children, out)
+}
+
+func flattenPlain(children []Component, out *[]Component) {
+	for _, c := range children {
+		switch v := c.(type) {
+		case *boxComp:
+			flattenPlain(v.children, out)
+		case *rowComp:
+			flattenPlain(v.children, out)
+		case *columnComp:
+			flattenPlain(v.children, out)
+		case *formComp:
+			flattenPlain(v.fields, out)
+		case *TabsComponent:
+			*out = append(*out, v)
+			if t := v.activeTab(); t != nil {
+				flattenPlain(t.children, out)
+			}
+		case *tabComp:
+			flattenPlain(v.children, out)
+		case *modalComp:
+			// Closed (open handled by flattenInteractives):
+			// children are inert. An open modal reached here
+			// is nested inside another open modal.
+			if v.isOpen() {
+				flattenPlain(v.children, out)
+			}
+		case *styledComp:
+			if v.child != nil {
+				flattenPlain([]Component{v.child}, out)
+			}
+		case *sizedComp:
+			if v.child != nil {
+				flattenPlain([]Component{v.child}, out)
+			}
+		case *alignedComp:
+			if v.child != nil {
+				flattenPlain([]Component{v.child}, out)
 			}
 		default:
 			if isInteractive(c) {
@@ -704,7 +1130,7 @@ func containsFocused(app *App, children []Component) bool {
 		return false
 	}
 	var flat []Component
-	flattenInteractives(children, &flat)
+	flattenPlain(children, &flat)
 	for _, c := range flat {
 		if c == f {
 			return true
@@ -713,12 +1139,145 @@ func containsFocused(app *App, children []Component) bool {
 	return false
 }
 
+// findFormOf returns the form containing comp, or nil.
+func findFormOf(children []Component, comp Component) *formComp {
+	for _, c := range children {
+		switch v := c.(type) {
+		case *formComp:
+			var flat []Component
+			flattenPlain(v.fields, &flat)
+			for _, f := range flat {
+				if f == comp {
+					return v
+				}
+			}
+			if f := findFormOf(v.fields, comp); f != nil {
+				return f
+			}
+		case *boxComp:
+			if f := findFormOf(v.children, comp); f != nil {
+				return f
+			}
+		case *rowComp:
+			if f := findFormOf(v.children, comp); f != nil {
+				return f
+			}
+		case *columnComp:
+			if f := findFormOf(v.children, comp); f != nil {
+				return f
+			}
+		case *TabsComponent:
+			if t := v.activeTab(); t != nil {
+				if f := findFormOf(t.children, comp); f != nil {
+					return f
+				}
+			}
+		case *tabComp:
+			if f := findFormOf(v.children, comp); f != nil {
+				return f
+			}
+		case *modalComp:
+			if v.isOpen() {
+				if f := findFormOf(v.children, comp); f != nil {
+					return f
+				}
+			}
+		case *styledComp:
+			if v.child != nil {
+				if f := findFormOf([]Component{v.child}, comp); f != nil {
+					return f
+				}
+			}
+		case *sizedComp:
+			if v.child != nil {
+				if f := findFormOf([]Component{v.child}, comp); f != nil {
+					return f
+				}
+			}
+		case *alignedComp:
+			if v.child != nil {
+				if f := findFormOf([]Component{v.child}, comp); f != nil {
+					return f
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// findToast returns the first toast in the tree, or nil.
+func findToast(children []Component) *toastComp {
+	for _, c := range children {
+		switch v := c.(type) {
+		case *toastComp:
+			return v
+		case *boxComp:
+			if t := findToast(v.children); t != nil {
+				return t
+			}
+		case *rowComp:
+			if t := findToast(v.children); t != nil {
+				return t
+			}
+		case *columnComp:
+			if t := findToast(v.children); t != nil {
+				return t
+			}
+		case *formComp:
+			if t := findToast(v.fields); t != nil {
+				return t
+			}
+		case *TabsComponent:
+			for _, tab := range v.tabs {
+				if t := findToast(tab.children); t != nil {
+					return t
+				}
+			}
+		case *tabComp:
+			if t := findToast(v.children); t != nil {
+				return t
+			}
+		case *modalComp:
+			if t := findToast(v.children); t != nil {
+				return t
+			}
+		case *styledComp:
+			if v.child != nil {
+				if t := findToast([]Component{v.child}); t != nil {
+					return t
+				}
+			}
+		case *sizedComp:
+			if v.child != nil {
+				if t := findToast([]Component{v.child}); t != nil {
+					return t
+				}
+			}
+		case *alignedComp:
+			if v.child != nil {
+				if t := findToast([]Component{v.child}); t != nil {
+					return t
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // ListComponent is a selectable, scrolling list of strings. items is called
 // on every render/key so it always reflects current data.
+//
+// Pressing "/" while the list is focused enters filter mode:
+// typing narrows the items (substring, case-insensitive) under
+// a "/query" prompt line, enter exits keeping the filter, esc
+// exits clearing it. Selection and OnSelect always report the
+// ORIGINAL (unfiltered) index.
 type ListComponent struct {
-	items    func() []string
-	selected int
-	offset   int
+	items     func() []string
+	selected  int // position in the filtered view
+	offset    int // first visible view position
+	filter    string
+	filtering bool
 }
 
 // List creates a selectable, scrolling list. (Go cannot have a
@@ -738,77 +1297,152 @@ func (l *ListComponent) data() []string {
 	return l.items()
 }
 
-func (l *ListComponent) clamp() []string {
+// view returns the original indices currently visible after
+// applying the filter.
+func (l *ListComponent) view() []int {
 	items := l.data()
-	if len(items) == 0 {
-		l.selected, l.offset = 0, 0
-		return items
+	idx := make([]int, 0, len(items))
+	q := strings.ToLower(l.filter)
+	for i, item := range items {
+		if q == "" || strings.Contains(strings.ToLower(item), q) {
+			idx = append(idx, i)
+		}
 	}
-	l.selected = clampInt(l.selected, 0, len(items)-1)
-	return items
+	return idx
 }
 
-// Selected returns the selected index (0 when empty).
-func (l *ListComponent) Selected() int { l.clamp(); return l.selected }
+// clampView keeps the view selection/offset in range and
+// returns the visible original indices.
+func (l *ListComponent) clampView() []int {
+	idx := l.view()
+	if len(idx) == 0 {
+		l.selected, l.offset = 0, 0
+		return idx
+	}
+	l.selected = clampInt(l.selected, 0, len(idx)-1)
+	return idx
+}
+
+func (l *ListComponent) clamp() []string {
+	l.clampView()
+	return l.data()
+}
+
+// Selected returns the selected ORIGINAL index (0 when empty),
+// even while a filter narrows the view.
+func (l *ListComponent) Selected() int {
+	idx := l.clampView()
+	if len(idx) == 0 {
+		return 0
+	}
+	return idx[l.selected]
+}
 
 // SelectedItem returns the selected item ("" when empty).
 func (l *ListComponent) SelectedItem() string {
-	items := l.clamp()
-	if len(items) == 0 {
+	items := l.data()
+	idx := l.clampView()
+	if len(idx) == 0 {
 		return ""
 	}
-	return items[l.selected]
+	return items[idx[l.selected]]
 }
 
 func (l *ListComponent) flex() bool { return true }
 func (l *ListComponent) naturalHeight(int) int {
-	if n := len(l.data()); n > 0 {
-		return n
+	n := len(l.view())
+	if n == 0 {
+		n = 1
 	}
-	return 1
+	if l.filtering || l.filter != "" {
+		n++ // "/query" prompt line
+	}
+	return n
 }
 
 func (l *ListComponent) render(ctx *renderCtx, width, height int) []string {
-	items := l.clamp()
+	items := l.data()
+	idx := l.clampView()
 	if height == 0 || width <= 0 {
 		return nil
 	}
-	if len(items) == 0 {
-		return []string{dimStyle.Render(truncateVis("  (nothing yet)", width))}
-	}
-	win := height
-	if win < 0 || win > len(items) {
-		win = len(items)
-	}
-	if l.selected < l.offset {
-		l.offset = l.selected
-	}
-	if l.selected >= l.offset+win {
-		l.offset = l.selected - win + 1
-	}
-	l.offset = clampInt(l.offset, 0, max(0, len(items)-win))
 	focused := ctx != nil && ctx.app != nil && ctx.app.focused() == Component(l)
-	lines := make([]string, 0, win)
-	for i := l.offset; i < l.offset+win && i < len(items); i++ {
+	var lines []string
+	header := 0
+	if l.filtering || l.filter != "" {
+		header = 1
+		prompt := "/" + l.filter
+		if l.filtering {
+			prompt += "█"
+		}
+		line := truncateVis(prompt, width)
+		if focused {
+			line = ctx.accent(line)
+		} else {
+			line = ctx.dim(line)
+		}
+		lines = append(lines, line)
+	}
+	if len(idx) == 0 {
+		lines = append(lines, ctx.dim(truncateVis("  (nothing yet)", width)))
+		lines = limitLines(lines, height)
+		ctx.record(l, width, len(lines), header, 0)
+		return lines
+	}
+	win := height - header
+	if win < 0 || win > len(idx) {
+		win = len(idx)
+	}
+	if win < 0 {
+		win = 0
+	}
+	if win > 0 {
+		if l.selected < l.offset {
+			l.offset = l.selected
+		}
+		if l.selected >= l.offset+win {
+			l.offset = l.selected - win + 1
+		}
+		l.offset = clampInt(l.offset, 0, max(0, len(idx)-win))
+	}
+	for i := l.offset; i < l.offset+win && i < len(idx); i++ {
 		marker := "  "
 		if i == l.selected {
 			marker = "> "
 		}
-		line := truncateVis(marker+items[i], width)
+		line := truncateVis(marker+items[idx[i]], width)
 		if i == l.selected && focused {
-			line = accentStyle.Render(line)
+			line = ctx.accent(line)
 		}
 		lines = append(lines, line)
 	}
+	lines = limitLines(lines, height)
+	ctx.record(l, width, len(lines), header, l.offset)
 	return lines
 }
 
 func (l *ListComponent) move(delta int) {
-	items := l.clamp()
-	if len(items) == 0 {
+	idx := l.clampView()
+	if len(idx) == 0 {
 		return
 	}
-	l.selected = clampInt(l.selected+delta, 0, len(items)-1)
+	l.selected = clampInt(l.selected+delta, 0, len(idx)-1)
+}
+
+// setFilter replaces the filter query and resets the view
+// selection to the first match.
+func (l *ListComponent) setFilter(q string) {
+	l.filter = q
+	l.selected, l.offset = 0, 0
+}
+
+// clearFilter drops the filter, keeping the same item selected.
+func (l *ListComponent) clearFilter() {
+	orig := l.Selected()
+	l.filter = ""
+	l.filtering = false
+	l.selected = clampInt(orig, 0, max(0, len(l.data())-1))
+	l.offset = 0
 }
 
 // InputComponent is a single-line text field bound to *value, kept in sync
@@ -863,6 +1497,7 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 		display = string(runes[:in.cursor]) + "█" + string(runes[in.cursor:])
 	}
 	avail := width - visWidth(prompt)
+	ctx.record(in, width, 1, 0, 0)
 	if avail < 1 {
 		return []string{truncateVis(prompt+display, width)}
 	}
@@ -877,12 +1512,12 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 		}
 		display = string(dr[start : start+avail])
 	}
-	// Typed text (and the block cursor) always explicit bright
-	// white (raw SGR 97, so profile detection cannot dim it),
-	// never dim, focused or not.
-	styled := "\x1b[97m" + display + "\x1b[m"
+	// Typed text (and the block cursor) always explicit
+	// (raw SGR 97 on dark, so profile detection cannot dim
+	// it), never dim, focused or not. Plain theme: unstyled.
+	styled := applySGR(display, ctx.inputCodes())
 	if focused {
-		return []string{accentStyle.Render(prompt) + styled}
+		return []string{ctx.accent(prompt) + styled}
 	}
 	return []string{prompt + styled}
 }
@@ -929,19 +1564,29 @@ func (c *ConfirmComponent) render(ctx *renderCtx, width, height int) []string {
 		line = c.prompt + " " + line
 	}
 	line = truncateVis(line, width)
+	ctx.record(c, width, 1, 0, 0)
 	if ctx != nil && ctx.app != nil && ctx.app.focused() == Component(c) {
-		line = accentStyle.Render(line)
+		line = ctx.accent(line)
 	}
 	return []string{line}
 }
 
 // TableComponent is a selectable, scrolling table. rows is called on every
 // render/key so it always reflects current data.
+//
+// Pressing "s" while the table is focused cycles sorting:
+// none -> column 0 ascending -> column 0 descending ->
+// column 1 ascending -> ... -> none. The sorted header shows
+// ▲ or ▼. Sorting is stable and numeric-aware; selection
+// stays at the same view position (clamped), while Selected
+// and OnSelect report the ORIGINAL row index.
 type TableComponent struct {
 	headers  []string
 	rows     func() [][]string
-	selected int
+	selected int // position in the (possibly sorted) view
 	offset   int
+	sortCol  int // -1 = unsorted; set by Table()
+	sortAsc  bool
 }
 
 func (t *TableComponent) data() [][]string {
@@ -949,6 +1594,49 @@ func (t *TableComponent) data() [][]string {
 		return nil
 	}
 	return t.rows()
+}
+
+// view returns original row indices in display order.
+func (t *TableComponent) view() []int {
+	rows := t.data()
+	idx := make([]int, len(rows))
+	for i := range idx {
+		idx[i] = i
+	}
+	if t.sortCol < 0 {
+		return idx
+	}
+	cell := func(orig int) string {
+		if t.sortCol < len(rows[orig]) {
+			return rows[orig][t.sortCol]
+		}
+		return ""
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		ca, cb := cell(idx[a]), cell(idx[b])
+		less := false
+		if fa, errA := strconv.ParseFloat(strings.TrimSpace(ca), 64); errA == nil {
+			if fb, errB := strconv.ParseFloat(strings.TrimSpace(cb), 64); errB == nil {
+				less = fa < fb
+				if fa == fb {
+					return false
+				}
+				if t.sortAsc {
+					return less
+				}
+				return !less
+			}
+		}
+		less = strings.ToLower(ca) < strings.ToLower(cb)
+		if strings.EqualFold(ca, cb) {
+			return false
+		}
+		if t.sortAsc {
+			return less
+		}
+		return !less
+	})
+	return idx
 }
 
 func (t *TableComponent) clamp() [][]string {
@@ -961,16 +1649,64 @@ func (t *TableComponent) clamp() [][]string {
 	return rows
 }
 
-// Selected returns the selected row index (0 when empty).
-func (t *TableComponent) Selected() int { t.clamp(); return t.selected }
+// Selected returns the selected ORIGINAL row index (0 when
+// empty), even while the view is sorted.
+func (t *TableComponent) Selected() int {
+	t.clamp()
+	idx := t.view()
+	if len(idx) == 0 {
+		return 0
+	}
+	return idx[clampInt(t.selected, 0, len(idx)-1)]
+}
+
+// cycleSort advances the sort state (see type comment).
+func (t *TableComponent) cycleSort() {
+	n := len(t.headers)
+	for _, r := range t.data() {
+		if len(r) > n {
+			n = len(r)
+		}
+	}
+	if n == 0 {
+		t.sortCol = -1
+		return
+	}
+	switch {
+	case t.sortCol < 0:
+		t.sortCol, t.sortAsc = 0, true
+	case t.sortAsc:
+		t.sortAsc = false
+	case t.sortCol+1 < n:
+		t.sortCol, t.sortAsc = t.sortCol+1, true
+	default:
+		t.sortCol = -1
+	}
+	t.clamp() // selection position kept, clamped
+}
 
 func (t *TableComponent) flex() bool { return true }
 func (t *TableComponent) naturalHeight(int) int {
 	return len(t.data()) + 2 // header + separator
 }
 
+// displayHeaders is headers with the sort indicator appended.
+func (t *TableComponent) displayHeaders() []string {
+	out := make([]string, len(t.headers))
+	copy(out, t.headers)
+	if t.sortCol >= 0 && t.sortCol < len(out) {
+		if t.sortAsc {
+			out[t.sortCol] += " ▲"
+		} else {
+			out[t.sortCol] += " ▼"
+		}
+	}
+	return out
+}
+
 func (t *TableComponent) columnWidths(rows [][]string, width int) []int {
-	n := len(t.headers)
+	headers := t.displayHeaders()
+	n := len(headers)
 	for _, r := range rows {
 		if len(r) > n {
 			n = len(r)
@@ -981,8 +1717,8 @@ func (t *TableComponent) columnWidths(rows [][]string, width int) []int {
 	}
 	widths := make([]int, n)
 	for i := 0; i < n; i++ {
-		if i < len(t.headers) {
-			widths[i] = visWidth(t.headers[i])
+		if i < len(headers) {
+			widths[i] = visWidth(headers[i])
 		}
 		for _, r := range rows {
 			if i < len(r) && visWidth(r[i]) > widths[i] {
@@ -1041,17 +1777,19 @@ func (t *TableComponent) render(ctx *renderCtx, width, height int) []string {
 		return nil
 	}
 	rows := t.clamp()
+	idx := t.view()
 	widths := t.columnWidths(rows, width)
-	header := truncateVis("  "+formatRow(t.headers, widths), width)
+	header := truncateVis("  "+formatRow(t.displayHeaders(), widths), width)
 	if height == 1 {
-		return []string{boldStyle.Render(header)}
+		ctx.record(t, width, 1, 1, t.offset)
+		return []string{applySGR(header, ctx.titleCodes())}
 	}
 	sepParts := make([]string, len(widths))
 	for i, w := range widths {
 		sepParts[i] = strings.Repeat("-", w)
 	}
 	sep := truncateVis("  "+strings.Join(sepParts, "-+-"), width)
-	lines := []string{boldStyle.Render(header), dimStyle.Render(sep)}
+	lines := []string{applySGR(header, ctx.titleCodes()), ctx.dim(sep)}
 	win := height - 2
 	if win < 0 || win > len(rows) {
 		win = len(rows)
@@ -1066,18 +1804,20 @@ func (t *TableComponent) render(ctx *renderCtx, width, height int) []string {
 		t.offset = clampInt(t.offset, 0, max(0, len(rows)-win))
 	}
 	focused := ctx != nil && ctx.app != nil && ctx.app.focused() == Component(t)
-	for i := t.offset; i < t.offset+win && i < len(rows); i++ {
+	for i := t.offset; i < t.offset+win && i < len(idx); i++ {
 		marker := "  "
 		if i == t.selected {
 			marker = "> "
 		}
-		line := truncateVis(marker+formatRow(rows[i], widths), width)
+		line := truncateVis(marker+formatRow(rows[idx[i]], widths), width)
 		if i == t.selected && focused {
-			line = accentStyle.Render(line)
+			line = ctx.accent(line)
 		}
 		lines = append(lines, line)
 	}
-	return limitLines(lines, height)
+	lines = limitLines(lines, height)
+	ctx.record(t, width, len(lines), 2, t.offset)
+	return lines
 }
 
 func (t *TableComponent) move(delta int) {
@@ -1100,7 +1840,7 @@ func Progress(label string, value func() float64) Component {
 }
 func (c *progressComp) flex() bool            { return false }
 func (c *progressComp) naturalHeight(int) int { return 1 }
-func (c *progressComp) render(_ *renderCtx, width, height int) []string {
+func (c *progressComp) render(ctx *renderCtx, width, height int) []string {
 	if height == 0 || width <= 0 {
 		return nil
 	}
@@ -1122,8 +1862,8 @@ func (c *progressComp) render(_ *renderCtx, width, height int) []string {
 	if barW > 0 {
 		filled = int(math.Round(v / 100 * float64(barW)))
 	}
-	line := prefix + "[" + strings.Repeat("█", filled) +
-		strings.Repeat("-", barW-filled) + "]" + suffix
+	line := prefix + "[" + ctx.accent(strings.Repeat("█", filled)) +
+		ctx.dim(strings.Repeat("-", barW-filled)) + "]" + suffix
 	return []string{truncateVis(line, width)}
 }
 
@@ -1158,56 +1898,114 @@ type styledComp struct {
 	codes string // SGR parameters, e.g. "1;31"; "" = no styling
 }
 
-// styleCodes turns style words (red bold) into SGR parameters
-// ("31;1"). Unknown words are ignored.
+// parseHex parses "#rrggbb" or "#rgb" into components.
+func parseHex(s string) (r, g, b int, ok bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if !strings.HasPrefix(s, "#") {
+		return 0, 0, 0, false
+	}
+	h := s[1:]
+	if len(h) == 3 {
+		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
+	}
+	if len(h) != 6 {
+		return 0, 0, 0, false
+	}
+	v, err := strconv.ParseUint(h, 16, 32)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return int(v >> 16 & 0xff), int(v >> 8 & 0xff), int(v & 0xff), true
+}
+
+// fgCode turns one colour word into its foreground SGR
+// parameter: a name (red -> "31", brightred -> "91") or a hex
+// colour (#ff8800 -> "38;2;255;136;0", truecolor). "" if
+// unknown.
+func fgCode(word string) string {
+	if r, g, b, ok := parseHex(word); ok {
+		return fmt.Sprintf("38;2;%d;%d;%d", r, g, b)
+	}
+	switch strings.ToLower(word) {
+	case "black":
+		return "30"
+	case "red":
+		return "31"
+	case "green":
+		return "32"
+	case "yellow":
+		return "33"
+	case "blue":
+		return "34"
+	case "magenta", "purple":
+		return "35"
+	case "cyan":
+		return "36"
+	case "white":
+		return "37"
+	case "gray", "grey":
+		return "90"
+	case "brightred", "pink":
+		return "91"
+	case "brightgreen":
+		return "92"
+	case "brightyellow":
+		return "93"
+	case "brightblue":
+		return "94"
+	case "brightmagenta":
+		return "95"
+	case "brightcyan":
+		return "96"
+	case "brightwhite":
+		return "97"
+	}
+	return ""
+}
+
+// styleCodes turns style words (red bold, #ff8800 bold) into
+// SGR parameters ("31;1", "38;2;255;136;0;1"). Unknown words
+// are ignored.
 func styleCodes(style string) string {
 	var codes []string
 	for _, w := range strings.Fields(strings.ToLower(style)) {
 		switch w {
-		case "black":
-			codes = append(codes, "30")
-		case "red":
-			codes = append(codes, "31")
-		case "green":
-			codes = append(codes, "32")
-		case "blue":
-			codes = append(codes, "34")
-		case "yellow":
-			codes = append(codes, "33")
-		case "magenta":
-			codes = append(codes, "35")
-		case "cyan":
-			codes = append(codes, "36")
-		case "white":
-			codes = append(codes, "37")
-		case "gray", "grey":
-			codes = append(codes, "90")
 		case "bold":
 			codes = append(codes, "1")
 		case "dim":
 			codes = append(codes, "2")
+		case "italic":
+			codes = append(codes, "3")
 		case "underline":
 			codes = append(codes, "4")
+		default:
+			if c := fgCode(w); c != "" {
+				codes = append(codes, c)
+			}
 		}
 	}
 	return strings.Join(codes, ";")
 }
 
-// bgCode turns a background colour word into its SGR parameter
-// (blue -> "44"). Unknown words give "".
+// bgCode turns a background colour into its SGR parameter:
+// a word (blue -> "44", gray -> "100") or a hex colour
+// (#171717 -> "48;2;23;23;23"). Unknown gives "".
 func bgCode(colour string) string {
-	switch strings.ToLower(colour) {
+	if r, g, b, ok := parseHex(colour); ok {
+		return fmt.Sprintf("48;2;%d;%d;%d", r, g, b)
+	}
+	switch strings.ToLower(strings.TrimSpace(colour)) {
 	case "black":
 		return "40"
 	case "red":
 		return "41"
 	case "green":
 		return "42"
-	case "blue":
-		return "44"
 	case "yellow":
 		return "43"
-	case "magenta":
+	case "blue":
+		return "44"
+	case "magenta", "purple":
 		return "45"
 	case "cyan":
 		return "46"
@@ -1215,6 +2013,32 @@ func bgCode(colour string) string {
 		return "47"
 	case "gray", "grey":
 		return "100"
+	case "brightred", "pink":
+		return "101"
+	case "brightgreen":
+		return "102"
+	case "brightyellow":
+		return "103"
+	case "brightblue":
+		return "104"
+	case "brightmagenta":
+		return "105"
+	case "brightcyan":
+		return "106"
+	case "brightwhite":
+		return "107"
+	}
+	return ""
+}
+
+// styleColourWord extracts the first colour word (name or
+// #hex) from a style string, for components like Badge that
+// need the colour itself rather than SGR codes.
+func styleColourWord(style string) string {
+	for _, w := range strings.Fields(strings.ToLower(style)) {
+		if fgCode(w) != "" {
+			return w
+		}
 	}
 	return ""
 }
@@ -1291,7 +2115,7 @@ func NewConfirm(prompt string, value *bool) *ConfirmComponent {
 
 // Table creates a selectable, scrolling table.
 func Table(headers []string, rows func() [][]string) *TableComponent {
-	return &TableComponent{headers: headers, rows: rows}
+	return &TableComponent{headers: headers, rows: rows, sortCol: -1}
 }
 
 // NewTable is an alias for Table.
@@ -1310,6 +2134,11 @@ type App struct {
 	onSubmit   []func(value string)
 	focusIdx   int
 	focusInit  bool
+	focusComp  Component // identity of the focused component
+	savedFocus Component // focus to restore when a modal closes
+	theme      string    // ""|dark|light|plain ("" = dark)
+	help       bool      // help overlay open
+	rects      []rect    // interactive bounds from last Render
 	width      int
 	height     int
 	tick       int
@@ -1326,6 +2155,20 @@ func (a *App) Add(components ...Component) {
 		if c != nil {
 			a.components = append(a.components, c)
 		}
+	}
+}
+
+// Theme sets the colour theme: "dark" (default), "light" or
+// "plain". It affects the default foreground, border, dim and
+// focus-accent colours. "plain" strips every default colour
+// code (no ANSI in titles, footers, focus rings, inputs...);
+// explicit user styles (Styled, box colours, badge style,
+// divider style, hex colours) are always kept. Unknown names
+// are ignored.
+func (a *App) Theme(name string) {
+	switch strings.ToLower(name) {
+	case "dark", "light", "plain":
+		a.theme = strings.ToLower(name)
 	}
 }
 
@@ -1367,25 +2210,80 @@ func (a *App) interactives() []Component {
 	return out
 }
 
+// firstTyping returns the index of the first Input/Textarea in
+// flat, or -1. Focus starts there so typing works immediately
+// instead of going nowhere while an (often empty) list holds
+// focus. Tab reaches the rest.
+func firstTyping(flat []Component) int {
+	for i, c := range flat {
+		switch c.(type) {
+		case *InputComponent, *TextareaComponent:
+			return i
+		}
+	}
+	return -1
+}
+
 func (a *App) focused() Component {
 	flat := a.interactives()
 	if len(flat) == 0 {
 		return nil
 	}
-	if !a.focusInit {
-		// Start on the first input when there is one, so typing
-		// works immediately instead of going nowhere while an
-		// (often empty) list holds focus. Tab reaches the rest.
-		a.focusInit = true
+	// Focus is tracked by identity so it survives the
+	// interactive set changing (tabs, modal open/close).
+	if a.focusComp != nil {
 		for i, c := range flat {
-			if _, ok := c.(*InputComponent); ok {
+			if c == a.focusComp {
 				a.focusIdx = i
-				break
+				return c
 			}
 		}
 	}
+	if !a.focusInit {
+		a.focusInit = true
+		if i := firstTyping(flat); i >= 0 {
+			a.focusIdx = i
+		}
+	} else if a.savedFocus != nil && findOpenModal(a.components) == nil {
+		// A modal just closed: restore the focus it replaced.
+		restored := false
+		for i, c := range flat {
+			if c == a.savedFocus {
+				a.focusIdx = i
+				restored = true
+				break
+			}
+		}
+		a.savedFocus = nil
+		if !restored {
+			if i := firstTyping(flat); i >= 0 {
+				a.focusIdx = i
+			}
+		}
+	} else {
+		if findOpenModal(a.components) != nil && a.focusComp != nil && a.savedFocus == nil {
+			a.savedFocus = a.focusComp
+		}
+		if i := firstTyping(flat); i >= 0 {
+			a.focusIdx = i
+		}
+	}
 	a.focusIdx = clampInt(a.focusIdx, 0, len(flat)-1)
-	return flat[a.focusIdx]
+	a.focusComp = flat[a.focusIdx]
+	return a.focusComp
+}
+
+// setFocus focuses comp if it is currently interactive.
+func (a *App) setFocus(comp Component) bool {
+	for i, c := range a.interactives() {
+		if c == comp {
+			a.focusIdx = i
+			a.focusComp = comp
+			a.focusInit = true
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeKey(key string) string {
@@ -1402,141 +2300,349 @@ func normalizeKey(key string) string {
 	return key
 }
 
+// typingFocused reports whether printable keys are being
+// typed as text right now (input, textarea, list filter).
+func typingFocused(focused Component) bool {
+	switch f := focused.(type) {
+	case *InputComponent, *TextareaComponent:
+		return true
+	case *ListComponent:
+		return f.filtering
+	}
+	return false
+}
+
 // HandleKey simulates one key press and reports whether the app
 // should exit. It is used by Run internally and by tests.
 //
 // Order: (1) built-in state change for the focused component
 // (typing/selection/toggle/focus cycle); (2) OnKey handlers for
 // the key; (3) OnSelect/OnSubmit callbacks from step 1; (4) quit
-// decision. esc and ctrl+c always quit (after their OnKey
-// handlers). q quits unless an Input is focused, in which case it
-// is typed. While an Input is focused, printable characters are
-// consumed by typing and do not fire OnKey handlers; special keys
-// (enter, tab, esc, arrows, backspace...) still do.
+// decision.
+//
+// Esc priority: help overlay open -> close it; modal open ->
+// close it; list filter mode -> clear the filter; otherwise
+// quit. Ctrl+c always quits. "?" toggles the help overlay
+// unless typing. q quits unless typing in an input, textarea
+// or list filter, where it is typed. While typing, printable
+// characters are consumed as text and do not fire OnKey
+// handlers; special keys (enter, tab, esc, arrows,
+// backspace...) still do. The "/" that opens list filtering
+// and the "?" that opens help are likewise consumed.
 func (a *App) HandleKey(key string) bool {
 	key = normalizeKey(key)
 	focused := a.focused()
-	_, inputFocused := focused.(*InputComponent)
+	typing := typingFocused(focused)
 
-	if key == "esc" || key == "ctrl+c" {
+	if key == "ctrl+c" {
 		a.fireOnKey(key)
 		a.quit = true
 		return true
+	}
+	if key == "esc" {
+		a.fireOnKey(key)
+		switch {
+		case a.help:
+			a.help = false
+		case findOpenModal(a.components) != nil:
+			m := findOpenModal(a.components)
+			*m.show = false
+		default:
+			if list, ok := focused.(*ListComponent); ok && list.filtering {
+				list.clearFilter()
+			} else {
+				a.quit = true
+				return true
+			}
+		}
+		return false
+	}
+	if a.help {
+		if key == "?" {
+			a.help = false
+		}
+		return false // help swallows other keys
+	}
+	if key == "?" && !typing {
+		a.help = true
+		return false
 	}
 
 	var selectCb func()
 	var submitCb func()
 	quit := false
+	consumed := false // printable consumed without typing ("/" filter)
 
-	switch f := focused.(type) {
-	case *ListComponent:
+	if list, ok := focused.(*ListComponent); ok && list.filtering {
 		switch key {
-		case "up", "k":
-			f.move(-1)
-		case "down", "j":
-			f.move(1)
-		case "pgup":
-			f.move(-10)
-		case "pgdown":
-			f.move(10)
-		case "home", "g":
-			f.selected = 0
-		case "end", "G":
-			if n := len(f.data()); n > 0 {
-				f.selected = n - 1
-			}
-		case "enter", "space":
-			if len(f.data()) > 0 {
-				idx, item := f.Selected(), f.SelectedItem()
-				selectCb = func() { a.fireOnSelect(idx, item) }
-			}
-		}
-	case *TableComponent:
-		switch key {
-		case "up", "k":
-			f.move(-1)
-		case "down", "j":
-			f.move(1)
-		case "pgup":
-			f.move(-10)
-		case "pgdown":
-			f.move(10)
-		case "home", "g":
-			f.selected = 0
-		case "end", "G":
-			if n := len(f.data()); n > 0 {
-				f.selected = n - 1
-			}
 		case "enter":
-			rows := f.clamp()
-			if len(rows) > 0 {
-				idx := f.Selected()
-				item := ""
-				if len(rows[idx]) > 0 {
-					item = rows[idx][0]
-				}
-				selectCb = func() { a.fireOnSelect(idx, item) }
-			}
-		}
-	case *InputComponent:
-		switch key {
+			list.filtering = false // keep the filter
 		case "backspace":
-			v := []rune(f.sync())
-			if f.cursor > 0 {
-				f.cursor--
-				f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+			r := []rune(list.filter)
+			if len(r) > 0 {
+				list.setFilter(string(r[:len(r)-1]))
 			}
-		case "delete":
-			v := []rune(f.sync())
-			if f.cursor < len(v) {
-				f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
-			}
-		case "left":
-			f.cursor = max(0, f.cursor-1)
-		case "right":
-			f.cursor = min(utf8.RuneCountInString(f.sync()), f.cursor+1)
-		case "home", "ctrl+a":
-			f.cursor = 0
-		case "end", "ctrl+e":
-			f.cursor = utf8.RuneCountInString(f.sync())
-		case "ctrl+u":
-			f.cursor = 0
-			f.set("")
-		case "ctrl+w":
-			v := []rune(f.sync())
-			i := f.cursor
-			for i > 0 && v[i-1] == ' ' {
-				i--
-			}
-			for i > 0 && v[i-1] != ' ' {
-				i--
-			}
-			f.set(string(append(v[:i], v[f.cursor:]...)))
-			f.cursor = i
-		case "enter":
-			val := f.sync()
-			submitCb = func() { a.fireOnSubmit(val) }
+		case "up":
+			list.move(-1)
+		case "down":
+			list.move(1)
+		case "pgup":
+			list.move(-10)
+		case "pgdown":
+			list.move(10)
+		case "tab", "shift+tab":
+			list.filtering = false // keep filter, cycle below
 		case "space":
-			f.insert(" ")
+			list.setFilter(list.filter + " ")
 		default:
 			if isPrintable(key) {
-				f.insert(key)
+				list.setFilter(list.filter + key)
 			}
 		}
-	case *ConfirmComponent:
-		switch key {
-		case "left", "right", "tab", "space", "h", "l":
-			f.set(!f.current())
-		case "y", "Y":
-			f.set(true)
-		case "n", "N":
-			f.set(false)
-		case "enter":
-			val := "no"
-			if f.current() {
-				val = "yes"
+	} else {
+		switch f := focused.(type) {
+		case *ListComponent:
+			switch key {
+			case "up", "k":
+				f.move(-1)
+			case "down", "j":
+				f.move(1)
+			case "pgup":
+				f.move(-10)
+			case "pgdown":
+				f.move(10)
+			case "home", "g":
+				f.selected = 0
+			case "end", "G":
+				if n := len(f.view()); n > 0 {
+					f.selected = n - 1
+				}
+			case "/":
+				f.filtering = true
+				consumed = true
+			case "enter", "space":
+				if len(f.view()) > 0 {
+					idx, item := f.Selected(), f.SelectedItem()
+					selectCb = func() { a.fireOnSelect(idx, item) }
+				}
 			}
-			submitCb = func() { a.fireOnSubmit(val) }
+		case *TableComponent:
+			switch key {
+			case "up", "k":
+				f.move(-1)
+			case "down", "j":
+				f.move(1)
+			case "pgup":
+				f.move(-10)
+			case "pgdown":
+				f.move(10)
+			case "home", "g":
+				f.selected = 0
+			case "end", "G":
+				if n := len(f.data()); n > 0 {
+					f.selected = n - 1
+				}
+			case "s":
+				f.cycleSort()
+			case "enter":
+				rows := f.clamp()
+				if len(rows) > 0 {
+					idx := f.Selected()
+					item := ""
+					if len(rows[idx]) > 0 {
+						item = rows[idx][0]
+					}
+					selectCb = func() { a.fireOnSelect(idx, item) }
+				}
+			}
+		case *ChooseComponent:
+			switch key {
+			case "up", "k":
+				f.move(-1)
+			case "down", "j":
+				f.move(1)
+			case "pgup":
+				f.move(-10)
+			case "pgdown":
+				f.move(10)
+			case "home", "g":
+				f.selected = 0
+			case "end", "G":
+				if n := len(f.data()); n > 0 {
+					f.selected = n - 1
+				}
+			case "enter", "space":
+				if idx, item, ok := f.pick(); ok {
+					selectCb = func() { a.fireOnSelect(idx, item) }
+				}
+			}
+		case *CheckboxComponent:
+			switch key {
+			case "up", "k":
+				f.move(-1)
+			case "down", "j":
+				f.move(1)
+			case "pgup":
+				f.move(-10)
+			case "pgdown":
+				f.move(10)
+			case "home", "g":
+				f.selected = 0
+			case "end", "G":
+				if n := len(f.data()); n > 0 {
+					f.selected = n - 1
+				}
+			case "space":
+				f.toggle()
+			case "enter":
+				items := f.clamp()
+				if len(items) > 0 {
+					idx, item := f.selected, items[f.selected]
+					selectCb = func() { a.fireOnSelect(idx, item) }
+				}
+			}
+		case *TabsComponent:
+			switch key {
+			case "left", "h":
+				f.switchBy(-1)
+			case "right", "l":
+				f.switchBy(1)
+			}
+		case *LogComponent:
+			switch key {
+			case "up", "k":
+				f.scrollBy(-1, f.win)
+			case "down", "j":
+				f.scrollBy(1, f.win)
+			case "pgup":
+				f.scrollBy(-10, f.win)
+			case "pgdown":
+				f.scrollBy(10, f.win)
+			case "home", "g":
+				f.scrollToTop()
+			case "end", "G":
+				f.scrollToBottom()
+			}
+		case *TextareaComponent:
+			switch key {
+			case "backspace":
+				v := []rune(f.sync())
+				if f.cursor > 0 {
+					f.cursor--
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "delete":
+				v := []rune(f.sync())
+				if f.cursor < len(v) {
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "left":
+				f.cursor = max(0, f.cursor-1)
+			case "right":
+				f.cursor = min(utf8.RuneCountInString(f.sync()), f.cursor+1)
+			case "up":
+				f.moveVertical(-1)
+			case "down":
+				f.moveVertical(1)
+			case "home", "ctrl+a":
+				v := []rune(f.sync())
+				for f.cursor > 0 && v[f.cursor-1] != '\n' {
+					f.cursor--
+				}
+			case "end", "ctrl+e":
+				v := []rune(f.sync())
+				for f.cursor < len(v) && v[f.cursor] != '\n' {
+					f.cursor++
+				}
+			case "ctrl+u":
+				f.cursor = 0
+				f.set("")
+			case "enter":
+				f.insert("\n") // newline, never submit
+			case "space":
+				f.insert(" ")
+			default:
+				if isPrintable(key) {
+					f.insert(key)
+				}
+			}
+		case *InputComponent:
+			switch key {
+			case "backspace":
+				v := []rune(f.sync())
+				if f.cursor > 0 {
+					f.cursor--
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "delete":
+				v := []rune(f.sync())
+				if f.cursor < len(v) {
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "left":
+				f.cursor = max(0, f.cursor-1)
+			case "right":
+				f.cursor = min(utf8.RuneCountInString(f.sync()), f.cursor+1)
+			case "home", "ctrl+a":
+				f.cursor = 0
+			case "end", "ctrl+e":
+				f.cursor = utf8.RuneCountInString(f.sync())
+			case "ctrl+u":
+				f.cursor = 0
+				f.set("")
+			case "ctrl+w":
+				v := []rune(f.sync())
+				i := f.cursor
+				for i > 0 && v[i-1] == ' ' {
+					i--
+				}
+				for i > 0 && v[i-1] != ' ' {
+					i--
+				}
+				f.set(string(append(v[:i], v[f.cursor:]...)))
+				f.cursor = i
+			case "enter":
+				if form := findFormOf(a.components, f); form != nil {
+					fields := form.fieldList()
+					idx := -1
+					for i, field := range fields {
+						if field == Component(f) {
+							idx = i
+							break
+						}
+					}
+					if idx >= 0 && idx < len(fields)-1 {
+						a.setFocus(fields[idx+1])
+					} else {
+						title := form.title
+						submitCb = func() { a.fireOnSubmit(title) }
+					}
+				} else {
+					val := f.sync()
+					submitCb = func() { a.fireOnSubmit(val) }
+				}
+			case "space":
+				f.insert(" ")
+			default:
+				if isPrintable(key) {
+					f.insert(key)
+				}
+			}
+		case *ConfirmComponent:
+			switch key {
+			case "left", "right", "tab", "space", "h", "l":
+				f.set(!f.current())
+			case "y", "Y":
+				f.set(true)
+			case "n", "N":
+				f.set(false)
+			case "enter":
+				val := "no"
+				if f.current() {
+					val = "yes"
+				}
+				submitCb = func() { a.fireOnSubmit(val) }
+			}
 		}
 	}
 
@@ -1550,13 +2656,13 @@ func (a *App) HandleKey(key string) bool {
 		a.cycleFocus(-1)
 	}
 
-	if key == "q" && !inputFocused {
+	if key == "q" && !typing {
 		quit = true
 	}
 
 	// OnKey handlers: suppressed only for printable characters
-	// typed into a focused Input (they were consumed as text).
-	if !(inputFocused && (key == "space" || isPrintable(key))) {
+	// consumed as text (or to open the filter).
+	if !consumed && !(typing && (key == "space" || isPrintable(key))) {
 		a.fireOnKey(key)
 	}
 	if selectCb != nil {
@@ -1568,6 +2674,135 @@ func (a *App) HandleKey(key string) bool {
 	if quit || a.quit {
 		a.quit = true
 		return true
+	}
+	return false
+}
+
+// HandleMouse simulates one mouse event at cell (x, y) and
+// reports whether it was handled. button is "left" ("" also
+// counts as left); wheel is -1 for wheel-up, +1 for
+// wheel-down (larger magnitudes scroll further), 0 for a
+// click. It uses the interactive rects recorded by the last
+// Render, so render first (Run renders continuously).
+//
+// A click focuses the interactive component under the cursor
+// and selects the clicked list/table row; clicking a choose
+// row also picks it (sets *value, fires OnSelect), clicking a
+// checkbox row toggles it, clicking a tab label switches to
+// that tab, clicking an input/textarea/confirm/log just
+// focuses it. Wheel scrolls the list/table/choose/checkbox/
+// log under the cursor, or the focused one. While a modal is
+// open only its children respond; a click closes the help
+// overlay.
+func (a *App) HandleMouse(x, y int, button string, wheel int) bool {
+	if a.help {
+		if wheel == 0 {
+			a.help = false
+			return true
+		}
+		return false
+	}
+	if wheel != 0 {
+		target := a.rectAt(x, y)
+		if target == nil || !scrollable(target.comp) {
+			if f := a.focused(); f != nil && scrollable(f) {
+				target = &rect{comp: f}
+			} else {
+				return false
+			}
+		}
+		if !a.isInteractiveNow(target.comp) {
+			return false
+		}
+		switch c := target.comp.(type) {
+		case *ListComponent:
+			c.move(wheel)
+		case *TableComponent:
+			c.move(wheel)
+		case *ChooseComponent:
+			c.move(wheel)
+		case *CheckboxComponent:
+			c.move(wheel)
+		case *LogComponent:
+			c.scrollBy(wheel, c.win)
+		}
+		return true
+	}
+	if button != "" && button != "left" {
+		return false
+	}
+	r := a.rectAt(x, y)
+	if r == nil || !a.isInteractiveNow(r.comp) {
+		return false
+	}
+	a.setFocus(r.comp)
+	row := y - r.y - r.header
+	switch c := r.comp.(type) {
+	case *ListComponent:
+		if row >= 0 {
+			if n := len(c.view()); n > 0 {
+				c.selected = clampInt(r.start+row, 0, n-1)
+			}
+		}
+	case *TableComponent:
+		if row >= 0 {
+			if n := len(c.data()); n > 0 {
+				c.selected = clampInt(r.start+row, 0, n-1)
+			}
+		}
+	case *ChooseComponent:
+		if row >= 0 {
+			if n := len(c.data()); n > 0 {
+				c.selected = clampInt(r.start+row, 0, n-1)
+				if idx, item, ok := c.pick(); ok {
+					a.fireOnSelect(idx, item)
+				}
+			}
+		}
+	case *CheckboxComponent:
+		if row >= 0 {
+			if n := len(c.data()); n > 0 {
+				c.selected = clampInt(r.start+row, 0, n-1)
+				c.toggle()
+			}
+		}
+	case *TabsComponent:
+		for i, span := range c.spans {
+			if x-r.x >= span[0] && x-r.x < span[1] {
+				c.active = i
+				break
+			}
+		}
+	}
+	return true
+}
+
+func scrollable(c Component) bool {
+	switch c.(type) {
+	case *ListComponent, *TableComponent, *ChooseComponent,
+		*CheckboxComponent, *LogComponent:
+		return true
+	}
+	return false
+}
+
+// rectAt returns the topmost (last recorded) rect containing
+// (x, y), or nil.
+func (a *App) rectAt(x, y int) *rect {
+	for i := len(a.rects) - 1; i >= 0; i-- {
+		r := &a.rects[i]
+		if x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h {
+			return r
+		}
+	}
+	return nil
+}
+
+func (a *App) isInteractiveNow(comp Component) bool {
+	for _, c := range a.interactives() {
+		if c == comp {
+			return true
+		}
 	}
 	return false
 }
@@ -1599,7 +2834,10 @@ func (a *App) cycleFocus(delta int) {
 	if len(flat) == 0 {
 		return
 	}
+	a.focused() // sync focusIdx with focusComp
 	a.focusIdx = ((a.focusIdx+delta)%len(flat) + len(flat)) % len(flat)
+	a.focusComp = flat[a.focusIdx]
+	a.focusInit = true
 }
 
 func (a *App) fireOnKey(key string) {
@@ -1623,7 +2861,10 @@ func (a *App) fireOnSubmit(value string) {
 // visible cells. The app name is not displayed (it is the
 // window title only); a Title component shows a heading.
 // Top-level Footer/StatusBar components pin to the bottom and
-// are optional.
+// are optional. An open modal and the help overlay draw
+// centered over a dimmed background; a toast draws at the
+// bottom-right. Rendering records interactive rects for
+// HandleMouse and may clear an expired toast message.
 func (a *App) Render(width, height int) string {
 	if width <= 0 {
 		width = 80
@@ -1632,6 +2873,7 @@ func (a *App) Render(width, height int) string {
 		height = 24
 	}
 	a.width, a.height = width, height
+	a.rects = a.rects[:0]
 	ctx := &renderCtx{app: a}
 
 	var body, pinned []Component
@@ -1644,24 +2886,132 @@ func (a *App) Render(width, height int) string {
 		}
 	}
 
-	var lines []string
-	footerLines := renderColumn(ctx, pinned, width, len(pinned))
-	bodyH := height - len(lines) - len(footerLines)
-	if bodyH < 0 { // tiny screen: footer wins over body
-		footerLines = limitLines(footerLines, max(0, height))
-		bodyH = 0
-	}
+	footerH := min(len(pinned), height)
+	bodyH := height - footerH
 	bodyLines := renderColumn(ctx, body, width, bodyH)
-	lines = append(lines, bodyLines...)
-	for len(lines) < height-len(footerLines) {
+	lines := append([]string{}, bodyLines...)
+	for len(lines) < bodyH {
 		lines = append(lines, "")
 	}
-	lines = append(lines, footerLines...)
+	if footerH > 0 {
+		lines = append(lines, renderColumn(ctx.at(0, bodyH), pinned, width, footerH)...)
+	}
 	lines = limitLines(lines, height)
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
 	for i := range lines {
 		lines[i] = truncateVis(lines[i], width)
 	}
+
+	// Overlays, bottom to top: toast, modal, help.
+	if toast := findToast(a.components); toast != nil {
+		if msg := toast.current(a); msg != "" {
+			pill := " " + msg + " "
+			if visWidth(pill) > width {
+				pill = truncateVis(pill, width)
+			}
+			codes := "1;30;46"
+			if a.theme == "light" {
+				codes = "1;97;44"
+			}
+			if a.theme != "plain" {
+				pill = applySGR(pill, codes)
+			}
+			x := max(0, width-visWidth(pill)-1)
+			y := max(0, height-2)
+			overlayLines(lines, []string{pill}, x, y, width, "")
+		}
+	}
+	if modal := findOpenModal(a.components); modal != nil {
+		boxW := clampInt(width*3/5, min(24, width), max(2, width-2))
+		innerW := max(0, boxW-4)
+		boxH := clampInt(childrenNatural(modal.children, innerW)+2, min(3, height), height)
+		x := max(0, (width-boxW)/2)
+		y := max(0, (height-boxH)/2)
+		box := &boxComp{title: modal.title, children: modal.children, padX: 1}
+		boxLines := box.render(ctx.at(x, y), boxW, boxH)
+		overlayLines(lines, boxLines, x, y, width, ctx.dimCodes())
+	}
+	if a.help {
+		helpLines := []string{
+			"tab / shift+tab   move focus",
+			"up/down, j/k      move selection",
+			"left/right, h/l   switch tab / confirm",
+			"enter             select / submit",
+			"space             toggle checkbox / pick",
+			"/                 filter list",
+			"s                 sort table",
+			"?                 this help",
+			"esc               close / quit",
+			"q                 quit",
+		}
+		children := make([]Component, len(helpLines))
+		for i, l := range helpLines {
+			children[i] = Text(l)
+		}
+		boxW := clampInt(44, min(24, width), max(2, width-2))
+		boxH := clampInt(len(helpLines)+2, min(3, height), height)
+		x := max(0, (width-boxW)/2)
+		y := max(0, (height-boxH)/2)
+		box := &boxComp{title: "Keys", children: children, padX: 1}
+		boxLines := box.render(ctx.at(x, y), boxW, boxH)
+		overlayLines(lines, boxLines, x, y, width, ctx.dimCodes())
+	}
 	return strings.Join(lines, "\n")
+}
+
+// overlayLines splices box lines into screen lines at (x, y).
+// When dimCodes is non-empty the background is dimmed first
+// (its own styling stripped, theme dim applied); with "" the
+// background outside the box is left untouched.
+func overlayLines(lines, box []string, x, y, width int, dimCodes string) {
+	if dimCodes != "" {
+		for i, l := range lines {
+			plain := stripANSI(l)
+			if strings.TrimSpace(plain) != "" {
+				lines[i] = applySGR(plain, dimCodes)
+			} else {
+				lines[i] = plain
+			}
+		}
+	}
+	for i, bl := range box {
+		yy := y + i
+		if yy < 0 || yy >= len(lines) {
+			continue
+		}
+		plain := []rune(padVis(stripANSI(lines[yy]), width))
+		bw := visWidth(bl)
+		left := ""
+		if x > 0 {
+			left = string(plain[:min(x, len(plain))])
+		}
+		right := ""
+		if x+bw < len(plain) {
+			right = string(plain[x+bw:])
+		}
+		if dimCodes != "" {
+			if strings.TrimSpace(left) != "" {
+				left = applySGR(left, dimCodes)
+			}
+			if strings.TrimSpace(right) != "" {
+				right = applySGR(right, dimCodes)
+			}
+		} else {
+			// Keep the original background styling outside
+			// the box only when it is plain text there;
+			// splicing into styled text would corrupt it,
+			// so fall back to the plain segments.
+			left = strings.TrimRight(left, " ")
+			if left != "" {
+				left = padVis(left, x)
+			} else if x > 0 {
+				left = strings.Repeat(" ", x)
+			}
+		}
+		lines[yy] = truncateVis(left+bl+right, width)
+	}
 }
 
 // ---- Bubble Tea v2 program ----
@@ -1693,6 +3043,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.app.HandleKey(msg.String()) {
 			return m, tea.Quit
 		}
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.app.HandleMouse(msg.X, msg.Y, "left", 0)
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.app.HandleMouse(msg.X, msg.Y, "", -1)
+		case tea.MouseWheelDown:
+			m.app.HandleMouse(msg.X, msg.Y, "", 1)
+		}
 	}
 	return m, nil
 }
@@ -1701,6 +3062,7 @@ func (m model) View() tea.View {
 	v := tea.NewView(m.app.Render(m.app.width, m.app.height))
 	v.AltScreen = true // alternate screen; restored on quit
 	v.WindowTitle = m.app.name
+	v.MouseMode = tea.MouseModeCellMotion // clicks + wheel
 	return v
 }
 

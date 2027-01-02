@@ -124,8 +124,40 @@ left card to turn it into a menu.
   official library).
 - `say` inside a handler: compile error. Change state; live
   components (`list`, `table`, `progress`) redraw themselves.
-- Expecting `title`/`text`/`status` to update when a variable
-  changes: they are evaluated once when the screen is built.
-  Use a live component for changing values.
+- Writing a plain literal heading and expecting it to change:
+  write a variable or interpolation (`title greeting`) and it
+  is live, redrawing when the value changes.
 - Pressing `q` while typing in an input types the letter `q`.
   Tab away from the input first, or press `esc` to quit.
+
+## Sidebar with hex colours
+
+```tricks
+use tui
+
+screen
+    row
+        box "" width 25 height full bg #171717 no border
+            text ""
+        box "" width 75 height full bg #000000 no border
+            text ""
+
+start screen
+```
+
+Exact dark gray sidebar, pure black main area, no padding,
+no border, full height. This is `examples/tui-sidebar/`.
+
+## Form app and tabs dashboard
+
+`examples/tui-form/` is a signup form: labeled inputs, a
+textarea, enter moves to the next field, enter on the last
+submits and a toast confirms. `examples/tui-tabs/` is a
+settings dashboard with tabs, choose, checkboxes, a log view,
+a rounded hex-coloured card and a modal (press `a`).
+
+```text
+cd examples/tui-form
+tiki install tui
+tricks run
+```

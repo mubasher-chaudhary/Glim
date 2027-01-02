@@ -49,3 +49,22 @@ not combine with `no border` — there is no border to colour.
 
 Themes, custom borders and mouse support are planned for a
 later phase; the component shapes will not change.
+
+## Hex colours, borders, padding, themes (tui 1.3.22)
+
+```tricks
+screen
+    theme dark
+    title "Hi" align center in #ff8800 bold
+    box "Card" padding 1 margin 1 align center border rounded in cyan bg #171717
+        text "inside"
+```
+
+Hex is `#` plus exactly 6 hex digits, truecolor, anywhere a
+colour fits (`in #ff8800`, `bg #171717`). Box tails in strict
+order: width, height, padding, margin, align, border
+(normal/rounded/double/thick), in, bg, no border. Themes:
+`theme dark` (default), `theme light`, `theme plain` — first
+line in screen. Plain removes default theme colours; colours
+you write yourself still show. Focus is shown consistently:
+accent marker/border on the focused component.

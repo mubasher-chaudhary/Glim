@@ -1,0 +1,29 @@
+-- Form TUI: labeled fields, enter moves to the next field,
+-- enter on the last field submits.
+-- Install once: tiki install tui
+use tui
+
+name = ""
+email = ""
+notes = ""
+notice = ""
+saved = "not saved yet"
+
+screen "Signup"
+    theme dark
+    title "Create account" align center in #ff8800 bold
+    badge "NEW" in green
+    divider in gray
+    form "Your details"
+        input "Name" into name
+        input "Email" into email
+        textarea "Notes" into notes
+    text saved
+    toast notice
+    footer "tab move - enter next/submit - ? help - q quit"
+
+on submit value
+    saved = "saved [name] <[email]>"
+    notice = "Account saved"
+
+start screen

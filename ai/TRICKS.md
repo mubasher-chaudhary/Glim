@@ -596,7 +596,7 @@ Rules, exact shapes only:
   including border (minimum 3), or `height full` to fill the
   available height; content pads inside or clips.
   Only box takes width/height.
-- Borderless card: `box "" width 25 height full bg gray
+- Borderless card: `box "" width 25 height full bg #171717
   no border` — empty title, `no border` last. No border
   characters, no title, no interior padding; bg fills the
   whole rectangle edge to edge. `in` colour with no border
@@ -629,14 +629,59 @@ start screen
   on key; special keys still fire, and on key "enter" sees the
   typed value. q quits when no input is focused; esc/ctrl+c
   always quit.
-- Live components: list, table, progress, input, confirm.
-  title/text/footer/status are evaluated once at screen build.
+- Live components: list, table, progress, input, confirm,
+  and title/text/footer/status/badge when written with a
+  variable or interpolation.
 - Inside handlers `say`/`ask`/`give`/`fail`/`expect` are
   compile errors; change state instead, try/catch for failures.
 - `use tui` without installing is an error: run
   `tiki install tui`. Scaffold: `tricks new app --template tui`.
   Examples: examples/hello-tui, examples/tui-todo,
-  examples/tui-dashboard, examples/tui-sidebar. Lib docs: libs/tui/docs/.
+  examples/tui-dashboard, examples/tui-sidebar,
+  examples/tui-form, examples/tui-tabs. Lib docs: libs/tui/docs/.
+
+### TUI batch components and styling (v0.10.0, tui 1.3.22)
+More components, exact shapes:
+- `choose <list of text> into <text var>` single-select menu
+  (arrows, enter/space picks, fires on select).
+- `checkboxes <list of text> into <list of text var>`
+  (space toggles, picked stays in item order).
+- `textarea "prompt" into <text var>` multi-line field
+  (enter makes a new line, tab moves focus).
+- `tabs` block of only `tab "Label"` blocks; left/right
+  switch when tabs are focused; only the active tab shows.
+- `modal "Title" when <yes-no var>` + block, top level in
+  screen only; overlay dialog, esc closes it (no quit).
+- `toast <text var>`, top level only; shows a timed
+  notification and clears the variable after about 3 seconds.
+  Set the variable in a handler to show it.
+- `form "Title"` + block of only input/textarea/confirm;
+  enter moves to the next field, enter on the last fires
+  on submit with the form title as value.
+- `log <list of text>` scrollable log, follows the bottom
+  until you scroll up. `divider [in style]`, `spacer [1-20]`,
+  `badge <text> [align ...] [in style]` pill label.
+- `theme dark|light|plain` first line inside screen, once.
+  Dark is the default. Plain removes default theme colours;
+  colours you write yourself still show.
+- Hex colours anywhere a colour fits: `in #ff8800`,
+  `bg #171717` (exactly # plus 6 hex digits, truecolor).
+- Box tails in strict order: width, height,
+  `padding 0-10`, `margin 0-10`, `align left|center|right`,
+  `border normal|rounded|double|thick`, in, bg, no border.
+  Example: `box "Card" padding 1 border rounded in #ff8800`.
+  Align also on title/text/footer/status/badge:
+  `text "hi" align center in red bold`.
+- List search: press `/` on a focused list, type to filter,
+  enter keeps the filter, esc clears it. Table sorting:
+  press `s` on a focused table to cycle sort column and
+  direction. Progress shows percent text. title/text/footer/
+  status/badge are LIVE: write a variable or interpolation
+  and they redraw when it changes.
+- Mouse: click focuses and selects, scroll wheel scrolls
+  list/table/log. Press `?` (not while typing) for the help
+  overlay listing keys; esc closes help/modal/filter first,
+  then quits.
 
 ### Concurrency (no use line needed; wait needs use time)
 ```tricks

@@ -10,17 +10,20 @@
 //	...
 //
 // State is plain top-level variables captured by the closures,
-// exactly like web route handlers capture them. list, table and
-// progress read through getter closures so the screen always
-// shows the current value; input and confirm fill their variable
-// through a pointer as the person types or answers. When the
-// checker marked a handler or a getter as touching shared
-// values, it holds _tricksMu, the same mutex background and
-// together blocks use, so background updates cannot race the
-// screen. Text components (title, text, footer, status,
-// spinner, a box title, an input prompt) are worked out once
-// when the screen is built; values that change belong in a
-// list, table or progress, or in an input/confirm variable.
+// exactly like web route handlers capture them. Live components
+// read through getter closures so the screen always shows the
+// current value: title, text, footer, status and badge (unless
+// their words are plain text written in the code, which never
+// changes), and list, choose, checkboxes, log, table and
+// progress. Input, textarea, confirm, choose and checkboxes
+// fill their variable through a pointer as the person types,
+// answers or picks; modal and toast read theirs through a
+// pointer. When the checker marked a handler or a getter as
+// touching shared values, it holds _tricksMu, the same mutex
+// background and together blocks use, so background updates
+// cannot race the screen. Spinner text, a box/tab/modal/form
+// title, and an input prompt are worked out once when the
+// screen is built.
 package codegen
 
 import (
@@ -70,8 +73,16 @@ func (g *generator) screenStatement(b *strings.Builder, s *parser.ScreenStatemen
 		defer func() { g.lockHeld = false }()
 	}
 	g.line(b, level, fmt.Sprintf("app := tui.NewApp(%q)", s.Name))
+	components := s.Components
+	if len(components) > 0 && components[0].Kind == "theme" {
+		// theme dark|light|plain is the first line in the
+		// screen (the checker enforces it); it sets the app
+		// theme rather than drawing a component.
+		g.line(b, level, fmt.Sprintf("app.Theme(%q)", components[0].Name))
+		components = components[1:]
+	}
 	var codes []string
-	for _, component := range s.Components {
+	for _, component := range components {
 		code, prelude, err := g.componentCode(component)
 		if err != nil {
 			return err
@@ -86,28 +97,106 @@ func (g *generator) screenStatement(b *strings.Builder, s *parser.ScreenStatemen
 	return nil
 }
 
+// plainTextValue reports whether an expression is plain text
+// written in the code, with no [value] inside it. Plain words
+// never change, so a live text component holding them uses the
+// plain constructor; anything else reads through a getter.
+func plainTextValue(expr parser.Expression) bool {
+	lit, ok := expr.(*parser.StringLiteral)
+	if !ok {
+		return false
+	}
+	for _, part := range lit.Parts {
+		if part.Value != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// styledAligned wraps a component code in its in <style> and
+// align tails, in that order: tui.Aligned(tui.Styled(child,
+// "red bold"), "center"). The style string is as written,
+// named or hex: "red bold", "#ff8800 bold".
+func styledAligned(code string, c *parser.ComponentStatement) string {
+	if len(c.Style) > 0 {
+		code = fmt.Sprintf("tui.Styled(%s, %q)", code, strings.Join(c.Style, " "))
+	}
+	if c.Align != "" {
+		code = fmt.Sprintf("tui.Aligned(%s, %q)", code, c.Align)
+	}
+	return code
+}
+
 // componentCode generates one component value, plus any prelude
 // lines its expressions need before the app.Add line. Getter
-// components (list, table, progress) compile their value
-// inside the getter closure instead, so it is read fresh on
-// every redraw.
+// components (live text, badge, list, choose, checkboxes, log,
+// table, progress) compile their value inside the getter
+// closure instead, so it is read fresh on every redraw.
 func (g *generator) componentCode(c *parser.ComponentStatement) (string, []string, error) {
 	switch c.Kind {
-	case "title", "text", "footer", "status", "spinner":
+	case "title", "text", "footer", "status":
+		plain := map[string]string{
+			"title": "tui.Title", "text": "tui.Text",
+			"footer": "tui.Footer", "status": "tui.StatusBar",
+		}[c.Kind]
+		live := map[string]string{
+			"title": "tui.TitleFn", "text": "tui.TextFn",
+			"footer": "tui.FooterFn", "status": "tui.StatusFn",
+		}[c.Kind]
+		if plainTextValue(c.Value) {
+			value, err := g.compileExpr(c.Value)
+			if err != nil {
+				return "", nil, err
+			}
+			return styledAligned(fmt.Sprintf("%s(%s)", plain, value.code), c), value.prelude, nil
+		}
+		getter, err := g.getterCode(c, c.Value, "string", "")
+		if err != nil {
+			return "", nil, err
+		}
+		return styledAligned(fmt.Sprintf("%s(%s)", live, getter), c), nil, nil
+	case "spinner":
 		value, err := g.compileExpr(c.Value)
 		if err != nil {
 			return "", nil, err
 		}
-		fn := map[string]string{
-			"title": "tui.Title", "text": "tui.Text",
-			"footer": "tui.Footer", "status": "tui.StatusBar",
-			"spinner": "tui.Spinner",
-		}[c.Kind]
-		code := fmt.Sprintf("%s(%s)", fn, value.code)
-		if len(c.Style) > 0 {
-			code = fmt.Sprintf("tui.Styled(%s, %q)", code, strings.Join(c.Style, " "))
+		return styledAligned(fmt.Sprintf("tui.Spinner(%s)", value.code), c), value.prelude, nil
+	case "badge":
+		style := strings.Join(c.Style, " ")
+		if plainTextValue(c.Value) {
+			value, err := g.compileExpr(c.Value)
+			if err != nil {
+				return "", nil, err
+			}
+			code := fmt.Sprintf("tui.Badge(%s, %q)", value.code, style)
+			if c.Align != "" {
+				code = fmt.Sprintf("tui.Aligned(%s, %q)", code, c.Align)
+			}
+			return code, value.prelude, nil
 		}
-		return code, value.prelude, nil
+		getter, err := g.getterCode(c, c.Value, "string", "")
+		if err != nil {
+			return "", nil, err
+		}
+		code := fmt.Sprintf("tui.BadgeFn(%s, %q)", getter, style)
+		if c.Align != "" {
+			code = fmt.Sprintf("tui.Aligned(%s, %q)", code, c.Align)
+		}
+		return code, nil, nil
+	case "divider":
+		return fmt.Sprintf("tui.Divider(%q)", strings.Join(c.Style, " ")), nil, nil
+	case "spacer":
+		lines := 1
+		if c.Value != nil {
+			// The checker validated a plain whole number 1-20.
+			if lit, ok := c.Value.(*parser.NumberLiteral); ok {
+				if n, err := strconv.Atoi(lit.Literal); err == nil {
+					lines = n
+				}
+			}
+		}
+		return fmt.Sprintf("tui.Spacer(%d)", lines), nil, nil
 	case "box":
 		title, err := g.compileExpr(c.Value)
 		if err != nil {
@@ -118,7 +207,39 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		var code string
-		if c.NoBorder {
+		if c.PaddingExpr != nil || c.MarginExpr != nil || c.Align != "" || c.Border != "" {
+			// BoxWith carries the new tails. Padding is
+			// always written out: the card's usual one-space
+			// padding when no padding tail was written (0 for
+			// a borderless card, which pads nothing), so an
+			// explicit padding 0 still means no padding.
+			padding := c.Padding
+			if c.PaddingExpr == nil && !c.NoBorder {
+				padding = 1
+			}
+			opts := []string{fmt.Sprintf("Padding: %d", padding)}
+			if c.MarginExpr != nil {
+				opts = append(opts, fmt.Sprintf("Margin: %d", c.Margin))
+			}
+			if c.Align != "" {
+				opts = append(opts, fmt.Sprintf("Align: %q", c.Align))
+			}
+			if c.Border != "" {
+				opts = append(opts, fmt.Sprintf("Border: %q", c.Border))
+			}
+			if len(c.Style) > 0 {
+				opts = append(opts, fmt.Sprintf("Style: %q", strings.Join(c.Style, " ")))
+			}
+			if c.Background != "" {
+				opts = append(opts, fmt.Sprintf("BG: %q", c.Background))
+			}
+			if c.NoBorder {
+				opts = append(opts, "NoBorder: true")
+			}
+			args := append([]string{title.code,
+				"tui.BoxOptions{" + strings.Join(opts, ", ") + "}"}, children...)
+			code = "tui.BoxWith(" + strings.Join(args, ", ") + ")"
+		} else if c.NoBorder {
 			args := append([]string{strconv.Quote(c.Background)}, children...)
 			code = "tui.BoxNoBorder(" + strings.Join(args, ", ") + ")"
 		} else if len(c.Style) > 0 || c.Background != "" {
@@ -136,22 +257,65 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			code = fmt.Sprintf("tui.Sized(%s, %d, %d)", code, c.Width, c.Height)
 		}
 		return code, append(title.prelude, prelude...), nil
-	case "row", "column":
+	case "row", "column", "tabs":
 		children, prelude, err := g.childrenCode(c.Children)
 		if err != nil {
 			return "", nil, err
 		}
-		fn := "tui.Row"
-		if c.Kind == "column" {
-			fn = "tui.Column"
-		}
+		fn := map[string]string{
+			"row": "tui.Row", "column": "tui.Column", "tabs": "tui.Tabs",
+		}[c.Kind]
 		return fn + "(" + strings.Join(children, ", ") + ")", prelude, nil
-	case "list":
+	case "tab", "form":
+		title, err := g.compileExpr(c.Value)
+		if err != nil {
+			return "", nil, err
+		}
+		children, prelude, err := g.childrenCode(c.Children)
+		if err != nil {
+			return "", nil, err
+		}
+		fn := "tui.Tab"
+		if c.Kind == "form" {
+			fn = "tui.Form"
+		}
+		args := append([]string{title.code}, children...)
+		return fn + "(" + strings.Join(args, ", ") + ")",
+			append(title.prelude, prelude...), nil
+	case "modal":
+		title, err := g.compileExpr(c.Value)
+		if err != nil {
+			return "", nil, err
+		}
+		children, prelude, err := g.childrenCode(c.Children)
+		if err != nil {
+			return "", nil, err
+		}
+		args := append([]string{title.code, "&" + goName(c.Into)}, children...)
+		return "tui.Modal(" + strings.Join(args, ", ") + ")",
+			append(title.prelude, prelude...), nil
+	case "toast":
+		return fmt.Sprintf("tui.Toast(&%s)", goName(c.Into)), nil, nil
+	case "list", "log":
 		getter, err := g.getterCode(c, c.Value, "[]string", "")
 		if err != nil {
 			return "", nil, err
 		}
-		return "tui.List(" + getter + ")", nil, nil
+		fn := "tui.List"
+		if c.Kind == "log" {
+			fn = "tui.LogView"
+		}
+		return fn + "(" + getter + ")", nil, nil
+	case "choose", "checkboxes":
+		getter, err := g.getterCode(c, c.Value, "[]string", "")
+		if err != nil {
+			return "", nil, err
+		}
+		fn := "tui.Choose"
+		if c.Kind == "checkboxes" {
+			fn = "tui.Checkboxes"
+		}
+		return fmt.Sprintf("%s(%s, &%s)", fn, getter, goName(c.Into)), nil, nil
 	case "table":
 		headers := make([]string, len(c.Headers))
 		for i, header := range c.Headers {
@@ -173,15 +337,15 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		return fmt.Sprintf("tui.Progress(%s, %s)", label.code, getter), label.prelude, nil
-	case "input", "confirm":
+	case "input", "textarea", "confirm":
 		prompt, err := g.compileExpr(c.Value)
 		if err != nil {
 			return "", nil, err
 		}
-		fn := "tui.Input"
-		if c.Kind == "confirm" {
-			fn = "tui.Confirm"
-		}
+		fn := map[string]string{
+			"input": "tui.Input", "textarea": "tui.Textarea",
+			"confirm": "tui.Confirm",
+		}[c.Kind]
 		return fmt.Sprintf("%s(%s, &%s)", fn, prompt.code, goName(c.Into)), prompt.prelude, nil
 	}
 	return "", nil, fmt.Errorf("tricks bug: unknown component %q reached codegen", c.Kind)
@@ -201,7 +365,7 @@ func (g *generator) childrenCode(children []*parser.ComponentStatement) ([]strin
 	return codes, prelude, nil
 }
 
-// getterCode generates a list/table/progress getter closure. A
+// getterCode generates a live component getter closure. A
 // getter the checker marked shared locks _tricksMu while it
 // reads, so a background update cannot race the redraw. A
 // runtime failure inside a getter (a missing map key, say)
@@ -210,8 +374,11 @@ func (g *generator) childrenCode(children []*parser.ComponentStatement) ([]strin
 // with try or or else by the checker, like in main.
 func (g *generator) getterCode(c *parser.ComponentStatement, expr parser.Expression, goType, convertTo string) (string, error) {
 	zero := "nil"
-	if goType == "float64" {
+	switch goType {
+	case "float64":
 		zero = "0"
+	case "string":
+		zero = `""`
 	}
 	g.pushContext(errContext{kind: ctxTUIHandler, returnCode: zero})
 	value, err := g.compileExpr(expr)

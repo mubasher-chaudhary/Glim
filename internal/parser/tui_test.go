@@ -209,7 +209,7 @@ func TestParseTUIBorderlessFullHeight(t *testing.T) {
 		{"use tui\nscreen\n    box \"\" width full\n        text \"x\"\nstart screen\n", "Only height can be full"},
 		{"use tui\nscreen\n    box \"\" height full height 5\n        text \"x\"\nstart screen\n", "already has a height"},
 		{"use tui\nscreen\n    box \"\" bg gray no\n        text \"x\"\nstart screen\n", "no needs the word border"},
-		{"use tui\nscreen\n    box \"\" bg gray border\n        text \"x\"\nstart screen\n", "border on its own"},
+		{"use tui\nscreen\n    box \"\" bg gray border\n        text \"x\"\nstart screen\n", "border comes before bg"},
 		{"use tui\nscreen\n    box \"\" no border bg gray\n        text \"x\"\nstart screen\n", "no border comes last"},
 		{"use tui\nscreen\n    box \"\" bg gray no border no border\n        text \"x\"\nstart screen\n", "already says no border"},
 	} {
@@ -218,4 +218,145 @@ func TestParseTUIBorderlessFullHeight(t *testing.T) {
 			t.Errorf("source %q err = %v, want %q with Fix", tc.source, err, tc.want)
 		}
 	}
+}
+
+// The new components parse in their exact shapes, with the
+// strict box tail order and hex colours.
+func TestParseTUINewComponents(t *testing.T) {
+	program := parseOK(t, `use tui
+
+colours = ["red", "blue"]
+toppings = ["cheese"]
+picked = ""
+chosen = [] of text
+notes = ""
+message = ""
+show_modal = no
+messages = [] of text
+greeting = "hello"
+
+screen "App"
+    theme dark
+    title greeting align center in #ff8800 bold
+    badge "NEW" align right in green
+    divider in gray
+    spacer
+    spacer 3
+    choose colours into picked
+    checkboxes toppings into chosen
+    textarea "Write your notes" into notes
+    log messages
+    tabs
+        tab "Home"
+            text "Welcome"
+        tab "Settings"
+            text "Options"
+    form "Sign up"
+        input "Your name" into picked
+        textarea "About you" into notes
+        confirm "Agree?" into show_modal
+    box "Stats" width 50 height 10 padding 2 margin 1 align center border rounded in cyan bg #171717
+        text "3 items"
+    modal "Delete all?" when show_modal
+        text "This cannot be undone."
+    toast message
+    footer "q quit" align left
+    status greeting align center
+
+start screen
+`)
+	screen := program.Statements[len(program.Statements)-2].(*ScreenStatement)
+	wantKinds := []string{"theme", "title", "badge", "divider", "spacer", "spacer",
+		"choose", "checkboxes", "textarea", "log", "tabs", "form", "box",
+		"modal", "toast", "footer", "status"}
+	if len(screen.Components) != len(wantKinds) {
+		t.Fatalf("components = %d, want %d", len(screen.Components), len(wantKinds))
+	}
+	for i, want := range wantKinds {
+		if screen.Components[i].Kind != want {
+			t.Errorf("component %d = %q, want %q", i, screen.Components[i].Kind, want)
+		}
+	}
+	if got := screen.Components[0].Name; got != "dark" {
+		t.Errorf("theme name = %q, want dark", got)
+	}
+	title := screen.Components[1]
+	if title.Align != "center" || len(title.Style) != 2 || title.Style[0] != "#ff8800" || title.Style[1] != "bold" {
+		t.Errorf("title align = %q style = %v, want center [#ff8800 bold]", title.Align, title.Style)
+	}
+	if screen.Components[4].Value != nil || screen.Components[5].Value == nil {
+		t.Errorf("spacer values = %v / %v, want nil then a count",
+			screen.Components[4].Value, screen.Components[5].Value)
+	}
+	if got := screen.Components[6].Into; got != "picked" {
+		t.Errorf("choose into = %q, want picked", got)
+	}
+	if got := screen.Components[7].Into; got != "chosen" {
+		t.Errorf("checkboxes into = %q, want chosen", got)
+	}
+	tabs := screen.Components[10]
+	if len(tabs.Children) != 2 || tabs.Children[0].Kind != "tab" || tabs.Children[1].Kind != "tab" {
+		t.Errorf("tabs children = %#v", tabs.Children)
+	}
+	form := screen.Components[11]
+	if len(form.Children) != 3 || form.Children[1].Kind != "textarea" {
+		t.Errorf("form children = %#v", form.Children)
+	}
+	box := screen.Components[12]
+	if box.PaddingExpr == nil || box.MarginExpr == nil || box.Align != "center" ||
+		box.Border != "rounded" || box.Background != "#171717" {
+		t.Errorf("box tails = padding %v margin %v align %q border %q bg %q",
+			box.PaddingExpr, box.MarginExpr, box.Align, box.Border, box.Background)
+	}
+	modal := screen.Components[13]
+	if modal.Into != "show_modal" || len(modal.Children) != 1 {
+		t.Errorf("modal = into %q children %d", modal.Into, len(modal.Children))
+	}
+	if got := screen.Components[14].Into; got != "message" {
+		t.Errorf("toast into = %q, want message", got)
+	}
+}
+
+// Tail order is strict and each tail is written once; the new
+// shapes name their missing words.
+func TestParseTUINewShapeErrors(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    box \"A\" align center width 50\n        text \"x\"\nstart screen\n", "width comes before align"},
+		{"use tui\nscreen\n    box \"A\" padding 2 padding 3\n        text \"x\"\nstart screen\n", "already has a padding"},
+		{"use tui\nscreen\n    box \"A\" border rounded border double\n        text \"x\"\nstart screen\n", "already has a border"},
+		{"use tui\nscreen\n    text \"x\" in red align center\nstart screen\n", "align comes before in"},
+		{"use tui\nscreen\n    box \"A\" bg blue border rounded\n        text \"x\"\nstart screen\n", "border comes before bg"},
+		{"use tui\nscreen\n    box \"A\" align\n        text \"x\"\nstart screen\n", "align needs left, center or right"},
+		{"use tui\nscreen\n    box \"A\" border\n        text \"x\"\nstart screen\n", "border needs a kind"},
+		{"use tui\nscreen\n    box \"A\" padding\n        text \"x\"\nstart screen\n", "padding needs a whole number"},
+		{"use tui\nscreen\n    choose colours picked\nstart screen\n", "needs the word into"},
+		{"use tui\nscreen\n    checkboxes toppings chosen\nstart screen\n", "needs the word into"},
+		{"use tui\nscreen\n    textarea \"Notes\" notes\nstart screen\n", "needs the word into"},
+		{"use tui\nscreen\n    modal \"Delete?\" show_modal\n        text \"x\"\nstart screen\n", "needs the word when"},
+		{"use tui\nscreen\n    theme\n    title \"x\"\nstart screen\n", "theme needs dark, light or plain"},
+		{"use tui\nscreen\n    theme \"dark\"\n    title \"x\"\nstart screen\n", "theme needs dark, light or plain"},
+		{"use tui\nscreen\n    tabs\nstart screen\n", "needs components indented under it"},
+		{"use tui\nscreen\n    form \"Sign up\"\nstart screen\n", "needs components indented under it"},
+		{"use tui\nscreen\n    text \"x\" in #ff88\nstart screen\n", "exactly 6 hex digits"},
+	} {
+		_, err := Parse("main.trx", tc.source)
+		if err == nil || !strings.Contains(err.Error(), tc.want) ||
+			!strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("source %q err = %v, want mention of %q with a Fix", tc.source, err, tc.want)
+		}
+	}
+}
+
+// The new TUI words stay ordinary names outside their shapes,
+// and a task with a new component's name keeps working outside
+// a screen.
+func TestParseTUINewWordsStayNames(t *testing.T) {
+	program := parseOK(t, "choose = 5\nlog = \"items\"\ntheme = \"dark\"\ntoast = 1\nmodal = 2\nform = 3\nbadge = \"x\"\ndivider = 1\nspacer = 2\ntabs = 1\ntab = 1\ntextarea = \"\"\ncheckboxes = [] of text\nsay \"[choose] [log] [theme] [toast] [modal] [form] [badge] [divider] [spacer] [tabs] [tab]\"\n")
+	for _, stmt := range program.Statements {
+		if _, isComponent := stmt.(*ComponentStatement); isComponent {
+			t.Errorf("ordinary name parsed as TUI: %#v", stmt)
+		}
+	}
+	parseOK(t, "to log message\n    say message\n\nlog \"hello\"\n")
+	parseOK(t, "to toast message\n    say message\n\ntoast \"hello\"\n")
 }

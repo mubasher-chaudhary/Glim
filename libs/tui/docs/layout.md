@@ -57,3 +57,10 @@ screen "Dashboard"
 Resizing the terminal redraws the layout to fit. Long lists
 and tables scroll so the selection stays visible. Very small
 terminals truncate text instead of breaking.
+
+## Padding, margin, alignment (tui 1.3.22)
+
+`box "Card" padding 2 margin 1 align center` — padding is
+space inside the border, margin space outside, align lines up
+the card content left/center/right. `spacer 2` adds blank
+lines, `divider` draws a full-width line.

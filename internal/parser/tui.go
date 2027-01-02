@@ -46,19 +46,24 @@ type ScreenStatement struct {
 
 // ComponentStatement is one TUI component inside a screen, box,
 // row or column. Kind is title, text, box, row, column, list,
-// input, confirm, table, progress, spinner, footer, status, or
-// unknown (a line inside a screen that is not a component; Name
-// holds its first word, for the checker's error).
+// choose, checkboxes, input, textarea, confirm, table, progress,
+// spinner, badge, divider, spacer, log, tabs, tab, modal, toast,
+// form, footer, status, theme, or unknown (a line inside a
+// screen that is not a component; Name holds its first word, for
+// the checker's error; theme also stores its word in Name).
 //
 // Value is the component's main expression: the text of a
-// title/text/footer/status/spinner, the title of a box, the
-// items of a list, the prompt of an input/confirm, the label of
-// a progress, or the rows of a table. Value2 is a progress
-// value. Style holds the words after in (in red bold), checked
-// by the checker. Into is an input/confirm target variable;
-// IntoExpr holds the target when it was written as something
-// other than a plain variable, so the checker can reject it.
-// Headers are a table's plain-text column names.
+// title/text/footer/status/spinner/badge, the title of a
+// box/modal/form, the label of a tab/progress, the items of a
+// list/choose/checkboxes/log, the prompt of an
+// input/textarea/confirm, the rows of a table, or the line count
+// of a spacer. Value2 is a progress value. Style holds the words
+// after in (in red bold, in #ff8800 bold), checked by the
+// checker. Into is a target variable: an input/textarea/confirm/
+// choose/checkboxes into target, a modal when variable, or a
+// toast variable. IntoExpr holds the target when it was written
+// as something other than a plain variable, so the checker can
+// reject it. Headers are a table's plain-text column names.
 type ComponentStatement struct {
 	Kind      string
 	Name      string // unknown only: the first word of the line
@@ -95,6 +100,27 @@ type ComponentStatement struct {
 	HeightFull bool
 	Width      int
 	Height     int
+	// PaddingExpr/MarginExpr hold a box padding/margin tail as
+	// written (box "Stats" padding 2 margin 1); the checker
+	// validates them (whole numbers 0 to 10) and fills
+	// Padding/Margin. The expression being present is what says
+	// the tail was written, since 0 is a real value.
+	PaddingExpr Expression
+	MarginExpr  Expression
+	Padding     int
+	Margin      int
+	// Align is an align tail word (align left|center|right),
+	// for a box or a title/text/footer/status/badge. The
+	// checker judges the word and the component kind.
+	Align     string
+	AlignLine int
+	AlignCol  int
+	// Border is a border tail word (border
+	// normal|rounded|double|thick), for a box. The checker
+	// judges the word, and border together with no border.
+	Border     string
+	BorderLine int
+	BorderCol  int
 	Line       int
 	Column     int
 }
@@ -146,9 +172,13 @@ func (*StartScreenStatement) statement() {}
 // screen, box, row or column.
 var tuiComponents = map[string]bool{
 	"title": true, "text": true, "box": true, "row": true,
-	"column": true, "list": true, "input": true, "confirm": true,
-	"table": true, "progress": true, "spinner": true,
-	"footer": true, "status": true,
+	"column": true, "list": true, "choose": true,
+	"checkboxes": true, "input": true, "textarea": true,
+	"confirm": true, "table": true, "progress": true,
+	"spinner": true, "badge": true, "divider": true,
+	"spacer": true, "log": true, "tabs": true, "tab": true,
+	"modal": true, "toast": true, "form": true,
+	"footer": true, "status": true, "theme": true,
 }
 
 // tuiStatementAt recognises a TUI statement starting at the
@@ -202,13 +232,33 @@ func (p *parser) tuiStatementAt() string {
 	// must look like a component, though: title = "x" is an
 	// assignment and title on its own is a name, not a component.
 	switch name.Literal {
-	case "row", "column":
-		// row / column take only a block (optionally styled,
-		// which the checker rejects).
+	case "row", "column", "tabs":
+		// row / column / tabs take only a block (optionally
+		// tailed, which the checker judges).
 		if next.Type == lexer.Newline && p.peekAt(2).Type == lexer.Indent {
 			return "component"
 		}
-		if next.Type == lexer.In || (next.Type == lexer.Ident && next.Literal == "bg") {
+		if next.Type == lexer.In || (next.Type == lexer.Ident && isTUITailWord(next.Literal)) {
+			return "component"
+		}
+		return ""
+	case "divider":
+		// divider alone, or divider in <style>.
+		if next.Type == lexer.Newline || next.Type == lexer.In ||
+			(next.Type == lexer.Ident && isTUITailWord(next.Literal)) {
+			return "component"
+		}
+		return ""
+	case "spacer":
+		// spacer alone, or spacer <lines>.
+		if next.Type == lexer.Newline || next.Type == lexer.Int ||
+			next.Type == lexer.Minus || next.Type == lexer.In {
+			return "component"
+		}
+		return ""
+	case "theme":
+		// theme dark|light|plain: one plain word after it.
+		if next.Type == lexer.Ident {
 			return "component"
 		}
 		return ""
@@ -302,14 +352,30 @@ func (p *parser) parseHandler() (Statement, error) {
 	return handler, nil
 }
 
+// componentBlockExample is the indented block a container
+// needs, for parser error fixes.
+func componentBlockExample(what string) string {
+	switch what {
+	case "tabs":
+		return "tabs\n        tab \"Home\"\n            text \"Welcome\"\n        tab \"Settings\"\n            text \"Options\""
+	case "tab":
+		return "tab \"Home\"\n            text \"Welcome\""
+	case "form":
+		return "form \"Sign up\"\n        input \"Your name\" into name\n        confirm \"Agree?\" into agreed"
+	case "modal":
+		return "modal \"Delete all?\" when show_modal\n        text \"This cannot be undone.\"\n        confirm \"Really delete?\" into sure"
+	}
+	return "screen \"Todo\"\n    title \"My Todos\"\n    footer \"q quit\""
+}
+
 // parseComponentBlock parses the indented components under a
-// screen, box, row or column header.
+// screen, box, row, column, tabs, tab, modal or form header.
 func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*ComponentStatement, error) {
 	p.skipNewlines()
 	if p.current().Type != lexer.Indent {
 		return nil, p.errorAt(header,
 			fmt.Sprintf("The %s line needs components indented under it.", what),
-			"Put the components under it, indented with 4 spaces, like:\nscreen \"Todo\"\n    title \"My Todos\"\n    footer \"q quit\"")
+			"Put the components under it, indented with 4 spaces, like:\n"+componentBlockExample(what))
 	}
 	p.advance() // indent
 	var components []*ComponentStatement
@@ -329,9 +395,16 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 		p.advance()
 	}
 	if len(components) == 0 {
+		inside := "title \"My Todos\""
+		switch what {
+		case "tabs":
+			inside = "tab \"Home\" with components indented under it"
+		case "form":
+			inside = "input \"Your name\" into name"
+		}
 		return nil, p.errorAt(header,
 			fmt.Sprintf("This %s is empty.", what),
-			"Put at least one component in it, indented with 4 spaces, like: title \"My Todos\"")
+			"Put at least one component in it, indented with 4 spaces, like: "+inside)
 	}
 	p.blockJustEnded = true
 	return components, nil
@@ -342,9 +415,32 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 // (text greeting in red) and the tail words into and value.
 var tuiStyleStops = []string{
 	"into", "value", "width", "height", "full", "bg", "no", "border",
+	"padding", "margin", "align", "when",
 	"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
 	"bold", "dim", "underline",
 }
+
+// tuiTailOrder is the strict order of the layout tails that may
+// follow a component's value, before any in <style> / bg <colour>
+// / no border tail: box "Stats" width 50 height 10 padding 2
+// margin 1 align center border rounded in cyan bg blue. The
+// checker judges which components may take which tail.
+var tuiTailOrder = map[string]int{
+	"width": 0, "height": 1, "padding": 2, "margin": 3,
+	"align": 4, "border": 5,
+}
+
+// isTUITailWord reports whether a word starts a component tail:
+// a layout tail, bg, or no border (no is its own token, so only
+// border is named here).
+func isTUITailWord(word string) bool {
+	if _, ok := tuiTailOrder[word]; ok {
+		return true
+	}
+	return word == "bg"
+}
+
+const tuiTailExample = "box \"Stats\" width 50 height 10 padding 2 margin 1 align center border rounded in cyan bg blue"
 
 // parseComponentArg parses a component's main expression, with
 // the TUI tail words held back so input prompt into target reads
@@ -360,20 +456,48 @@ func (p *parser) parseComponentArg() (Expression, error) {
 	return value, err
 }
 
-// parseStyleTail parses an optional in <words> tail. The words
-// are kept as written; the checker judges them, so an unknown
-// colour is a checker error with the list of real ones.
+// tailAfterError reports a layout tail written after the in /
+// bg / no border part of a tail, where the strict order no
+// longer allows it.
+func (p *parser) tailAfterError(stage string) error {
+	tok := p.current()
+	if _, isLayout := tuiTailOrder[tok.Literal]; tok.Type == lexer.Ident && isLayout {
+		return p.errorAt(tok,
+			fmt.Sprintf("%s comes before %s in a component tail.", tok.Literal, stage),
+			"Write the tails in this order: width, height, padding, margin, align, border, in, bg, no border, like: "+tuiTailExample)
+	}
+	return nil
+}
+
+// parseStyleTail parses an optional in <words> tail, then bg and
+// no border. The words are kept as written; the checker judges
+// them, so an unknown colour is a checker error with the list of
+// real ones. A colour is a named colour or a hex colour token
+// (in #ff8800 bold, bg #171717).
 func (p *parser) parseStyleTail(component *ComponentStatement) error {
 	if p.current().Type == lexer.In {
 		in := p.advance() // in
 		component.StyleLine, component.StyleCol = in.Line, in.Column
-		for p.current().Type == lexer.Ident && p.current().Literal != "bg" && p.current().Literal != "no" {
-			component.Style = append(component.Style, p.advance().Literal)
+		for {
+			tok := p.current()
+			if tok.Type == lexer.Color {
+				component.Style = append(component.Style, p.advance().Literal)
+				continue
+			}
+			if tok.Type == lexer.Ident && tok.Literal != "bg" && tok.Literal != "no" &&
+				!isTUITailWord(tok.Literal) {
+				component.Style = append(component.Style, p.advance().Literal)
+				continue
+			}
+			break
 		}
 		if len(component.Style) == 0 {
 			return p.errorAt(p.current(),
 				"in needs a colour after it, saying how this is styled.",
-				"Write it like: text \"hello\" in red bold, or box \"Left\" in cyan bg blue. Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: text \"hello\" in red bold, text \"hello\" in #ff8800 bold, or box \"Left\" in cyan bg blue. Colours are black, red, green, blue, yellow, magenta, cyan, white, gray, or a hex colour like #ff8800.")
+		}
+		if err := p.tailAfterError("in"); err != nil {
+			return err
 		}
 	}
 	// Optional background, after any in style:
@@ -381,10 +505,10 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 	if p.current().Type == lexer.Ident && p.current().Literal == "bg" {
 		bg := p.advance() // bg
 		component.BgLine, component.BgCol = bg.Line, bg.Column
-		if p.current().Type != lexer.Ident {
+		if p.current().Type != lexer.Ident && p.current().Type != lexer.Color {
 			return p.errorAt(p.current(),
 				"bg needs a colour after it, saying the background colour.",
-				"Write it like: box \"Left\" in cyan bg blue. Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: box \"Left\" in cyan bg blue, or box \"Panel\" bg #171717. Colours are black, red, green, blue, yellow, magenta, cyan, white, gray, or a hex colour like #171717.")
 		}
 		component.Background = p.advance().Literal
 		if p.current().Type == lexer.Ident && p.current().Literal == "bg" {
@@ -396,6 +520,9 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 			return p.errorAt(p.current(),
 				"in comes before bg in a style.",
 				"Write it in this order: box \"Left\" in cyan bg blue")
+		}
+		if err := p.tailAfterError("bg"); err != nil {
+			return err
 		}
 	}
 	// Optional borderless tail, last: no border. It removes
@@ -422,65 +549,178 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 				"no border comes last, after any in colour and bg colour.",
 				"Write it in this order: box \"\" width 25 height full bg gray no border")
 		}
-	} else if p.current().Type == lexer.Ident && p.current().Literal == "border" {
-		return p.errorAt(p.current(),
-			"border on its own does not say what to do with the border.",
-			"Write no border to remove it, like: box \"\" bg gray no border. Without those words a box keeps its border.")
+		if err := p.tailAfterError("no border"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// parseSizeTail parses an optional box size tail in strict
-// order: width <percent> then height <lines>, each optional.
+// parseLayoutTail parses the optional layout tails in strict
+// order: width <percent>, height <lines>|full, padding <lines>,
+// margin <lines>, align left|center|right, border
+// normal|rounded|double|thick, each optional and at most once.
 // Values are kept as written; the checker judges them, so a
-// non-number or out-of-range size is a checker error.
-func (p *parser) parseSizeTail(component *ComponentStatement) error {
-	seenHeight := false
-	for p.current().Type == lexer.Ident &&
-		(p.current().Literal == "width" || p.current().Literal == "height") {
+// non-number, out-of-range, or wrong-component tail is a checker
+// error. The in / bg / no border tails follow in parseStyleTail.
+func (p *parser) parseLayoutTail(component *ComponentStatement) error {
+	last := -1
+	lastWord := ""
+	for p.current().Type == lexer.Ident {
+		order, ok := tuiTailOrder[p.current().Literal]
+		if !ok {
+			break
+		}
 		word := p.advance()
-		if word.Literal == "width" && seenHeight {
+		if order == last {
 			return p.errorAt(word,
-				"width comes before height in a box size.",
-				"Write it in this order: box \"Left\" width 30 height 10")
+				fmt.Sprintf("This already has a %s.", word.Literal),
+				fmt.Sprintf("Write %s once, in this order: width, height, padding, margin, align, border, in, bg, no border, like: %s", word.Literal, tuiTailExample))
 		}
-		if word.Literal == "width" && component.WidthExpr != nil {
+		if order < last {
 			return p.errorAt(word,
-				"This box already has a width.",
-				"Write width once, like: box \"Left\" width 30")
+				fmt.Sprintf("%s comes before %s in a component tail.", word.Literal, lastWord),
+				"Write the tails in this order: width, height, padding, margin, align, border, in, bg, no border, like: "+tuiTailExample)
 		}
-		if word.Literal == "height" && (component.HeightExpr != nil || component.HeightFull) {
-			return p.errorAt(word,
-				"This box already has a height.",
-				"Write height once, like: box \"Left\" height 10")
-		}
-		if word.Literal == "height" {
-			seenHeight = true
-		}
-		if word.Literal == "height" && p.current().Type == lexer.Ident && p.current().Literal == "full" {
-			p.advance() // full
-			component.HeightFull = true
-			continue
-		}
-		if word.Literal == "width" && p.current().Type == lexer.Ident && p.current().Literal == "full" {
-			return p.errorAt(p.current(),
-				"width takes a percent, not the word full. Only height can be full.",
-				"Write it like: box \"\" width 25 height full bg gray no border")
-		}
-		if !canStartArg(p.current()) && p.current().Type != lexer.Minus {
-			return p.errorAt(p.current(),
-				word.Literal+" needs a whole number after it.",
-				"Write it like: box \"Left\" width 30 height 10, or height full to fill the available height")
-		}
-		value, err := p.parseComponentArg()
-		if err != nil {
-			return err
-		}
-		if word.Literal == "width" {
-			component.WidthExpr = value
-		} else {
+		last, lastWord = order, word.Literal
+		switch word.Literal {
+		case "align":
+			if p.current().Type != lexer.Ident {
+				return p.errorAt(p.current(),
+					"align needs left, center or right after it, saying how this lines up.",
+					"Write it like: text \"hello\" align center in red bold, or box \"Stats\" align center")
+			}
+			value := p.advance()
+			component.Align = value.Literal
+			component.AlignLine, component.AlignCol = word.Line, word.Column
+		case "border":
+			if p.current().Type != lexer.Ident {
+				return p.errorAt(p.current(),
+					"border needs a kind after it: normal, rounded, double or thick.",
+					"Write it like: box \"Stats\" border rounded. To remove the border write no border instead, like: box \"\" bg gray no border")
+			}
+			value := p.advance()
+			component.Border = value.Literal
+			component.BorderLine, component.BorderCol = word.Line, word.Column
+		case "height":
+			if p.current().Type == lexer.Ident && p.current().Literal == "full" {
+				p.advance() // full
+				component.HeightFull = true
+				continue
+			}
+			value, err := p.parseTailNumber(word)
+			if err != nil {
+				return err
+			}
 			component.HeightExpr = value
+		default: // width, padding, margin
+			if word.Literal == "width" && p.current().Type == lexer.Ident && p.current().Literal == "full" {
+				return p.errorAt(p.current(),
+					"width takes a percent, not the word full. Only height can be full.",
+					"Write it like: box \"\" width 25 height full bg gray no border")
+			}
+			value, err := p.parseTailNumber(word)
+			if err != nil {
+				return err
+			}
+			switch word.Literal {
+			case "width":
+				component.WidthExpr = value
+			case "padding":
+				component.PaddingExpr = value
+			case "margin":
+				component.MarginExpr = value
+			}
 		}
+	}
+	return nil
+}
+
+// parseTailNumber parses the value after a width, height,
+// padding or margin tail word.
+func (p *parser) parseTailNumber(word lexer.Token) (Expression, error) {
+	if !canStartArg(p.current()) && p.current().Type != lexer.Minus {
+		return nil, p.errorAt(p.current(),
+			word.Literal+" needs a whole number after it.",
+			"Write it like: "+tuiTailExample+", or height full to fill the available height")
+	}
+	return p.parseComponentArg()
+}
+
+// componentExampleText is one written example of a component,
+// for parser error fixes.
+func componentExampleText(kind string) string {
+	return map[string]string{
+		"title": "title \"My Todos\"", "text": "text \"hello\"",
+		"box": "box \"Stats\"", "row": "row", "column": "column",
+		"list":       "list todos",
+		"choose":     "choose colours into picked",
+		"checkboxes": "checkboxes toppings into chosen",
+		"input":      "input \"Add a todo\" into new_todo",
+		"textarea":   "textarea \"Write your notes\" into notes",
+		"confirm":    "confirm \"Delete all?\" into sure",
+		"table":      "table \"Name\", \"Age\" from rows",
+		"progress":   "progress \"Loading\" value percent",
+		"spinner":    "spinner \"Working\"",
+		"badge":      "badge \"NEW\" in green",
+		"divider":    "divider in gray",
+		"spacer":     "spacer 2",
+		"log":        "log messages",
+		"tabs":       "tabs",
+		"tab":        "tab \"Home\"",
+		"modal":      "modal \"Delete all?\" when show_modal",
+		"toast":      "toast message",
+		"form":       "form \"Sign up\"",
+		"footer":     "footer \"enter add - q quit\"",
+		"status":     "status \"ready\"",
+		"theme":      "theme dark",
+	}[kind]
+}
+
+// parseComponentTails parses the layout and style tails that
+// follow a component's value, in strict order.
+func (p *parser) parseComponentTails(component *ComponentStatement) error {
+	if err := p.parseLayoutTail(component); err != nil {
+		return err
+	}
+	return p.parseStyleTail(component)
+}
+
+// parseComponentChildren parses tails then the indented block
+// under a container component (box, row, column, tabs, tab,
+// modal, form).
+func (p *parser) parseComponentChildren(start lexer.Token, component *ComponentStatement) (*ComponentStatement, error) {
+	if err := p.parseComponentTails(component); err != nil {
+		return nil, err
+	}
+	children, err := p.parseComponentBlock(start, component.Kind)
+	if err != nil {
+		return nil, err
+	}
+	component.Children = children
+	return component, nil
+}
+
+// parseIntoTarget parses the variable after into / when, or a
+// toast's variable. A plain variable fills Into; anything else
+// is kept in IntoExpr so the checker can reject it in plain
+// words. The caller has already consumed into / when, if any.
+func (p *parser) parseIntoTarget(start lexer.Token, component *ComponentStatement, example string) error {
+	if !canStartArg(p.current()) {
+		return p.errorAt(p.current(),
+			"into needs the variable name after it.",
+			"Write it like: "+example)
+	}
+	target, err := p.parsePostfix()
+	if err != nil {
+		return err
+	}
+	if variable, ok := target.(*Variable); ok {
+		component.Into = variable.Name
+		component.IntoLine, component.IntoColumn = variable.Line, variable.Column
+	} else {
+		component.IntoExpr = target
+		component.IntoLine, component.IntoColumn = start.Line, start.Column
 	}
 	return nil
 }
@@ -498,70 +738,129 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 	component := &ComponentStatement{
 		Kind: start.Literal, Line: start.Line, Column: start.Column,
 	}
-	example := map[string]string{
-		"title": "title \"My Todos\"", "text": "text \"hello\"",
-		"box": "box \"Stats\"", "list": "list todos",
-		"input":    "input \"Add a todo\" into new_todo",
-		"confirm":  "confirm \"Delete all?\" into sure",
-		"progress": "progress \"Loading\" value percent",
-		"spinner":  "spinner \"Working\"",
-		"footer":   "footer \"enter add - q quit\"",
-		"status":   "status \"ready\"",
-	}[component.Kind]
+	example := componentExampleText(component.Kind)
 
 	switch component.Kind {
-	case "row", "column":
-		// No main value: row and column only arrange the
-		// components under them. A value written anyway is
-		// kept so the checker can reject it in plain words.
-		if canStartArg(p.current()) && p.current().Type != lexer.In {
+	case "theme":
+		// theme dark|light|plain, one plain word. The checker
+		// judges the word and that theme is the first line of
+		// the screen, written once.
+		if p.current().Type != lexer.Ident {
+			return nil, p.errorAt(p.current(),
+				"theme needs dark, light or plain after it, naming the screen theme.",
+				"Write it as the first line in the screen, like:\nscreen\n    theme dark\n    title \"My Todos\"")
+		}
+		component.Name = p.advance().Literal
+		if err := p.parseComponentTails(component); err != nil {
+			return nil, err
+		}
+		return component, nil
+	case "row", "column", "tabs", "divider":
+		// No main value: row, column and tabs only arrange the
+		// components under them, and divider only draws a line.
+		// A value written anyway is kept so the checker can
+		// reject it in plain words.
+		if canStartArg(p.current()) && p.current().Type != lexer.In &&
+			!(p.current().Type == lexer.Ident && isTUITailWord(p.current().Literal)) {
 			value, err := p.parseComponentArg()
 			if err != nil {
 				return nil, err
 			}
 			component.Value = value
 		}
-		if err := p.parseSizeTail(component); err != nil {
+		if component.Kind == "divider" {
+			if err := p.parseComponentTails(component); err != nil {
+				return nil, err
+			}
+			return component, nil
+		}
+		return p.parseComponentChildren(start, component)
+	case "spacer":
+		// spacer alone is one blank line; spacer <lines> is
+		// more. The checker judges the count (1 to 20).
+		if canStartArg(p.current()) && p.current().Type != lexer.In &&
+			!(p.current().Type == lexer.Ident && isTUITailWord(p.current().Literal)) {
+			value, err := p.parseComponentArg()
+			if err != nil {
+				return nil, err
+			}
+			component.Value = value
+		}
+		if err := p.parseComponentTails(component); err != nil {
 			return nil, err
 		}
-		if err := p.parseStyleTail(component); err != nil {
-			return nil, err
-		}
-		children, err := p.parseComponentBlock(start, component.Kind)
-		if err != nil {
-			return nil, err
-		}
-		component.Children = children
 		return component, nil
-	case "box":
+	case "box", "tab", "form":
+		// A title or label, then the components under it.
 		if !canStartArg(p.current()) {
-			return nil, p.errorAt(p.current(),
-				"box needs its title as text.",
-				"Write it like: box \"Stats\" with components indented under it.")
+			what := map[string]string{
+				"box":  "box needs its title as text.",
+				"tab":  "tab needs its label as text.",
+				"form": "form needs its title as text.",
+			}[component.Kind]
+			return nil, p.errorAt(p.current(), what,
+				"Write it like: "+example+" with components indented under it.")
 		}
 		value, err := p.parseComponentArg()
 		if err != nil {
 			return nil, err
 		}
 		component.Value = value
-		if err := p.parseSizeTail(component); err != nil {
-			return nil, err
+		return p.parseComponentChildren(start, component)
+	case "modal":
+		// modal "Title" when <yes-no variable>, then the
+		// components it shows while the variable is yes.
+		if !canStartArg(p.current()) {
+			return nil, p.errorAt(p.current(),
+				"modal needs its title as text.",
+				"Write it like: "+example+" with components indented under it.")
 		}
-		if err := p.parseStyleTail(component); err != nil {
-			return nil, err
-		}
-		children, err := p.parseComponentBlock(start, "box")
+		value, err := p.parseComponentArg()
 		if err != nil {
 			return nil, err
 		}
-		component.Children = children
+		component.Value = value
+		if tok := p.current(); tok.Type != lexer.When {
+			return nil, p.errorAt(tok,
+				"modal needs the word when, naming the yes-no variable that shows it.",
+				"Write it like: "+example+" with components indented under it. Set show_modal to yes in a handler to show the modal, and no to hide it.")
+		}
+		p.advance() // when
+		if err := p.parseIntoTarget(start, component, example); err != nil {
+			return nil, err
+		}
+		return p.parseComponentChildren(start, component)
+	case "toast":
+		// toast <text variable>: a plain variable only, so the
+		// screen can show its words and clear it. Anything else
+		// is kept for the checker to reject.
+		if !canStartArg(p.current()) {
+			return nil, p.errorAt(p.current(),
+				"toast needs the text variable it shows.",
+				"Write it like: "+example+", with message a text variable a handler sets.")
+		}
+		value, err := p.parseComponentArg()
+		if err != nil {
+			return nil, err
+		}
+		if variable, ok := value.(*Variable); ok {
+			component.Into = variable.Name
+			component.IntoLine, component.IntoColumn = variable.Line, variable.Column
+		} else {
+			component.IntoExpr = value
+			component.IntoLine, component.IntoColumn = start.Line, start.Column
+		}
+		if err := p.parseComponentTails(component); err != nil {
+			return nil, err
+		}
 		return component, nil
 	case "table":
 		return p.parseTable(component)
 	}
 
-	// title, text, list, input, confirm, progress, spinner,
-	// footer and status all start with one value.
+	// title, text, list, choose, checkboxes, input, textarea,
+	// confirm, progress, spinner, badge, log, footer and status
+	// all start with one value.
 	if !canStartArg(p.current()) {
 		return nil, p.errorAt(p.current(),
 			fmt.Sprintf("%s needs a value after it.", component.Kind),
@@ -574,28 +873,15 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 	component.Value = value
 
 	switch component.Kind {
-	case "input", "confirm":
+	case "input", "textarea", "confirm", "choose", "checkboxes":
 		if tok := p.current(); tok.Type != lexer.Ident || tok.Literal != "into" {
 			return nil, p.errorAt(tok,
 				fmt.Sprintf("%s needs the word into, naming the variable it fills.", component.Kind),
 				"Write it like: "+example)
 		}
 		p.advance() // into
-		if !canStartArg(p.current()) {
-			return nil, p.errorAt(p.current(),
-				"into needs the variable name after it.",
-				"Write it like: "+example)
-		}
-		target, err := p.parsePostfix()
-		if err != nil {
+		if err := p.parseIntoTarget(start, component, example); err != nil {
 			return nil, err
-		}
-		if variable, ok := target.(*Variable); ok {
-			component.Into = variable.Name
-			component.IntoLine, component.IntoColumn = variable.Line, variable.Column
-		} else {
-			component.IntoExpr = target
-			component.IntoLine, component.IntoColumn = start.Line, start.Column
 		}
 	case "progress":
 		if tok := p.current(); tok.Type != lexer.Ident || tok.Literal != "value" {
@@ -615,10 +901,7 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 		}
 		component.Value2 = amount
 	}
-	if err := p.parseSizeTail(component); err != nil {
-		return nil, err
-	}
-	if err := p.parseStyleTail(component); err != nil {
+	if err := p.parseComponentTails(component); err != nil {
 		return nil, err
 	}
 	return component, nil
@@ -654,10 +937,7 @@ func (p *parser) parseTable(component *ComponentStatement) (*ComponentStatement,
 		return nil, err
 	}
 	component.Value = rows
-	if err := p.parseSizeTail(component); err != nil {
-		return nil, err
-	}
-	if err := p.parseStyleTail(component); err != nil {
+	if err := p.parseComponentTails(component); err != nil {
 		return nil, err
 	}
 	return component, nil

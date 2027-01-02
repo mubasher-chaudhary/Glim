@@ -35,7 +35,7 @@ func TestNewProjectTemplateTUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(info), `needs tui "1.3.0"`) {
+	if !strings.Contains(string(info), `needs tui "1.3.22"`) {
 		t.Errorf("tricks.info missing needs tui:\n%s", info)
 	}
 	if _, err := NewProjectTemplate(filepath.Join(root, "nope"), "banana"); err == nil ||
@@ -52,7 +52,7 @@ func TestNewProjectTemplateTUI(t *testing.T) {
 func writeVendoredTUILib(t *testing.T, dir string) {
 	t.Helper()
 	files := map[string]string{
-		"tricks.info": "name \"tui\"\nversion \"1.3.0\"\nentry \"api.trx\"\n" +
+		"tricks.info": "name \"tui\"\nversion \"1.3.22\"\nentry \"api.trx\"\n" +
 			"description \"Fake official tui for tests.\"\nnative yes\n",
 		"api.trx":   "-- fake tui surface for tests\n",
 		"README.md": "# tui\n",
@@ -84,7 +84,28 @@ func writeVendoredTUILib(t *testing.T, dir string) {
 			"func Input(prompt string, target *string) Component { return Component{prompt} }\n" +
 			"func Confirm(prompt string, target *bool) Component { return Component{prompt} }\n" +
 			"func Table(headers []string, rows func() [][]string) Component { return Component{} }\n" +
-			"func Progress(label string, value func() float64) Component { return Component{label} }\n",
+			"func Progress(label string, value func() float64) Component { return Component{label} }\n" +
+			"func (a *App) Theme(name string) {}\n" +
+			"func TitleFn(f func() string) Component { return Component{} }\n" +
+			"func TextFn(f func() string) Component { return Component{} }\n" +
+			"func FooterFn(f func() string) Component { return Component{} }\n" +
+			"func StatusFn(f func() string) Component { return Component{} }\n" +
+			"func Badge(text, style string) Component { return Component{text} }\n" +
+			"func BadgeFn(f func() string, style string) Component { return Component{} }\n" +
+			"func Divider(style string) Component { return Component{} }\n" +
+			"func Spacer(lines int) Component { return Component{} }\n" +
+			"func Aligned(c Component, align string) Component { return c }\n" +
+			"func Choose(items func() []string, v *string) Component { return Component{} }\n" +
+			"func Checkboxes(items func() []string, v *[]string) Component { return Component{} }\n" +
+			"func Textarea(prompt string, v *string) Component { return Component{prompt} }\n" +
+			"func Tab(label string, children ...Component) Component { return Component{label} }\n" +
+			"func Tabs(tabs ...Component) Component { return Component{} }\n" +
+			"func Modal(title string, show *bool, children ...Component) Component { return Component{title} }\n" +
+			"func Toast(message *string) Component { return Component{} }\n" +
+			"func Form(title string, fields ...Component) Component { return Component{title} }\n" +
+			"func LogView(lines func() []string) Component { return Component{} }\n" +
+			"type BoxOptions struct { Padding, Margin int; Align, Border, Style, BG string; NoBorder bool }\n" +
+			"func BoxWith(title string, opts BoxOptions, children ...Component) Component { return Component{title} }\n",
 		"go/vendor/modules.txt": "# example.com/greetdep v1.2.3\n" +
 			"## explicit; go 1.22\nexample.com/greetdep\n",
 		"go/vendor/example.com/greetdep/greet.go": "package greetdep\n\n" +

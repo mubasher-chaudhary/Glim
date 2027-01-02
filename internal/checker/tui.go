@@ -13,12 +13,17 @@
 // A handler has no request to answer and no terminal to print
 // to, so give, fail and say inside a handler are errors: a
 // handler changes state and the screen redraws. The live
-// components are list, table and progress (generated getters)
-// plus input and confirm (pointers); title, text, footer,
-// status and spinner read their text once, when the screen is
-// built, so changing a text variable later does not redraw
-// them. A failure a handler can meet must be
-// handled inside it with try or or else, exactly like main.
+// components are title, text, footer, status and badge
+// (generated text getters), list, choose, checkboxes, log,
+// table and progress (generated getters), and input, textarea,
+// confirm, modal and toast (pointers); spinner, a box/tab/modal/
+// form title, and an input prompt read their text once, when
+// the screen is built. Nesting is strict: theme is the first
+// line of the screen and written once, modal and toast sit at
+// the top level of the screen, tabs holds only tab blocks, and
+// a form holds only input, textarea and confirm. A failure a
+// handler can meet must be handled inside it with try or
+// or else, exactly like main.
 package checker
 
 import (
@@ -31,8 +36,11 @@ import (
 // tuiComponentNames lists the components for error messages, in
 // the order the docs teach them.
 var tuiComponentNames = []string{
-	"title", "text", "box", "row", "column", "list", "input",
-	"confirm", "table", "progress", "spinner", "footer", "status",
+	"title", "text", "box", "row", "column", "list", "choose",
+	"checkboxes", "input", "textarea", "confirm", "table",
+	"progress", "spinner", "badge", "divider", "spacer", "log",
+	"tabs", "tab", "modal", "toast", "form", "footer", "status",
+	"theme",
 }
 
 // tuiColors are the style colours: text "hello" in red bold.
@@ -68,7 +76,7 @@ func (c *checker) checkTUIStatement(stmt parser.Statement, s *scope) (bool, erro
 		case *parser.SayStatement:
 			return true, c.errorAt(st.Line, st.Column,
 				"say prints to the terminal, but the screen owns the terminal while it runs, so say inside a handler would corrupt the display.",
-				"Show it through a live component instead: add the message to a list the screen shows, like add \"saved\" to messages with list messages in the screen. Text and status components read their words once, when the screen is built.")
+				"Show it through a live component instead: set a text variable the screen shows, like message = \"saved\" with text message or status message in the screen, or add it to a list the screen shows with list messages.")
 		case *parser.GiveStatement:
 			return true, c.errorAt(st.Line, st.Column,
 				"give hands a value back, but a handler has no caller and no request to answer.",
@@ -111,6 +119,11 @@ func (c *checker) checkScreen(st *parser.ScreenStatement, s *scope) error {
 	c.screenSeen = true
 	c.screenStmt = st
 	c.info.HasTUI = true
+	if len(st.Components) == 1 && st.Components[0].Kind == "theme" {
+		return c.errorAt(st.Line, st.Column,
+			"This screen only names a theme, so there is nothing to draw.",
+			"Put at least one component after the theme line, like:\nscreen\n    theme dark\n    title \"My Todos\"")
+	}
 	return c.checkComponents(st.Components, s, "screen")
 }
 
@@ -122,6 +135,16 @@ func (c *checker) checkComponentOutside(st *parser.ComponentStatement) error {
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("%q is not a TUI component, and components only live inside a screen.", st.Name),
 			"Components are: "+strings.Join(tuiComponentNames, ", ")+". Write them inside a screen block, like:\n"+example)
+	}
+	if st.Kind == "tab" {
+		return c.errorAt(st.Line, st.Column,
+			"A tab is outside a tabs block, so it would never be drawn.",
+			"Put it inside tabs in the screen, like:\nscreen\n    tabs\n        tab \"Home\"\n            text \"Welcome\"")
+	}
+	if st.Kind == "theme" {
+		return c.errorAt(st.Line, st.Column,
+			"theme is outside the screen, so it would never apply.",
+			"Write it as the first line in the screen, like:\nscreen\n    theme dark\n    title \"My Todos\"")
 	}
 	return c.errorAt(st.Line, st.Column,
 		fmt.Sprintf("The %s component is outside the screen, so it would never be drawn.", st.Kind),
@@ -144,8 +167,14 @@ func componentExample(kind string) string {
 		return "column\n        text \"one\"\n        text \"two\""
 	case "list":
 		return "list todos"
+	case "choose":
+		return "choose colours into picked"
+	case "checkboxes":
+		return "checkboxes toppings into chosen"
 	case "input":
 		return "input \"Add a todo\" into new_todo"
+	case "textarea":
+		return "textarea \"Write your notes\" into notes"
 	case "confirm":
 		return "confirm \"Delete all?\" into sure"
 	case "table":
@@ -154,17 +183,37 @@ func componentExample(kind string) string {
 		return "progress \"Loading\" value percent"
 	case "spinner":
 		return "spinner \"Working\""
+	case "badge":
+		return "badge \"NEW\" in green"
+	case "divider":
+		return "divider in gray"
+	case "spacer":
+		return "spacer 2"
+	case "log":
+		return "log messages"
+	case "tabs":
+		return "tabs\n        tab \"Home\"\n            text \"Welcome\""
+	case "tab":
+		return "tab \"Home\"\n            text \"Welcome\""
+	case "modal":
+		return "modal \"Delete all?\" when show_modal\n        text \"This cannot be undone.\""
+	case "toast":
+		return "toast message"
+	case "form":
+		return "form \"Sign up\"\n        input \"Your name\" into name"
 	case "footer":
 		return "footer \"enter add - q quit\""
 	case "status":
 		return "status \"ready\""
+	case "theme":
+		return "theme dark"
 	}
 	return "title \"My Todos\""
 }
 
 func (c *checker) checkComponents(components []*parser.ComponentStatement, s *scope, parent string) error {
-	for _, component := range components {
-		if err := c.checkComponent(component, s); err != nil {
+	for i, component := range components {
+		if err := c.checkComponent(component, s, parent, i); err != nil {
 			return err
 		}
 	}
@@ -182,45 +231,70 @@ func (c *checker) checkComponents(components []*parser.ComponentStatement, s *sc
 	return nil
 }
 
-// checkComponentSize validates a box size tail:
-// box "Left" width 30 height 10. Width is a percent of the
-// available width (1 to 100); height is total card lines
-// including the border (at least 3: top border, one content
-// line, bottom border — height 1 and 2 cannot draw a card).
-// Only box takes a size.
-func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
-	if st.WidthExpr == nil && st.HeightExpr == nil && !st.HeightFull {
+// tuiWholeNumber reads a plain whole number written in the
+// code, for a layout tail or a spacer count. A leading minus is
+// read so the range check can name the value.
+func (c *checker) tuiWholeNumber(expr parser.Expression, word, example string) (int, error) {
+	if unary, ok := expr.(*parser.Unary); ok && unary.Op == "-" {
+		if lit, ok := unary.Value.(*parser.NumberLiteral); ok && !lit.IsDecimal {
+			var n int
+			fmt.Sscanf(lit.Literal, "%d", &n)
+			return -n, nil // range check below reports it
+		}
+	}
+	lit, ok := expr.(*parser.NumberLiteral)
+	if !ok || lit.IsDecimal {
+		return 0, c.errorExpr(expr,
+			fmt.Sprintf("%s needs a plain whole number written in the code, so the layout is known before the program runs.", word),
+			"Write it like: "+example)
+	}
+	var n int
+	if _, err := fmt.Sscanf(lit.Literal, "%d", &n); err != nil {
+		return 0, c.errorExpr(expr,
+			fmt.Sprintf("%s needs a plain whole number.", word),
+			"Write it like: "+example)
+	}
+	return n, nil
+}
+
+// isHexColor reports whether a style or bg word is a hex
+// colour: # followed by exactly six hex digits. The lexer only
+// makes a colour token of that shape; the checker validates
+// again so a hand-built or future token cannot slip through.
+func isHexColor(word string) bool {
+	if len(word) != 7 || word[0] != '#' {
+		return false
+	}
+	for _, r := range word[1:] {
+		if !(('0' <= r && r <= '9') || ('a' <= r && r <= 'f') || ('A' <= r && r <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+const tuiColorList = "black, red, green, blue, yellow, magenta, cyan, white, gray, or a hex colour like #ff8800"
+
+// checkComponentLayout validates the layout tails:
+// box "Left" width 30 height 10 padding 2 margin 1. Width is a
+// percent of the available width (1 to 100); height is total
+// card lines including the border (at least 3: top border, one
+// content line, bottom border — height 1 and 2 cannot draw a
+// card; a borderless card needs at least 1); padding and margin
+// run 0 to 10. Only box takes width, height, padding or margin.
+func (c *checker) checkComponentLayout(st *parser.ComponentStatement) error {
+	if st.WidthExpr == nil && st.HeightExpr == nil && !st.HeightFull &&
+		st.PaddingExpr == nil && st.MarginExpr == nil {
 		return nil
 	}
 	if st.Kind != "box" {
 		return c.errorAt(st.Line, st.Column,
-			fmt.Sprintf("Only a box (card) takes width and height; the %s component sizes itself.", st.Kind),
-			"Put it inside a sized box instead, like:\nbox \"Panel\" width 50 height 10\n    "+componentExample(st.Kind))
+			fmt.Sprintf("Only a box (card) takes width, height, padding and margin; the %s component sizes itself.", st.Kind),
+			"Put it inside a sized box instead, like:\nbox \"Panel\" width 50 height 10 padding 2\n    "+componentExample(st.Kind))
 	}
-	size := func(expr parser.Expression, word string) (int, error) {
-		if unary, ok := expr.(*parser.Unary); ok && unary.Op == "-" {
-			if lit, ok := unary.Value.(*parser.NumberLiteral); ok && !lit.IsDecimal {
-				var n int
-				fmt.Sscanf(lit.Literal, "%d", &n)
-				return -n, nil // range check below reports it
-			}
-		}
-		lit, ok := expr.(*parser.NumberLiteral)
-		if !ok || lit.IsDecimal {
-			return 0, c.errorExpr(expr,
-				fmt.Sprintf("%s needs a plain whole number written in the code, so the layout is known before the program runs.", word),
-				"Write it like: box \"Left\" width 30 height 10, or height full to fill the available height")
-		}
-		var n int
-		if _, err := fmt.Sscanf(lit.Literal, "%d", &n); err != nil {
-			return 0, c.errorExpr(expr,
-				fmt.Sprintf("%s needs a plain whole number.", word),
-				"Write it like: box \"Left\" width 30 height 10")
-		}
-		return n, nil
-	}
+	example := "box \"Left\" width 30 height 10 padding 2 margin 1, or height full to fill the available height"
 	if st.WidthExpr != nil {
-		n, err := size(st.WidthExpr, "width")
+		n, err := c.tuiWholeNumber(st.WidthExpr, "width", example)
 		if err != nil {
 			return err
 		}
@@ -232,7 +306,7 @@ func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
 		st.Width = n
 	}
 	if st.HeightExpr != nil {
-		n, err := size(st.HeightExpr, "height")
+		n, err := c.tuiWholeNumber(st.HeightExpr, "height", example)
 		if err != nil {
 			return err
 		}
@@ -249,12 +323,39 @@ func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
 		}
 		st.Height = n
 	}
+	if st.PaddingExpr != nil {
+		n, err := c.tuiWholeNumber(st.PaddingExpr, "padding", example)
+		if err != nil {
+			return err
+		}
+		if n < 0 || n > 10 {
+			return c.errorExpr(st.PaddingExpr,
+				fmt.Sprintf("padding %d is outside the card spacing range. Padding runs from 0 to 10.", n),
+				"Write it like: box \"Stats\" padding 2")
+		}
+		st.Padding = n
+	}
+	if st.MarginExpr != nil {
+		n, err := c.tuiWholeNumber(st.MarginExpr, "margin", example)
+		if err != nil {
+			return err
+		}
+		if n < 0 || n > 10 {
+			return c.errorExpr(st.MarginExpr,
+				fmt.Sprintf("margin %d is outside the card spacing range. Margin runs from 0 to 10.", n),
+				"Write it like: box \"Stats\" margin 1")
+		}
+		st.Margin = n
+	}
 	return nil
 }
 
-// checkComponent checks one component inside a screen, box, row
-// or column: its value types, its style tail, and its children.
-func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope) error {
+// checkComponent checks one component inside a screen, box, row,
+// column, tabs, tab, modal or form: where it may sit, its value
+// types, its tails, and its children. parent names the block it
+// sits in and index its place in that block (theme must be
+// first in the screen).
+func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope, parent string, index int) error {
 	if st.Kind == "unknown" {
 		fix := "Components are: " + strings.Join(tuiComponentNames, ", ") +
 			". State and instructions live outside the screen: create variables above it and change them in on key, on select and on submit handlers."
@@ -266,48 +367,120 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope) error 
 			fmt.Sprintf("%q is not a TUI component, so the screen does not know how to draw it.", st.Name),
 			fix)
 	}
+	// Nesting rules, before tails and types, so the fix names
+	// the block the component belongs in.
+	switch {
+	case parent == "tabs" && st.Kind != "tab":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("tabs holds only tab blocks, but this is a %s component.", st.Kind),
+			"Put it inside a tab, like:\ntabs\n    tab \"Home\"\n        "+componentExample(st.Kind))
+	case parent == "form" && st.Kind != "input" && st.Kind != "textarea" && st.Kind != "confirm":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A form holds only input, textarea and confirm fields, but this is a %s component.", st.Kind),
+			"Move it outside the form, or make it a field, like:\nform \"Sign up\"\n    input \"Your name\" into name\n    textarea \"About you\" into about\n    confirm \"Agree?\" into agreed")
+	case st.Kind == "tab" && parent != "tabs":
+		return c.errorAt(st.Line, st.Column,
+			"A tab only lives inside a tabs block, so this tab would never be drawn.",
+			"Put it inside tabs, like:\ntabs\n    tab \"Home\"\n        text \"Welcome\"\n    tab \"Settings\"\n        text \"Options\"")
+	case st.Kind == "theme" && parent != "screen":
+		return c.errorAt(st.Line, st.Column,
+			"theme only lives as the first line in the screen, so this theme would never apply.",
+			"Move it to the top of the screen, like:\nscreen\n    theme dark\n    title \"My Todos\"")
+	case st.Kind == "theme" && index != 0:
+		return c.errorAt(st.Line, st.Column,
+			"theme must be the first line in the screen, and written once, so the whole screen uses it.",
+			"Move it above every component and keep one theme line, like:\nscreen\n    theme dark\n    title \"My Todos\"")
+	case (st.Kind == "modal" || st.Kind == "toast") && parent != "screen":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A %s sits at the top level of the screen, not inside a %s, so the screen can show it over everything else.", st.Kind, parent),
+			"Move it out to the top level of the screen, like:\nscreen\n    title \"My Todos\"\n    "+componentExample(st.Kind))
+	}
 	if err := c.checkComponentStyle(st); err != nil {
 		return err
 	}
-	if err := c.checkComponentSize(st); err != nil {
+	if err := c.checkComponentLayout(st); err != nil {
 		return err
 	}
 	switch st.Kind {
-	case "title", "text", "footer", "status", "spinner":
+	case "theme":
+		switch st.Name {
+		case "dark", "light", "plain":
+			return nil
+		}
+		fix := "Themes are dark, light and plain, like: theme dark as the first line in the screen."
+		if suggestion := closestName(st.Name, []string{"dark", "light", "plain"}); suggestion != "" {
+			fix = fmt.Sprintf("Did you mean theme %s? %s", suggestion, fix)
+		}
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("I don't know the theme %q.", st.Name), fix)
+	case "title", "text", "footer", "status", "spinner", "badge":
 		return c.checkComponentText(st, st.Value, s,
 			fmt.Sprintf("%s needs its words as text", st.Kind),
 			"Write it like: "+componentExample(st.Kind))
-	case "box":
-		if err := c.checkComponentText(st, st.Value, s,
-			"box needs its title as text",
-			"Write it like: box \"Stats\" with components indented under it."); err != nil {
+	case "divider":
+		if st.Value != nil {
+			return c.errorExpr(st.Value,
+				"divider takes no value of its own; it only draws a line.",
+				"Write it like: divider, or divider in gray")
+		}
+		return nil
+	case "spacer":
+		if st.Value == nil {
+			return nil
+		}
+		n, err := c.tuiWholeNumber(st.Value, "spacer", "spacer 2")
+		if err != nil {
 			return err
 		}
-		return c.checkComponents(st.Children, s, "box")
-	case "row", "column":
+		if n < 1 || n > 20 {
+			return c.errorExpr(st.Value,
+				fmt.Sprintf("spacer %d is outside the blank-line range. Spacer runs from 1 to 20, and spacer on its own is 1.", n),
+				"Write it like: spacer 2")
+		}
+		return nil
+	case "box", "tab", "form":
+		what := map[string]string{
+			"box":  "box needs its title as text",
+			"tab":  "tab needs its label as text",
+			"form": "form needs its title as text",
+		}[st.Kind]
+		if err := c.checkComponentText(st, st.Value, s, what,
+			"Write it like: "+componentExample(st.Kind)); err != nil {
+			return err
+		}
+		return c.checkComponents(st.Children, s, st.Kind)
+	case "modal":
+		if err := c.checkComponentText(st, st.Value, s,
+			"modal needs its title as text",
+			"Write it like: "+componentExample(st.Kind)); err != nil {
+			return err
+		}
+		if err := c.checkIntoTarget(st, simple(Bool), "yes-no", s); err != nil {
+			return err
+		}
+		return c.checkComponents(st.Children, s, "modal")
+	case "toast":
+		return c.checkIntoTarget(st, simple(Text), "text", s)
+	case "row", "column", "tabs":
 		if st.Value != nil {
 			return c.errorExpr(st.Value,
 				fmt.Sprintf("%s takes no value of its own; it only arranges the components under it.", st.Kind),
 				"Write it like:\n"+componentExample(st.Kind))
 		}
 		return c.checkComponents(st.Children, s, st.Kind)
-	case "list":
-		value, err := c.checkExpr(st.Value, s)
-		if err != nil {
+	case "list", "log":
+		return c.checkListOfText(st, s,
+			fmt.Sprintf("%s shows a list of text", st.Kind))
+	case "choose", "checkboxes":
+		if err := c.checkListOfText(st, s,
+			fmt.Sprintf("%s shows a list of text to pick from", st.Kind)); err != nil {
 			return err
 		}
-		want := listOf(simple(Text))
-		if value.typ.Kind == Unknown {
-			value.slot.suggest(want)
-			return nil
+		if st.Kind == "choose" {
+			return c.checkIntoTarget(st, simple(Text), "text", s)
 		}
-		if !equalTypes(value.typ, want) {
-			return c.errorExpr(st.Value,
-				fmt.Sprintf("list shows a list of text, but this is %s.", value.typ),
-				"Give it a list of text, like: todos = [] of text above the screen, then list todos. Turn other values into text first, like text from value.")
-		}
-		return nil
-	case "input", "confirm":
+		return c.checkIntoTarget(st, listOf(simple(Text)), "list of text", s)
+	case "input", "textarea", "confirm":
 		if err := c.checkComponentText(st, st.Value, s,
 			fmt.Sprintf("%s needs its prompt as text", st.Kind),
 			"Write it like: "+componentExample(st.Kind)); err != nil {
@@ -360,6 +533,26 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope) error 
 	return fmt.Errorf("tricks bug: checker does not know component %q", st.Kind)
 }
 
+// checkListOfText checks a component value that must be a list
+// of text: list, log, choose and checkboxes.
+func (c *checker) checkListOfText(st *parser.ComponentStatement, s *scope, what string) error {
+	value, err := c.checkExpr(st.Value, s)
+	if err != nil {
+		return err
+	}
+	want := listOf(simple(Text))
+	if value.typ.Kind == Unknown {
+		value.slot.suggest(want)
+		return nil
+	}
+	if !equalTypes(value.typ, want) {
+		return c.errorExpr(st.Value,
+			fmt.Sprintf("%s, but this is %s.", what, value.typ),
+			"Give it a list of text, like: todos = [] of text above the screen, then "+componentExample(st.Kind)+". Turn other values into text first, like text from value.")
+	}
+	return nil
+}
+
 // checkComponentText checks a component value that must be text.
 func (c *checker) checkComponentText(st *parser.ComponentStatement, expr parser.Expression, s *scope, what, fix string) error {
 	value, err := c.checkExpr(expr, s)
@@ -377,9 +570,54 @@ func (c *checker) checkComponentText(st *parser.ComponentStatement, expr parser.
 	return nil
 }
 
-// checkComponentStyle checks an in <colour> [bold|dim|underline]
-// tail. Only the text components may be styled.
+// checkComponentStyle checks the align, border, in <colour>
+// [bold|dim|underline], bg and no border tails. A colour is a
+// named colour or a hex colour (#ff8800). Only title, text,
+// footer, status, spinner, badge, divider and box take a style;
+// only title, text, footer, status, badge and box take align;
+// only box takes border, bg and no border.
 func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
+	if st.Align != "" {
+		switch st.Kind {
+		case "title", "text", "footer", "status", "badge", "box":
+		default:
+			return c.errorAt(st.AlignLine, st.AlignCol,
+				fmt.Sprintf("Only title, text, footer, status, badge and box take align; the %s component lines up with the components around it.", st.Kind),
+				"Align the text inside it instead, like: text \"hello\" align center")
+		}
+		switch st.Align {
+		case "left", "center", "right":
+		default:
+			fix := "Align is left, center or right, like: text \"hello\" align center in red bold"
+			if suggestion := closestName(st.Align, []string{"left", "center", "right"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean align %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.AlignLine, st.AlignCol,
+				fmt.Sprintf("I don't know the align %q.", st.Align), fix)
+		}
+	}
+	if st.Border != "" {
+		if st.Kind != "box" {
+			return c.errorAt(st.BorderLine, st.BorderCol,
+				fmt.Sprintf("Only a box (card) takes a border kind; the %s component never draws a border.", st.Kind),
+				"Put it inside a bordered box instead, like:\nbox \"Panel\" border rounded\n    "+componentExample(st.Kind))
+		}
+		if st.NoBorder {
+			return c.errorAt(st.NoBorderLine, st.NoBorderCol,
+				fmt.Sprintf("This box says both border %s and no border, so it does not say whether to draw a border.", st.Border),
+				"Keep one: border "+st.Border+" for a bordered card, or no border for a borderless one, like: box \"\" bg gray no border")
+		}
+		switch st.Border {
+		case "normal", "rounded", "double", "thick":
+		default:
+			fix := "Border kinds are normal, rounded, double and thick, like: box \"Stats\" border rounded"
+			if suggestion := closestName(st.Border, []string{"normal", "rounded", "double", "thick"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean border %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.BorderLine, st.BorderCol,
+				fmt.Sprintf("I don't know the border kind %q.", st.Border), fix)
+		}
+	}
 	if st.NoBorder {
 		if st.Kind != "box" {
 			return c.errorAt(st.NoBorderLine, st.NoBorderCol,
@@ -403,9 +641,11 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 				fmt.Sprintf("Only a box (card) takes a bg background colour; the %s component has no card interior to fill.", st.Kind),
 				"Put it inside a styled box instead, like:\nbox \"Panel\" bg blue\n    "+componentExample(st.Kind))
 		}
-		if !tuiColors[st.Background] {
-			fix := "Colours are black, red, green, blue, yellow, magenta, cyan, white and gray, like: box \"Left\" in cyan bg blue"
-			if suggestion := closestName(st.Background, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+		if !tuiColors[st.Background] && !isHexColor(st.Background) {
+			fix := "Colours are " + tuiColorList + ", like: box \"Left\" in cyan bg blue, or box \"Panel\" bg #171717"
+			if strings.HasPrefix(st.Background, "#") {
+				fix = "A hex colour is # followed by exactly 6 hex digits (0-9 and a-f), like: box \"Panel\" bg #171717"
+			} else if suggestion := closestName(st.Background, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
 				fix = fmt.Sprintf("Did you mean bg %s? %s", suggestion, fix)
 			}
 			return c.errorAt(st.BgLine, st.BgCol,
@@ -416,21 +656,23 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 		return nil
 	}
 	switch st.Kind {
-	case "title", "text", "footer", "status", "spinner", "box":
+	case "title", "text", "footer", "status", "spinner", "badge", "divider", "box":
 	default:
 		return c.errorAt(st.StyleLine, st.StyleCol,
-			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status, spinner and box take a style.", st.Kind),
+			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status, spinner, badge, divider and box take a style.", st.Kind),
 			"Style the text components inside it instead, like: text \"hello\" in red bold")
 	}
 	colour := st.Style[0]
-	if !tuiColors[colour] {
+	if !tuiColors[colour] && !isHexColor(colour) {
 		if tuiStyleWords[colour] {
 			return c.errorAt(st.StyleLine, st.StyleCol,
 				fmt.Sprintf("in %s names a style but no colour. A style starts with a colour.", colour),
-				"Write it like: text \"hello\" in red "+colour+". Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: text \"hello\" in red "+colour+". Colours are "+tuiColorList+".")
 		}
-		fix := "Colours are black, red, green, blue, yellow, magenta, cyan, white and gray, optionally followed by bold, dim or underline, like: text \"hello\" in red bold"
-		if suggestion := closestName(colour, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+		fix := "Colours are " + tuiColorList + ", optionally followed by bold, dim or underline, like: text \"hello\" in red bold, or text \"hello\" in #ff8800 bold"
+		if strings.HasPrefix(colour, "#") {
+			fix = "A hex colour is # followed by exactly 6 hex digits (0-9 and a-f), like: text \"hello\" in #ff8800 bold"
+		} else if suggestion := closestName(colour, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
 			fix = fmt.Sprintf("Did you mean in %s? %s", suggestion, fix)
 		}
 		return c.errorAt(st.StyleLine, st.StyleCol,
@@ -438,10 +680,10 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 	}
 	seen := map[string]bool{}
 	for _, word := range st.Style[1:] {
-		if tuiColors[word] {
+		if tuiColors[word] || isHexColor(word) || strings.HasPrefix(word, "#") {
 			return c.errorAt(st.StyleLine, st.StyleCol,
 				fmt.Sprintf("This style names two colours, %s and %s.", colour, word),
-				"Pick one colour, optionally followed by bold, dim or underline, like: text \"hello\" in red bold")
+				"Pick one colour, optionally followed by bold, dim or underline, like: text \"hello\" in #ff8800 bold")
 		}
 		if !tuiStyleWords[word] {
 			fix := "After the colour, a style may add bold, dim or underline, like: text \"hello\" in red bold"
@@ -461,40 +703,67 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 	return nil
 }
 
-// checkIntoTarget checks an input/confirm into target: a plain
+// checkIntoTarget checks a component's bound variable: an
+// input/textarea/confirm/choose/checkboxes into target, a modal
+// when variable, or a toast variable. It must be a plain
 // top-level variable of the right type, created above the
-// screen, that the component fills as the person types or
-// answers.
+// screen, that the component fills or reads as the screen runs.
 func (c *checker) checkIntoTarget(st *parser.ComponentStatement, want Type, wantName string, s *scope) error {
 	example := componentExample(st.Kind)
+	// How the variable is named in the line, for messages:
+	// input into name, modal when show_modal, toast message.
+	named := st.Kind + " into " + st.Into
+	switch st.Kind {
+	case "modal":
+		named = "modal when " + st.Into
+	case "toast":
+		named = "toast " + st.Into
+	}
 	if st.IntoExpr != nil {
-		return c.errorExpr(st.IntoExpr,
-			fmt.Sprintf("%s into needs a plain variable name to fill, not a value worked out from something else.", st.Kind),
+		what := fmt.Sprintf("%s into needs a plain variable name to fill, not a value worked out from something else.", st.Kind)
+		switch st.Kind {
+		case "modal":
+			what = "modal when needs a plain yes-no variable name, not a value worked out from something else, so handlers can show and hide it."
+		case "toast":
+			what = "toast needs a plain text variable name, not a value worked out from something else, so a handler can set it and the screen can clear it."
+		}
+		return c.errorExpr(st.IntoExpr, what,
 			"Create a "+wantName+" variable above the screen and name it, like: "+example)
+	}
+	create := "\"\""
+	switch {
+	case want.Kind == Bool:
+		create = "no"
+	case want.Kind == List:
+		create = "[] of text"
 	}
 	sym := s.lookup(st.Into)
 	if sym == nil || (sym.global && !sym.declared) {
 		return c.errorAt(st.IntoLine, st.IntoColumn,
-			fmt.Sprintf("%s into %s fills the variable %q, but it is not created above the screen yet.", st.Kind, st.Into, st.Into),
-			"Create it above the screen block, like: "+st.Into+" = "+map[bool]string{true: "no", false: "\"\""}[want.Kind == Bool]+", then write: "+example)
+			fmt.Sprintf("%s uses the variable %q, but it is not created above the screen yet.", named, st.Into),
+			"Create it above the screen block, like: "+st.Into+" = "+create+", then write: "+example)
 	}
 	if !sym.global {
 		return c.errorAt(st.IntoLine, st.IntoColumn,
-			fmt.Sprintf("%s into %s needs a top-level variable, so handlers can read what was typed.", st.Kind, st.Into),
+			fmt.Sprintf("%s needs a top-level variable, so handlers can read and change it.", named),
 			"Create "+st.Into+" at the top level, above the screen, like: "+example)
 	}
 	if sym.keep {
 		return c.errorAt(st.IntoLine, st.IntoColumn,
-			fmt.Sprintf("%q is a keep value, so %s cannot fill it as the person types.", st.Into, st.Kind),
-			"Use an ordinary variable for into, created without keep above the screen.")
+			fmt.Sprintf("%q is a keep value, so %s cannot fill or clear it as the screen runs.", st.Into, st.Kind),
+			"Use an ordinary variable, created without keep above the screen, like: "+example)
 	}
 	if sym.typ.Kind == Unknown {
 		if sym.infer != nil {
 			sym.infer.suggest(want)
 		}
 	} else if !equalTypes(sym.typ, want) {
+		verb := "fills"
+		if st.Kind == "modal" || st.Kind == "toast" {
+			verb = "uses"
+		}
 		return c.errorAt(st.IntoLine, st.IntoColumn,
-			fmt.Sprintf("%s fills a %s variable, but %q is %s.", st.Kind, wantName, st.Into, sym.typ),
+			fmt.Sprintf("%s %s a %s variable, but %q is %s.", st.Kind, verb, wantName, st.Into, sym.typ),
 			"Create a "+wantName+" variable above the screen for it, like: "+example)
 	}
 	sym.read = true

@@ -27,8 +27,8 @@ status "ready"
 
 Each takes a text value. `footer` and `status` pin to the
 bottom of the screen, and both are optional — leave them out
-for no bottom line. These are evaluated once when the screen
-is built; for live values use `list`, `table` or `progress`.
+for no bottom line. Written with a variable or interpolation
+they are live and redraw when the value changes.
 
 ## box, row, column
 
@@ -188,3 +188,49 @@ That is a pure sidebar: dark gray left quarter, black rest,
 full height, no padding, no border, no title, no gaps. With
 no `footer`, no line is reserved at the bottom. Content
 inside a borderless card starts at the very edge.
+
+## Batch components (tui 1.3.22)
+
+```tricks
+choose colours into colour
+checkboxes options into picked
+textarea "Notes" into notes
+tabs
+    tab "General"
+        text "general settings"
+    tab "Logs"
+        log lines
+modal "About" when show_about
+    text "esc closes"
+toast notice
+form "Your details"
+    input "Name" into name
+    textarea "Notes" into notes
+log lines
+divider in gray
+spacer 2
+badge "NEW" in green
+```
+
+- `choose`: single-select menu, arrows + enter/space.
+- `checkboxes`: space toggles, picked list stays in item order.
+- `textarea`: multi-line, enter = new line, tab moves focus.
+- `tabs`/`tab`: left/right switch when focused.
+- `modal ... when`: overlay, esc closes without quitting.
+- `toast`: set the text variable to show a timed notification;
+  it clears itself after about 3 seconds.
+- `form`: enter moves field to field; enter on the last field
+  fires `on submit` with the form title.
+- `log`: scrollable, follows the bottom until you scroll up.
+- List search `/`, table sort `s`, mouse click/wheel, `?` help.
+- title/text/footer/status/badge are live with variables.
+
+## Library version history (one patch per feature)
+
+1.3.1 choose, 1.3.2 checkboxes, 1.3.3 textarea, 1.3.4 tabs,
+1.3.5 modal, 1.3.6 toast, 1.3.7 form, 1.3.8 log, 1.3.9 divider,
+1.3.10 spacer, 1.3.11 badge, 1.3.12 list search, 1.3.13 box
+padding/margin, 1.3.14 alignment, 1.3.15 border styles,
+1.3.16 themes, 1.3.17 hex colours, 1.3.18 focus ring,
+1.3.19 mouse, 1.3.20 help overlay, 1.3.21 table sorting,
+1.3.22 live title/text. Shipped together in Tricks v0.10.0.

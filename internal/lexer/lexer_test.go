@@ -191,3 +191,43 @@ func TestLexBlankAndCommentLinesKeepBlock(t *testing.T) {
 		t.Errorf("indents=%d dedents=%d, want 1 and 1 (%v)", indents, dedents, tokenTypes(tokens))
 	}
 }
+
+// Hex colours are one token: # plus exactly six hex digits.
+func TestLexHexColor(t *testing.T) {
+	tokens, err := Lex("main.trx", "text \"hello\" in #ff8800 bold\nbox \"Panel\" bg #171717\nbox \"Panel\" bg #AABBCC\n")
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	var colors []Token
+	for _, tok := range tokens {
+		if tok.Type == Color {
+			colors = append(colors, tok)
+		}
+	}
+	if len(colors) != 3 || colors[0].Literal != "#ff8800" ||
+		colors[1].Literal != "#171717" || colors[2].Literal != "#AABBCC" {
+		t.Errorf("colour tokens = %+v", colors)
+	}
+	if colors[0].Line != 1 || colors[0].Column != 17 {
+		t.Errorf("colour position = %d:%d, want 1:17", colors[0].Line, colors[0].Column)
+	}
+}
+
+// A # that is not exactly six hex digits keeps a friendly
+// Where/What/Fix error naming the hex shape.
+func TestLexBadHexColor(t *testing.T) {
+	for _, source := range []string{
+		"text \"hello\" in #ff88\n",
+		"text \"hello\" in #ff88000\n",
+		"text \"hello\" in #gggggg\n",
+		"text \"hello\" in #ff880g\n",
+		"# a note\nsay \"hi\"\n",
+		"say #fff\n",
+	} {
+		_, err := Lex("main.trx", source)
+		if err == nil || !strings.Contains(err.Error(), "exactly 6 hex digits") ||
+			!strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("%q: err = %v, want hex colour error with a Fix", source, err)
+		}
+	}
+}

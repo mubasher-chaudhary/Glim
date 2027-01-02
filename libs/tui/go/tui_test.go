@@ -621,3 +621,689 @@ func TestBorderlessContentNoPadding(t *testing.T) {
 		t.Errorf("padded line has no gray bg: %q", lines[1])
 	}
 }
+
+// ---- second batch: live text, badge, divider, spacer, aligned ----
+
+func TestLiveTextFn(t *testing.T) {
+	count := 1
+	app := NewApp("x")
+	app.Add(
+		TitleFn(func() string { return fmt.Sprintf("Count %d", count) }),
+		TextFn(func() string { return fmt.Sprintf("body %d", count) }),
+		FooterFn(func() string { return fmt.Sprintf("foot %d", count) }),
+		StatusFn(func() string { return fmt.Sprintf("status %d", count) }),
+	)
+	mustContain(t, app.Render(40, 8), "Count 1", "body 1")
+	count = 2
+	out := app.Render(40, 8)
+	mustContain(t, out, "Count 2", "body 2")
+	lines := strings.Split(out, "\n")
+	// Both pinned lines at the bottom, live.
+	if !strings.Contains(lines[6], "foot 2") || !strings.Contains(lines[7], "status 2") {
+		t.Errorf("live footer/status not pinned: %q / %q", lines[6], lines[7])
+	}
+}
+
+func TestBadgeDividerSpacerAligned(t *testing.T) {
+	app := NewApp("x")
+	app.Add(
+		Badge("NEW", "red"),
+		BadgeFn(func() string { return "LIVE" }, "#ff8800"),
+		Divider(""),
+		Spacer(2),
+		Aligned(Text("mid"), "center"),
+		Aligned(Text("end"), "right"),
+	)
+	out := app.Render(20, 10)
+	mustContain(t, out, "[ NEW ]", "[ LIVE ]", "\x1b[1;97;41m", "48;2;255;136;0")
+	lines := strings.Split(out, "\n")
+	if got := visWidth(stripANSI(lines[2])); got != 20 || !strings.Contains(lines[2], "─") {
+		t.Errorf("divider not full width: %q", lines[2])
+	}
+	if strings.TrimSpace(lines[3]) != "" || strings.TrimSpace(lines[4]) != "" {
+		t.Errorf("spacer lines not blank: %q %q", lines[3], lines[4])
+	}
+	if !strings.HasPrefix(lines[5], "        mid") {
+		t.Errorf("center align wrong: %q", lines[5])
+	}
+	if !strings.HasPrefix(lines[6], "                 end") {
+		t.Errorf("right align wrong: %q", lines[6])
+	}
+	// Plain theme: default badge unstyled, explicit style kept.
+	app2 := NewApp("x")
+	app2.Theme("plain")
+	app2.Add(Badge("A", ""), Badge("B", "green"))
+	out2 := app2.Render(20, 4)
+	lines2 := strings.Split(out2, "\n")
+	if strings.Contains(lines2[0], "\x1b[") {
+		t.Errorf("plain default badge has codes: %q", lines2[0])
+	}
+	if !strings.Contains(lines2[1], "\x1b[") {
+		t.Errorf("plain explicit badge lost style: %q", lines2[1])
+	}
+}
+
+func TestChooseMenu(t *testing.T) {
+	value := "green"
+	choose := Choose(func() []string { return []string{"red", "green", "blue"} }, &value)
+	app := NewApp("x")
+	app.Add(choose)
+	var gotIdx int
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotIdx, gotItem = i, item })
+	out := app.Render(30, 6)
+	mustContain(t, out, "○ red", "> ● green", "○ blue")
+	app.HandleKey("j")
+	app.HandleKey("enter")
+	if value != "blue" || gotIdx != 2 || gotItem != "blue" {
+		t.Fatalf("choose pick: value=%q onSelect=(%d,%q)", value, gotIdx, gotItem)
+	}
+	mustContain(t, app.Render(30, 6), "● blue")
+	app.HandleKey("k")
+	app.HandleKey("space")
+	if value != "green" {
+		t.Fatalf("space should pick green, value=%q", value)
+	}
+}
+
+func TestCheckboxesToggleOrderAndEnter(t *testing.T) {
+	var picked []string
+	boxes := Checkboxes(func() []string { return []string{"a", "b", "c"} }, &picked)
+	app := NewApp("x")
+	app.Add(boxes)
+	var gotIdx int
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotIdx, gotItem = i, item })
+	mustContain(t, app.Render(30, 6), "> [ ] a")
+	app.HandleKey("down")
+	app.HandleKey("down")
+	app.HandleKey("space") // pick c
+	app.HandleKey("up")
+	app.HandleKey("up")
+	app.HandleKey("space") // pick a; picked stays in item order
+	if len(picked) != 2 || picked[0] != "a" || picked[1] != "c" {
+		t.Fatalf("picked=%v, want [a c]", picked)
+	}
+	mustContain(t, app.Render(30, 6), "[x] a", "[ ] b", "[x] c")
+	// Enter fires OnSelect, does not toggle.
+	app.HandleKey("enter")
+	if gotIdx != 0 || gotItem != "a" || len(picked) != 2 {
+		t.Fatalf("enter: onSelect=(%d,%q) picked=%v", gotIdx, gotItem, picked)
+	}
+	app.HandleKey("space") // unpick a
+	if len(picked) != 1 || picked[0] != "c" {
+		t.Fatalf("after unpick picked=%v", picked)
+	}
+}
+
+func TestTextareaEditing(t *testing.T) {
+	value := ""
+	area := Textarea("Notes", &value)
+	list := List(func() []string { return []string{"x", "y"} })
+	app := NewApp("x")
+	app.Add(area, list)
+	for _, k := range []string{"h", "i", "enter", "q", "space", "?"} {
+		if app.HandleKey(k) {
+			t.Fatalf("quit while typing in textarea %q", k)
+		}
+	}
+	if value != "hi\nq ?" {
+		t.Fatalf("value=%q", value)
+	}
+	out := app.Render(30, 10)
+	mustContain(t, out, "Notes:", "hi", "q ?█", "▎")
+	app.HandleKey("backspace")
+	app.HandleKey("up") // to line 1, column kept
+	app.HandleKey("X")
+	if value != "hiX\nq " {
+		t.Fatalf("after vertical edit value=%q", value)
+	}
+	// Tab moves focus to the list.
+	app.HandleKey("tab")
+	app.HandleKey("down")
+	if list.Selected() != 1 {
+		t.Fatal("tab should move focus from textarea to list")
+	}
+	_ = area
+}
+
+func TestTabsSwitchAndActiveOnly(t *testing.T) {
+	one := List(func() []string { return []string{"one-a", "one-b"} })
+	two := List(func() []string { return []string{"two-a", "two-b"} })
+	tabs := Tabs(Tab("First", one), Tab("Second", two))
+	app := NewApp("x")
+	app.Add(tabs)
+	out := app.Render(40, 8)
+	mustContain(t, out, "First", "Second", "one-a")
+	if strings.Contains(out, "two-a") {
+		t.Errorf("inactive tab rendered:\n%s", out)
+	}
+	// Tabs itself starts focused (no input); right switches.
+	app.HandleKey("right")
+	out = app.Render(40, 8)
+	mustContain(t, out, "two-a")
+	if strings.Contains(out, "one-a") {
+		t.Errorf("old tab still rendered:\n%s", out)
+	}
+	// Tab cycles into the active page only.
+	app.HandleKey("tab")
+	app.HandleKey("down")
+	if two.Selected() != 1 || one.Selected() != 0 {
+		t.Fatalf("focus went to wrong tab: one=%d two=%d", one.Selected(), two.Selected())
+	}
+	app.HandleKey("shift+tab") // back to Tabs header
+	app.HandleKey("h")         // switch back
+	mustContain(t, app.Render(40, 8), "one-a")
+	if tabs.Active() != 0 {
+		t.Fatalf("active=%d", tabs.Active())
+	}
+}
+
+func TestModalOverlayEscAndFocus(t *testing.T) {
+	show := false
+	bg := List(func() []string { return []string{"bg-a", "bg-b"} })
+	inner := List(func() []string { return []string{"in-a", "in-b"} })
+	app := NewApp("x")
+	app.Add(Title("Main"), bg, Modal("Dialog", &show, inner), Footer("q quit"))
+	out := app.Render(40, 12)
+	if strings.Contains(out, "Dialog") {
+		t.Errorf("closed modal rendered:\n%s", out)
+	}
+	app.HandleKey("down") // bg list focused
+	if bg.Selected() != 1 {
+		t.Fatal("bg list should move before modal opens")
+	}
+	show = true
+	out = app.Render(40, 12)
+	mustContain(t, out, "Dialog", "in-a", "Main")
+	if !strings.Contains(out, "\x1b[90m") {
+		t.Errorf("background not dimmed:\n%q", out)
+	}
+	app.HandleKey("down") // only modal children interactive
+	if inner.Selected() != 1 || bg.Selected() != 1 {
+		t.Fatalf("modal focus: inner=%d bg=%d", inner.Selected(), bg.Selected())
+	}
+	if app.HandleKey("esc") {
+		t.Fatal("esc should close modal, not quit")
+	}
+	if show {
+		t.Fatal("esc did not clear *show")
+	}
+	app.HandleKey("up") // focus restored to bg list
+	if bg.Selected() != 0 {
+		t.Fatal("focus not restored after modal close")
+	}
+	if !app.HandleKey("esc") {
+		t.Fatal("esc with nothing open should quit")
+	}
+}
+
+func TestToastAutoClear(t *testing.T) {
+	msg := ""
+	app := NewApp("x")
+	app.Add(Text("body"), Toast(&msg))
+	if strings.Contains(app.Render(40, 8), "saved") {
+		t.Fatal("empty toast rendered")
+	}
+	msg = "saved!"
+	out := app.Render(40, 8)
+	mustContain(t, out, "saved!")
+	lines := strings.Split(out, "\n")
+	if !strings.Contains(lines[6], "saved!") {
+		t.Errorf("toast not near bottom: %q", lines[6])
+	}
+	app.tick += 29 // ~2.9s: still up
+	mustContain(t, app.Render(40, 8), "saved!")
+	app.tick++ // ~3s: auto-clears
+	if strings.Contains(app.Render(40, 8), "saved!") || msg != "" {
+		t.Fatalf("toast did not auto-clear, msg=%q", msg)
+	}
+	// A new message restarts the timer.
+	msg = "again"
+	mustContain(t, app.Render(40, 8), "again")
+	app.tick += 29
+	mustContain(t, app.Render(40, 8), "again")
+}
+
+func TestFormEnterFlow(t *testing.T) {
+	name, city := "", ""
+	app := NewApp("x")
+	app.Add(Form("Signup", Input("Name", &name), Input("City", &city)))
+	var submitted []string
+	app.OnSubmit(func(v string) { submitted = append(submitted, v) })
+	mustContain(t, app.Render(40, 8), "Signup", "Name:", "City:")
+	for _, k := range []string{"a", "d", "a"} {
+		app.HandleKey(k)
+	}
+	app.HandleKey("enter") // moves to City, no submit
+	if len(submitted) != 0 {
+		t.Fatalf("submit fired mid-form: %v", submitted)
+	}
+	for _, k := range []string{"o", "s", "l", "o"} {
+		app.HandleKey(k)
+	}
+	if name != "ada" || city != "oslo" {
+		t.Fatalf("name=%q city=%q", name, city)
+	}
+	app.HandleKey("enter") // last field submits the form title
+	if len(submitted) != 1 || submitted[0] != "Signup" {
+		t.Fatalf("submitted=%v, want [Signup]", submitted)
+	}
+}
+
+func TestLogViewFollowAndScroll(t *testing.T) {
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("log-%02d", i)
+	}
+	log := LogView(func() []string { return lines })
+	app := NewApp("x")
+	app.Add(log)
+	out := app.Render(30, 6)
+	mustContain(t, out, "log-29", "log-24")
+	if strings.Contains(out, "log-00") {
+		t.Errorf("log not following bottom:\n%s", out)
+	}
+	app.HandleKey("up")
+	app.HandleKey("up")
+	out = app.Render(30, 6)
+	mustContain(t, out, "log-27")
+	if strings.Contains(out, "log-29") {
+		t.Errorf("log did not scroll up:\n%s", out)
+	}
+	lines = append(lines, "log-30") // new line must not yank view
+	out = app.Render(30, 6)
+	if strings.Contains(out, "log-30") {
+		t.Errorf("log followed while user scrolled up:\n%s", out)
+	}
+	app.HandleKey("end") // resume follow
+	mustContain(t, app.Render(30, 6), "log-30")
+	lines = append(lines, "log-31")
+	mustContain(t, app.Render(30, 6), "log-31")
+}
+
+func TestBoxWithOptions(t *testing.T) {
+	app := NewApp("x")
+	app.Add(BoxWith("Card", BoxOptions{
+		Padding: 2, Margin: 1, Align: "center", Border: "rounded",
+		Style: "#ff8800", BG: "#171717",
+	}, Text("hi")))
+	out := app.Render(30, 10)
+	mustContain(t, out, "╭", "╮", "╰", "╯", "Card", "hi",
+		"38;2;255;136;0", "48;2;23;23;23")
+	lines := strings.Split(out, "\n")
+	if strings.TrimSpace(lines[0]) != "" {
+		t.Errorf("margin top line not blank: %q", lines[0])
+	}
+	if !strings.HasPrefix(stripANSI(lines[1]), " ╭") {
+		t.Errorf("margin left / rounded top wrong: %q", stripANSI(lines[1]))
+	}
+	// Vertical padding: two blank interior lines before "hi".
+	hiLine := -1
+	for i, l := range lines {
+		if strings.Contains(l, "hi") {
+			hiLine = i
+		}
+	}
+	if hiLine != 4 {
+		t.Errorf("hi on line %d, want 4 (margin+border+2 pad):\n%s", hiLine, out)
+	}
+	// Centered inside the interior.
+	plain := stripANSI(lines[hiLine])
+	if idx := strings.Index(plain, "hi"); idx < 12 || idx > 16 {
+		t.Errorf("hi not centered, at %d: %q", idx, plain)
+	}
+	// Border kinds.
+	for kind, chars := range map[string][]string{
+		"normal": {"┌", "┐", "└", "┘"},
+		"double": {"╔", "╗", "╚", "╝"},
+		"thick":  {"┏", "┓", "┗", "┛"},
+	} {
+		a := NewApp("x")
+		a.Add(BoxWith("T", BoxOptions{Border: kind}, Text("x")))
+		mustContain(t, a.Render(20, 6), chars...)
+	}
+	// NoBorder with padding still pads, no border chars.
+	a := NewApp("x")
+	a.Add(BoxWith("T", BoxOptions{NoBorder: true, Padding: 1, BG: "blue"}, Text("x")))
+	out = a.Render(20, 6)
+	if strings.Contains(out, "│") || strings.Contains(out, "┌") {
+		t.Errorf("border chars in NoBorder BoxWith:\n%s", out)
+	}
+	mustContain(t, out, "\x1b[44m", "x")
+}
+
+func TestThemeLightPlainAndHex(t *testing.T) {
+	// Light: blue accent focus ring.
+	app := NewApp("x")
+	app.Theme("light")
+	app.Add(List(func() []string { return []string{"a"} }))
+	mustContain(t, app.Render(20, 4), "\x1b[1;34m")
+	// Plain: no default codes anywhere, explicit style kept.
+	app2 := NewApp("x")
+	app2.Theme("plain")
+	value := "hi"
+	app2.Add(
+		Title("Head"),
+		List(func() []string { return []string{"item"} }),
+		Input("In", &value),
+		Styled(Text("red text"), "red"),
+		Footer("foot"),
+	)
+	out := app2.Render(30, 8)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "red text") {
+			if !strings.Contains(l, "\x1b[31m") {
+				t.Errorf("explicit style stripped by plain: %q", l)
+			}
+			continue
+		}
+		if strings.Contains(l, "\x1b[") {
+			t.Errorf("plain theme default codes present: %q", l)
+		}
+	}
+	// Hex in Styled and box bg.
+	app3 := NewApp("x")
+	app3.Add(
+		Styled(Text("orange"), "#ff8800 bold"),
+		BoxStyled("B", "", "#171717", Text("x")),
+	)
+	mustContain(t, app3.Render(30, 8), "38;2;255;136;0", "48;2;23;23;23")
+}
+
+func TestListFilter(t *testing.T) {
+	items := []string{"apple", "banana", "grape", "melon"}
+	list := List(func() []string { return items })
+	app := NewApp("x")
+	app.Add(list)
+	var gotIdx int
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotIdx, gotItem = i, item })
+	app.HandleKey("/")
+	for _, k := range []string{"a", "p"} {
+		app.HandleKey(k)
+	}
+	out := app.Render(30, 8)
+	mustContain(t, out, "/ap", "apple", "grape")
+	if strings.Contains(out, "banana") || strings.Contains(out, "melon") {
+		t.Errorf("filter did not narrow:\n%s", out)
+	}
+	app.HandleKey("down")  // grape, original index 2
+	app.HandleKey("enter") // exits filter mode, keeps filter
+	out = app.Render(30, 8)
+	mustContain(t, out, "/ap", "grape")
+	app.HandleKey("enter") // selects with original index
+	if gotIdx != 2 || gotItem != "grape" {
+		t.Fatalf("filtered select=(%d,%q), want (2,grape)", gotIdx, gotItem)
+	}
+	// Re-enter and esc clears, keeping the same item selected.
+	app.HandleKey("/")
+	if app.HandleKey("esc") {
+		t.Fatal("esc in filter mode should not quit")
+	}
+	out = app.Render(30, 8)
+	mustContain(t, out, "banana", "melon", "> grape")
+	if strings.Contains(out, "/ap") {
+		t.Errorf("filter not cleared:\n%s", out)
+	}
+	// q and ? type into the filter, no quit/help.
+	app.HandleKey("/")
+	app.HandleKey("q")
+	app.HandleKey("?")
+	if strings.Contains(app.Render(30, 8), "move focus") {
+		t.Fatal("? opened help while filtering")
+	}
+	app.HandleKey("esc")
+}
+
+func TestTableSorting(t *testing.T) {
+	rows := [][]string{{"bob", "30"}, {"ada", "9"}, {"cy", "100"}}
+	table := Table([]string{"Name", "Score"}, func() [][]string { return rows })
+	app := NewApp("x")
+	app.Add(table)
+	var gotIdx int
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotIdx, gotItem = i, item })
+	app.HandleKey("s") // Name ascending: ada, bob, cy
+	out := app.Render(40, 8)
+	mustContain(t, out, "Name ▲", "> ada")
+	app.HandleKey("enter")
+	if gotIdx != 1 || gotItem != "ada" {
+		t.Fatalf("sorted select=(%d,%q), want (1,ada)", gotIdx, gotItem)
+	}
+	app.HandleKey("s") // Name descending: cy first
+	mustContain(t, app.Render(40, 8), "Name ▼", "> cy")
+	app.HandleKey("s") // Score ascending, numeric: 9, 30, 100
+	out = app.Render(40, 8)
+	mustContain(t, out, "Score ▲", "> ada")
+	lines := strings.Split(out, "\n")
+	if !strings.Contains(lines[3], "bob") || !strings.Contains(lines[4], "cy") {
+		t.Errorf("numeric sort wrong:\n%s", out)
+	}
+	app.HandleKey("s") // Score descending
+	mustContain(t, app.Render(40, 8), "Score ▼", "> cy")
+	app.HandleKey("s") // back to unsorted
+	out = app.Render(40, 8)
+	if strings.Contains(out, "▲") || strings.Contains(out, "▼") {
+		t.Errorf("sort indicator after cycle to none:\n%s", out)
+	}
+	mustContain(t, out, "> bob")
+}
+
+func TestMouseClickAndWheel(t *testing.T) {
+	items := []string{"a", "b", "c", "d"}
+	list := List(func() []string { return items })
+	value := ""
+	app := NewApp("x")
+	app.Add(Title("T"), list, Input("In", &value))
+	app.Render(40, 10)
+	// Title row 0, list rows 1-4, input row 5.
+	if !app.HandleMouse(2, 3, "left", 0) {
+		t.Fatal("click on list row not handled")
+	}
+	if list.Selected() != 2 {
+		t.Fatalf("click selected %d, want 2", list.Selected())
+	}
+	// Wheel over the list scrolls selection.
+	app.HandleMouse(2, 2, "", 1)
+	if list.Selected() != 3 {
+		t.Fatalf("wheel down selected %d, want 3", list.Selected())
+	}
+	app.HandleMouse(2, 2, "", -1)
+	if list.Selected() != 2 {
+		t.Fatalf("wheel up selected %d, want 2", list.Selected())
+	}
+	// Click input focuses it; typing lands there.
+	if !app.HandleMouse(2, 5, "left", 0) {
+		t.Fatal("click on input not handled")
+	}
+	app.HandleKey("z")
+	if value != "z" {
+		t.Fatalf("typing after input click: value=%q", value)
+	}
+	// Click on empty space: not handled.
+	if app.HandleMouse(2, 9, "left", 0) {
+		t.Fatal("click on empty space handled")
+	}
+}
+
+func TestMouseChooseCheckboxTabsLog(t *testing.T) {
+	value := ""
+	choose := Choose(func() []string { return []string{"x", "y"} }, &value)
+	app := NewApp("x")
+	app.Add(choose)
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotItem = item })
+	app.Render(30, 6)
+	app.HandleMouse(2, 1, "left", 0) // second row picks y
+	if value != "y" || gotItem != "y" {
+		t.Fatalf("choose click: value=%q item=%q", value, gotItem)
+	}
+
+	var picked []string
+	app2 := NewApp("x")
+	app2.Add(Checkboxes(func() []string { return []string{"a", "b"} }, &picked))
+	app2.Render(30, 6)
+	app2.HandleMouse(2, 0, "left", 0)
+	if len(picked) != 1 || picked[0] != "a" {
+		t.Fatalf("checkbox click picked=%v", picked)
+	}
+	app2.HandleMouse(2, 0, "left", 0)
+	if len(picked) != 0 {
+		t.Fatalf("checkbox second click picked=%v", picked)
+	}
+
+	tabs := Tabs(Tab("One", Text("first")), Tab("Two", Text("second")))
+	app3 := NewApp("x")
+	app3.Add(tabs)
+	app3.Render(40, 6)
+	// Header: marker + " One " + " " + " Two " -> Two starts ~7.
+	app3.HandleMouse(9, 0, "left", 0)
+	if tabs.Active() != 1 {
+		t.Fatalf("tab click active=%d", tabs.Active())
+	}
+	mustContain(t, app3.Render(40, 6), "second")
+
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("log-%02d", i)
+	}
+	app4 := NewApp("x")
+	app4.Add(LogView(func() []string { return lines }))
+	app4.Render(30, 6)
+	app4.HandleMouse(2, 2, "", -1) // wheel up over log
+	out := app4.Render(30, 6)
+	if strings.Contains(out, "log-29") {
+		t.Errorf("log wheel did not scroll up:\n%s", out)
+	}
+}
+
+func TestHelpOverlay(t *testing.T) {
+	app := NewApp("x")
+	app.Add(List(func() []string { return []string{"a"} }))
+	app.HandleKey("?")
+	out := app.Render(60, 16)
+	mustContain(t, out, "Keys", "move focus", "filter list", "sort table", "quit")
+	if app.HandleKey("q") {
+		t.Fatal("q should be swallowed by help, not quit")
+	}
+	if app.HandleKey("esc") {
+		t.Fatal("esc should close help, not quit")
+	}
+	if strings.Contains(app.Render(60, 16), "move focus") {
+		t.Fatal("help still open after esc")
+	}
+	app.HandleKey("?")
+	app.HandleKey("?") // ? closes too
+	if strings.Contains(app.Render(60, 16), "move focus") {
+		t.Fatal("help still open after second ?")
+	}
+	// ? types into a focused input instead of opening help.
+	value := ""
+	app2 := NewApp("x")
+	app2.Add(Input("In", &value))
+	app2.HandleKey("?")
+	if value != "?" || strings.Contains(app2.Render(40, 8), "move focus") {
+		t.Fatalf("? in input: value=%q", value)
+	}
+}
+
+func TestEscPriorityHelpOverModal(t *testing.T) {
+	show := true
+	app := NewApp("x")
+	app.Add(List(func() []string { return []string{"bg"} }),
+		Modal("M", &show, List(func() []string { return []string{"in"} })))
+	app.HandleKey("?") // help over modal
+	mustContain(t, app.Render(60, 16), "move focus")
+	if app.HandleKey("esc") || !show {
+		t.Fatal("first esc should close help only")
+	}
+	if app.HandleKey("esc") || show {
+		t.Fatal("second esc should close modal")
+	}
+	if !app.HandleKey("esc") {
+		t.Fatal("third esc should quit")
+	}
+}
+
+func TestProgressPercentText(t *testing.T) {
+	v := 65.0
+	app := NewApp("x")
+	app.Add(Progress("Load", func() float64 { return v }))
+	mustContain(t, app.Render(40, 4), "65%")
+}
+
+func TestTinySizeNewComponents(t *testing.T) {
+	show := true
+	msg := "hi"
+	value := "a\nb"
+	picked := []string{}
+	app := NewApp("x")
+	app.Add(
+		Badge("N", "red"), Divider("cyan"), Spacer(1),
+		Aligned(Text("c"), "center"),
+		Choose(func() []string { return []string{"a"} }, &msg),
+		Checkboxes(func() []string { return []string{"a"} }, &picked),
+		Textarea("T", &value),
+		Tabs(Tab("A", Text("a")), Tab("B", Text("b"))),
+		Form("F", Input("I", &value)),
+		LogView(func() []string { return []string{"l"} }),
+		BoxWith("B", BoxOptions{Padding: 2, Margin: 1, Border: "thick"}, Text("x")),
+		Modal("M", &show, Text("inside")),
+		Toast(&msg),
+	)
+	for _, size := range [][2]int{{20, 5}, {10, 3}, {5, 2}, {1, 1}, {80, 24}} {
+		out := app.Render(size[0], size[1])
+		if len(strings.Split(out, "\n")) != size[1] {
+			t.Errorf("size %v: want %d lines:\n%s", size, size[1], out)
+		}
+	}
+	app.HandleKey("down")
+	app.HandleKey("tab")
+	app.HandleMouse(1, 1, "left", 0)
+	app.HandleMouse(1, 1, "", 1)
+}
+
+func TestMouseRowAlignedAndModalOffsets(t *testing.T) {
+	left := List(func() []string { return []string{"l0", "l1"} })
+	right := List(func() []string { return []string{"r0", "r1", "r2"} })
+	app := NewApp("x")
+	app.Add(Row(left, Aligned(right, "right")))
+	app.Render(40, 6)
+	// Right column starts at x=20; its rows are right-aligned
+	// within 20 cells, so row 2 text sits near x=37.
+	if !app.HandleMouse(38, 2, "left", 0) {
+		t.Fatal("click on aligned right list not handled")
+	}
+	if right.Selected() != 2 {
+		t.Fatalf("right selected=%d, want 2", right.Selected())
+	}
+	if !app.HandleMouse(1, 1, "left", 0) || left.Selected() != 1 {
+		t.Fatalf("left click: selected=%d", left.Selected())
+	}
+
+	// While a modal is open, background clicks do nothing and
+	// modal children are clickable at their overlay position.
+	show := true
+	bg := List(func() []string { return []string{"bg0", "bg1"} })
+	inner := List(func() []string { return []string{"in0", "in1"} })
+	app2 := NewApp("x")
+	app2.Add(bg, Modal("M", &show, inner))
+	out := app2.Render(40, 12)
+	// Find the modal's second row on screen.
+	row := -1
+	for i, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "in1") {
+			row = i
+		}
+	}
+	if row < 0 {
+		t.Fatalf("modal row not found:\n%s", out)
+	}
+	if app2.HandleMouse(1, 1, "left", 0) {
+		t.Fatal("background click handled while modal open")
+	}
+	if !app2.HandleMouse(15, row, "left", 0) || inner.Selected() != 1 {
+		t.Fatalf("modal click: inner selected=%d", inner.Selected())
+	}
+}

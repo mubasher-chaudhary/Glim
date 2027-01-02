@@ -7,6 +7,24 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.10.0 — TUI feature batch (library 1.3.22)
+
+One planned batch, one Tricks release. The tui library version
+rose by one patch per feature during the batch (1.3.1 to
+1.3.22; history in libs/tui/docs/components.md):
+
+- Components: `choose` menu, `checkboxes`, `textarea`,
+  `tabs`/`tab`, `modal ... when`, `toast`, `form`, `log`,
+  `divider`, `spacer`, `badge`.
+- List search with `/`, table sorting with `s`, progress
+  percent text, live title/text/footer/status/badge.
+- Styling, Bubble Tea / Lip Gloss grade: hex colours
+  (`in #ff8800`, `bg #171717`), box `padding`/`margin`,
+  `align left|center|right`, `border rounded|double|thick`,
+  `theme dark|light|plain`, consistent focus ring.
+- Mouse click focus/select and scroll wheel, `?` help
+  overlay. Examples: tui-form, tui-tabs, sidebar in hex.
+
 ## v0.9.5 — TUI borderless cards and full height
 
 - TUI library 1.3.0: `box "" width 25 height full bg gray

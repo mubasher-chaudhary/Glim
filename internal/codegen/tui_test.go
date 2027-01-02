@@ -126,11 +126,20 @@ func TestGenerateTUIStatelessHasNoMutex(t *testing.T) {
 // the generator emits calls for: NewApp, Add, the component
 // constructors, Styled, OnKey, OnSelect, OnSubmit and Run.
 func TestGenerateTUIProgramCompilesAgainstStub(t *testing.T) {
+	compileAgainstTUIStub(t, tuiProgram)
+}
+
+func TestGenerateTUINewProgramCompilesAgainstStub(t *testing.T) {
+	compileAgainstTUIStub(t, tuiNewProgram)
+}
+
+func compileAgainstTUIStub(t *testing.T, source string) {
+	t.Helper()
 	goPath, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("go toolchain not on PATH")
 	}
-	out := generate(t, tuiProgram)
+	out := generate(t, source)
 	dir := t.TempDir()
 	stubDir := filepath.Join(dir, "tui")
 	if err := os.MkdirAll(stubDir, 0o755); err != nil {
@@ -148,6 +157,7 @@ func (a *App) OnKey(key string, handler func()) {}
 func (a *App) OnSelect(handler func(index int, item string)) {}
 func (a *App) OnSubmit(handler func(value string)) {}
 func (a *App) Run() error { return nil }
+func (a *App) Theme(name string) {}
 
 func Title(text string) Component { return Component{} }
 func Text(text string) Component { return Component{} }
@@ -167,6 +177,32 @@ func Input(prompt string, target *string) Component { return Component{} }
 func Confirm(prompt string, target *bool) Component { return Component{} }
 func Table(headers []string, rows func() [][]string) Component { return Component{} }
 func Progress(label string, value func() float64) Component { return Component{} }
+func TitleFn(text func() string) Component { return Component{} }
+func TextFn(text func() string) Component { return Component{} }
+func FooterFn(text func() string) Component { return Component{} }
+func StatusFn(text func() string) Component { return Component{} }
+func Badge(text, style string) Component { return Component{} }
+func BadgeFn(text func() string, style string) Component { return Component{} }
+func Divider(style string) Component { return Component{} }
+func Spacer(lines int) Component { return Component{} }
+func Aligned(child Component, align string) Component { return child }
+func Choose(items func() []string, target *string) Component { return Component{} }
+func Checkboxes(items func() []string, target *[]string) Component { return Component{} }
+func Textarea(prompt string, target *string) Component { return Component{} }
+func Tab(label string, children ...Component) Component { return Component{} }
+func Tabs(children ...Component) Component { return Component{} }
+func Modal(title string, show *bool, children ...Component) Component { return Component{} }
+func Toast(message *string) Component { return Component{} }
+func Form(title string, children ...Component) Component { return Component{} }
+func LogView(items func() []string) Component { return Component{} }
+
+type BoxOptions struct {
+	Padding, Margin int
+	Align, Border, Style, BG string
+	NoBorder bool
+}
+
+func BoxWith(title string, opts BoxOptions, children ...Component) Component { return Component{} }
 `
 	if err := os.WriteFile(filepath.Join(stubDir, "tui.go"), []byte(stub), 0o644); err != nil {
 		t.Fatal(err)
@@ -223,6 +259,120 @@ func TestGenerateTUIBorderlessSidebar(t *testing.T) {
 	for _, want := range []string{
 		`tui.SizedFull(tui.BoxNoBorder("gray", tui.Text("")), 25)`,
 		`tui.SizedFull(tui.BoxNoBorder("black", tui.Text("")), 75)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+const tuiNewProgram = `use tui
+
+colours = ["red", "blue"]
+toppings = ["cheese"]
+picked = ""
+chosen = [] of text
+notes = ""
+name = ""
+agreed = no
+message = ""
+show_modal = no
+messages = [] of text
+greeting = "hello"
+count = 3
+
+screen "App"
+    theme dark
+    title greeting align center in #ff8800 bold
+    text "Count: [count]" align center
+    badge "NEW" align right in green
+    badge greeting in #00aa88
+    divider
+    divider in gray
+    spacer
+    spacer 3
+    choose colours into picked
+    checkboxes toppings into chosen
+    textarea "Write your notes" into notes
+    log messages
+    tabs
+        tab "Home"
+            text "Welcome"
+        tab "Settings"
+            text "Options"
+    form "Sign up"
+        input "Your name" into name
+        textarea "About you" into notes
+        confirm "Agree?" into agreed
+    box "Stats" width 50 height 10 padding 2 margin 1 align center border rounded in cyan bg #171717
+        text "3 items"
+    modal "Delete all?" when show_modal
+        text "This cannot be undone."
+    toast message
+    footer greeting
+    status greeting align center
+
+on key "enter"
+    message = "saved"
+    greeting = "hi again"
+
+start screen
+`
+
+// The new components generate the runtime calls from the
+// agreed API: live text getters, badge, divider, spacer,
+// aligned, choose, checkboxes, textarea, tabs, form, modal,
+// toast, log, theme, and BoxWith for the new box tails.
+func TestGenerateTUINewComponents(t *testing.T) {
+	out := generate(t, tuiNewProgram)
+	for _, want := range []string{
+		`app := tui.NewApp("App")`,
+		`app.Theme("dark")`,
+		`tui.Aligned(tui.Styled(tui.TitleFn(func() string { return greeting }), "#ff8800 bold"), "center")`,
+		`tui.Aligned(tui.TextFn(func() string { return "Count: " + fmt.Sprint(count) }), "center")`,
+		`tui.Aligned(tui.Badge("NEW", "green"), "right")`,
+		`tui.BadgeFn(func() string { return greeting }, "#00aa88")`,
+		`tui.Divider("")`,
+		`tui.Divider("gray")`,
+		`tui.Spacer(1)`,
+		`tui.Spacer(3)`,
+		`tui.Choose(func() []string { return colours }, &picked)`,
+		`tui.Checkboxes(func() []string { return toppings }, &chosen)`,
+		`tui.Textarea("Write your notes", &notes)`,
+		`tui.LogView(func() []string { return messages })`,
+		`tui.Tabs(tui.Tab("Home", tui.Text("Welcome")), tui.Tab("Settings", tui.Text("Options")))`,
+		`tui.Form("Sign up", tui.Input("Your name", &name), tui.Textarea("About you", &notes), tui.Confirm("Agree?", &agreed))`,
+		`tui.Sized(tui.BoxWith("Stats", tui.BoxOptions{Padding: 2, Margin: 1, Align: "center", Border: "rounded", Style: "cyan", BG: "#171717"}, tui.Text("3 items")), 50, 10)`,
+		`tui.Modal("Delete all?", &show_modal, tui.Text("This cannot be undone."))`,
+		`tui.Toast(&message)`,
+		`tui.FooterFn(func() string { return greeting })`,
+		`tui.Aligned(tui.StatusFn(func() string { return greeting }), "center")`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+	// Theme applies before the components are added, and is not
+	// itself a component in app.Add.
+	if strings.Index(out, `app.Theme("dark")`) > strings.Index(out, "app.Add(") {
+		t.Errorf("app.Theme should come before app.Add:\n%s", out)
+	}
+}
+
+// Plain written words stay on the plain constructors (they
+// never change); BoxWith is used only when a new box tail is
+// written, with the usual padding spelled out so an explicit
+// padding 0 still means no padding.
+func TestGenerateTUIBoxWithAndPlainText(t *testing.T) {
+	out := generate(t, "use tui\nscreen\n    title \"Hi\"\n    text \"hello\" align center in red bold\n    box \"A\" align center\n        text \"x\"\n    box \"B\" padding 0\n        text \"x\"\n    box \"C\" border double bg blue\n        text \"x\"\n    box \"\" margin 1 bg gray no border\n        text \"x\"\n    box \"D\" in cyan\n        text \"x\"\nstart screen\n")
+	for _, want := range []string{
+		`tui.Title("Hi")`,
+		`tui.Aligned(tui.Styled(tui.Text("hello"), "red bold"), "center")`,
+		`tui.BoxWith("A", tui.BoxOptions{Padding: 1, Align: "center"}, tui.Text("x"))`,
+		`tui.BoxWith("B", tui.BoxOptions{Padding: 0}, tui.Text("x"))`,
+		`tui.BoxWith("C", tui.BoxOptions{Padding: 1, Border: "double", BG: "blue"}, tui.Text("x"))`,
+		`tui.BoxWith("", tui.BoxOptions{Padding: 0, Margin: 1, BG: "gray", NoBorder: true}, tui.Text("x"))`,
+		`tui.BoxStyled("D", "cyan", "", tui.Text("x"))`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)

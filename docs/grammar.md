@@ -145,23 +145,45 @@ screen         = "screen" [ plain-text ] newline indent
                  (* Official tui library only: use tui after
                     tiki install tui. Exactly one screen. The
                     name is optional and never displayed. *)
-component      = ("title"|"text"|"footer"|"status"|"spinner")
-                   expression [ style-tail ]
+component      = [ "theme" ("dark"|"light"|"plain") ]
+                   (* first line in screen only, once *)
+               | ("title"|"text"|"footer"|"status"|"badge")
+                   expression [ align-tail ] [ style-tail ]
+               | "spinner" expression [ style-tail ]
+               | "divider" [ style-tail ]
+               | "spacer" [ whole ]
                | "box" expression [ "width" whole ]
                    [ "height" ( whole | "full" ) ]
+                   [ "padding" whole ] [ "margin" whole ]
+                   [ align-tail ]
+                   [ "border" ("normal"|"rounded"|"double"|"thick") ]
                    [ style-tail ] [ "bg" color ]
                    [ "no" "border" ] block-components
-                   (* height full fills the available height.
-                      no border: borderless card, empty title,
-                      no padding, bg fills edge to edge. *)
+                   (* tails in this strict order. height full
+                      fills the available height. no border:
+                      borderless card, empty title, no padding,
+                      bg fills edge to edge. *)
                | ("row"|"column") block-components
                | "list" expression
+               | "choose" expression "into" name
+               | "checkboxes" expression "into" name
+               | "log" expression
                | "input" expression "into" name
+               | "textarea" expression "into" name
                | "confirm" expression "into" name
                | "table" plain-text { "," plain-text }
                    "from" expression
-               | "progress" expression "value" expression ;
+               | "progress" expression "value" expression
+               | "tabs" block-of-tabs
+               | "form" expression block-of-fields
+               | "modal" expression "when" name block-components
+               | "toast" name ;
+                   (* modal/toast top level in screen only *)
+align-tail     = "align" ("left"|"center"|"right") ;
 style-tail     = "in" color { "bold" | "dim" | "underline" } ;
+color          = name | hex-color ;
+hex-color      = "#" hexdigit hexdigit hexdigit
+                 hexdigit hexdigit hexdigit ;
 handler        = "on" "key" plain-text block
                | "on" "select" name "," name block
                | "on" "submit" name block ;

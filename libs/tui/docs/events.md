@@ -56,3 +56,11 @@ handler, `say` and `ask` are compile errors (they would corrupt
 the screen), and `give`/`fail` have no caller. Use `try`/`catch`
 inside the handler for failures, and show results with a live
 `list`, `table` or `progress` component.
+
+## Keys and mouse (tui 1.3.22)
+
+`?` opens the help overlay (esc closes). `/` searches a focused
+list, `s` sorts a focused table, space toggles checkboxes,
+left/right switch tabs, esc closes help, then modal, then a
+list filter, then quits. Mouse click focuses/selects, scroll
+wheel scrolls list/table/log.
