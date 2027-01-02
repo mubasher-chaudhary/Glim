@@ -1022,7 +1022,8 @@ smallest server. Own docs: `libs/web/docs/`.
 install once per project with the simple command
 `tiki install tui` (no flag; reviewed, shipped bundled, lock
 records `native yes official yes`), then `use tui`. One
-`screen "Name"` block holds components — title, text, box,
+`screen` block (name optional, never displayed) holds
+components — title, text, box,
 row, column, list, input, confirm, table, progress, spinner,
 footer, status — event handlers are top-level `on key`,
 `on select` and `on submit` blocks, and `start screen` runs

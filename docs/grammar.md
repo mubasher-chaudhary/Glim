@@ -140,13 +140,16 @@ route          = ("get"|"post"|"put"|"patch"|"delete") plain-text
 need           = name [ type ] ;   (* text when the type is left out *)
 start          = "start" expression ;
 serve          = "serve" "folder" expression "at" plain-text ;
-screen         = "screen" plain-text newline indent
+screen         = "screen" [ plain-text ] newline indent
                  { component } dedent ;
                  (* Official tui library only: use tui after
-                    tiki install tui. Exactly one screen. *)
+                    tiki install tui. Exactly one screen. The
+                    name is optional and never displayed. *)
 component      = ("title"|"text"|"footer"|"status"|"spinner")
                    expression [ style-tail ]
-               | "box" plain-text block-components
+               | "box" expression [ "width" whole ]
+                   [ "height" whole ] [ style-tail ]
+                   [ "bg" color ] block-components
                | ("row"|"column") block-components
                | "list" expression
                | "input" expression "into" name

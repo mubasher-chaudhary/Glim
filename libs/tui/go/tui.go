@@ -387,8 +387,10 @@ func (c *sizedComp) renderAt(ctx *renderCtx, width, height int) []string {
 }
 
 // rowWidths distributes width among row children: a child with
-// an explicit width percent gets that share of the whole row,
-// children without one split the remainder equally. With no
+// an explicit width percent gets exactly that share of the
+// whole row, children without one split the remainder equally.
+// When every child has a width, percents are honoured exactly
+// and leftover space stays empty on the right. With no
 // percents anywhere this is the equal split.
 func rowWidths(children []Component, width int) []int {
 	widths := make([]int, len(children))
@@ -414,10 +416,6 @@ func rowWidths(children []Component, width int) []int {
 				j++
 			}
 		}
-	} else if used < width && len(children) > 0 {
-		// Percents under 100 (or rounding): last child takes
-		// the slack so the row fills the width exactly.
-		widths[len(children)-1] += width - used
 	}
 	return widths
 }
@@ -491,11 +489,20 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 
 type boxComp struct {
 	title    string
+	style    string // in <colour> [bold|dim|underline] words; "" = none
+	bg       string // bg <colour> word; "" = none
 	children []Component
 }
 
 func Box(title string, children ...Component) Component {
-	return &boxComp{title, children}
+	return &boxComp{title: title, children: children}
+}
+
+// BoxStyled is Box with a style: style words colour the border
+// and title (box "Left" in cyan bold), bg fills the card
+// interior (box "Left" bg blue). Either may be empty.
+func BoxStyled(title, style, bg string, children ...Component) Component {
+	return &boxComp{title: title, style: style, bg: bg, children: children}
 }
 func (c *boxComp) flex() bool { return childrenFlex(c.children) }
 func (c *boxComp) naturalHeight(width int) int {
@@ -506,7 +513,7 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 		return nil
 	}
 	if height == 1 { // no room for a box; show the title alone
-		return []string{truncateVis(c.title, width)}
+		return []string{applySGR(truncateVis(c.title, width), styleCodes(c.style))}
 	}
 	innerW := max(0, width-4) // "│ " + content + " │"
 	innerH := height - 2
@@ -517,20 +524,31 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 	for len(body) < innerH && height >= 0 && (childrenFlex(c.children) || (ctx != nil && ctx.fill)) {
 		body = append(body, "")
 	}
-	border := lipgloss.NewStyle()
-	if ctx != nil && ctx.app != nil && containsFocused(ctx.app, c.children) {
-		border = accentStyle
+	// Explicit in colour wins; otherwise a focused child
+	// accents the border, as before.
+	borderCodes := styleCodes(c.style)
+	if borderCodes == "" && ctx != nil && ctx.app != nil && containsFocused(ctx.app, c.children) {
+		borderCodes = "1;36" // bold cyan accent
 	}
+	border := func(s string) string { return applySGR(s, borderCodes) }
 	top := "┌"
 	if c.title != "" {
 		top += "─ " + truncateVis(c.title, max(0, width-5)) + " "
 	}
 	top += strings.Repeat("─", max(0, width-visWidth(top)-1)) + "┐"
-	lines := []string{border.Render(truncateVis(top, width))}
+	lines := []string{border(truncateVis(top, width))}
+	bgCodes := bgCode(c.bg)
 	for _, l := range body {
-		lines = append(lines, border.Render("│")+" "+padVis(l, innerW)+" "+border.Render("│"))
+		interior := " " + padVis(l, innerW) + " "
+		if bgCodes != "" {
+			// Fill the whole interior, padding included;
+			// re-apply after any inner reset so styled
+			// child text does not punch a hole in the bg.
+			interior = applySGR(strings.ReplaceAll(interior, "\x1b[m", "\x1b[m\x1b["+bgCodes+"m"), bgCodes)
+		}
+		lines = append(lines, border("│")+interior+border("│"))
 	}
-	lines = append(lines, border.Render("└"+strings.Repeat("─", max(0, width-2))+"┘"))
+	lines = append(lines, border("└"+strings.Repeat("─", max(0, width-2))+"┘"))
 	return limitLines(lines, height)
 }
 
@@ -1031,11 +1049,9 @@ type styledComp struct {
 	codes string // SGR parameters, e.g. "1;31"; "" = no styling
 }
 
-// Styled applies style words to a component. Known words: red,
-// green, blue, yellow, magenta, cyan, white, gray, bold, dim,
-// underline. Unknown words are ignored. Styling is emitted as a
-// single SGR sequence around each line so the text stays intact.
-func Styled(c Component, style string) Component {
+// styleCodes turns style words (red bold) into SGR parameters
+// ("31;1"). Unknown words are ignored.
+func styleCodes(style string) string {
 	var codes []string
 	for _, w := range strings.Fields(strings.ToLower(style)) {
 		switch w {
@@ -1063,7 +1079,46 @@ func Styled(c Component, style string) Component {
 			codes = append(codes, "4")
 		}
 	}
-	return &styledComp{c, strings.Join(codes, ";")}
+	return strings.Join(codes, ";")
+}
+
+// bgCode turns a background colour word into its SGR parameter
+// (blue -> "44"). Unknown words give "".
+func bgCode(colour string) string {
+	switch strings.ToLower(colour) {
+	case "red":
+		return "41"
+	case "green":
+		return "42"
+	case "blue":
+		return "44"
+	case "yellow":
+		return "43"
+	case "magenta":
+		return "45"
+	case "cyan":
+		return "46"
+	case "white":
+		return "47"
+	case "gray", "grey":
+		return "100"
+	}
+	return ""
+}
+
+func applySGR(s, codes string) string {
+	if codes == "" || s == "" {
+		return s
+	}
+	return "\x1b[" + codes + "m" + s + "\x1b[m"
+}
+
+// Styled applies style words to a component. Known words: red,
+// green, blue, yellow, magenta, cyan, white, gray, bold, dim,
+// underline. Unknown words are ignored. Styling is emitted as a
+// single SGR sequence around each line so the text stays intact.
+func Styled(c Component, style string) Component {
+	return &styledComp{c, styleCodes(style)}
 }
 
 func (c *styledComp) flex() bool { return c.child != nil && c.child.flex() }
@@ -1452,8 +1507,10 @@ func (a *App) fireOnSubmit(value string) {
 
 // Render draws the screen headlessly at the given size and returns
 // exactly height lines (when height > 0), each at most width
-// visible cells. The app name is pinned at the top; top-level
-// Footer/StatusBar components are pinned at the bottom.
+// visible cells. The app name is not displayed (it is the
+// window title only); a Title component shows a heading.
+// Top-level Footer/StatusBar components pin to the bottom and
+// are optional.
 func (a *App) Render(width, height int) string {
 	if width <= 0 {
 		width = 80
@@ -1475,13 +1532,10 @@ func (a *App) Render(width, height int) string {
 	}
 
 	var lines []string
-	if a.name != "" {
-		lines = append(lines, boldStyle.Render(truncateVis(a.name, width)))
-	}
 	footerLines := renderColumn(ctx, pinned, width, len(pinned))
 	bodyH := height - len(lines) - len(footerLines)
-	if bodyH < 0 { // tiny screen: footer wins over body, title wins overall
-		footerLines = limitLines(footerLines, max(0, height-len(lines)))
+	if bodyH < 0 { // tiny screen: footer wins over body
+		footerLines = limitLines(footerLines, max(0, height))
 		bodyH = 0
 	}
 	bodyLines := renderColumn(ctx, body, width, bodyH)

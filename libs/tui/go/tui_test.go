@@ -24,7 +24,7 @@ func TestRenderTitleItemsFooter(t *testing.T) {
 		Footer("enter add - q quit"),
 	)
 	out := app.Render(40, 10)
-	mustContain(t, out, "Todo", "My Todos", "> buy milk", "write code", "enter add - q quit")
+	mustContain(t, out, "My Todos", "> buy milk", "write code", "enter add - q quit")
 	lines := strings.Split(out, "\n")
 	if len(lines) != 10 {
 		t.Fatalf("want 10 lines, got %d", len(lines))
@@ -32,8 +32,10 @@ func TestRenderTitleItemsFooter(t *testing.T) {
 	if !strings.Contains(lines[9], "q quit") {
 		t.Errorf("footer not pinned to bottom: %q", lines[9])
 	}
-	if !strings.Contains(lines[0], "Todo") {
-		t.Errorf("app name not at top: %q", lines[0])
+	// The app name is the window title only, never displayed;
+	// the title component is the heading, on the first line.
+	if !strings.Contains(lines[0], "My Todos") {
+		t.Errorf("title not at top: %q", lines[0])
 	}
 }
 
@@ -367,12 +369,13 @@ func TestTypingVisibleAndCompactLayout(t *testing.T) {
 	out := app.Render(60, 24)
 	mustContain(t, out, "(nothing yet)", "Add a todo: ", "buy milk", "\x1b[97m", "█")
 	lines := strings.Split(out, "\n")
-	// Compact from top: name, title, placeholder, input adjacent.
-	if !strings.Contains(lines[2], "(nothing yet)") {
-		t.Errorf("placeholder not on line 3: %q\n%s", lines[2], out)
+	// Compact from top: title, placeholder, input adjacent.
+	// The app name is not displayed.
+	if !strings.Contains(lines[1], "(nothing yet)") {
+		t.Errorf("placeholder not on line 2: %q\n%s", lines[1], out)
 	}
-	if !strings.Contains(lines[3], "Add a todo:") || !strings.Contains(lines[3], "buy milk") {
-		t.Errorf("input not adjacent under list: %q\n%s", lines[3], out)
+	if !strings.Contains(lines[2], "Add a todo:") || !strings.Contains(lines[2], "buy milk") {
+		t.Errorf("input not adjacent under list: %q\n%s", lines[2], out)
 	}
 	if !strings.Contains(lines[23], "q quit") {
 		t.Errorf("footer not pinned bottom: %q", lines[23])
@@ -473,6 +476,71 @@ func TestBoxFixedHeight(t *testing.T) {
 	out2 := app2.Render(40, 12)
 	if strings.Contains(out2, "d") && strings.Contains(out2, "│ d") {
 		t.Errorf("content not clipped to height 4:\n%s", out2)
+	}
+}
+
+// Owner panel: width 20 beside width 30 honours exact percents;
+// the right card does not swallow the remaining 50 percent.
+func TestRowExactWidthsLeftoverEmpty(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Row(
+		Sized(Box("Left", Text("")), 20, 0),
+		Sized(Box("Right", Text("")), 30, 0),
+	))
+	out := app.Render(100, 10)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Left") {
+			plain := stripANSI(l)
+			if got := runeIndex(plain, "┐"); got != 19 {
+				t.Errorf("left box ends at %d, want 19 (20 wide): %q", got, plain)
+			}
+			if got := runeLastIndex(plain, "┐"); got != 49 {
+				t.Errorf("right box ends at %d, want 49 (30 wide after 20): %q", got, plain)
+			}
+			if strings.TrimSpace(string([]rune(plain)[50:])) != "" {
+				t.Errorf("leftover space not empty: %q", plain)
+			}
+			return
+		}
+	}
+	t.Fatalf("no Left box line in:\n%s", out)
+}
+
+// box "Left" in cyan bg blue: border+title cyan, interior blue.
+func TestBoxStyledBorderAndBackground(t *testing.T) {
+	app := NewApp("")
+	app.Add(Sized(BoxStyled("Left", "cyan bold", "blue", Text("hello")), 50, 5))
+	out := app.Render(40, 10)
+	mustContain(t, out, "\x1b[36;1m", "\x1b[44m", "Left", "hello")
+	// Background fills padding: an interior line carries the
+	// bg code around spaces, not only around the text.
+	found := false
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "\x1b[44m") && strings.Contains(stripANSI(l), "│") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no interior line with bg fill:\n%q", out)
+	}
+	// bg alone, no in colour.
+	app2 := NewApp("")
+	app2.Add(BoxStyled("Plain", "", "red", Text("x")))
+	mustContain(t, app2.Render(30, 8), "\x1b[41m")
+}
+
+// Screen name and footer are both optional: no name line, no
+// footer line, content starts at the top.
+func TestNoNameNoFooter(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Row(Box("Left", Text("")), Box("Right", Text(""))))
+	out := app.Render(60, 8)
+	lines := strings.Split(out, "\n")
+	if strings.Contains(out, "Panel") {
+		t.Errorf("app name displayed:\n%s", out)
+	}
+	if !strings.Contains(lines[0], "Left") {
+		t.Errorf("content not at top: %q", lines[0])
 	}
 }
 

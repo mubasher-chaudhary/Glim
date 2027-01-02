@@ -7,7 +7,7 @@
 //	todos = [] of text
 //	new_todo = ""
 //
-//	screen "Todo"
+//	screen "Todo"  (name optional, never auto-displayed)
 //	    title "My Todos"
 //	    list todos
 //	    input "Add a todo" into new_todo
@@ -35,10 +35,10 @@ import (
 
 // ScreenStatement is the one screen block:
 //
-//	screen "Todo"
+//	screen "Todo"  (name optional, never auto-displayed)
 //	    title "My Todos"
 type ScreenStatement struct {
-	Name       string // the plain-text screen name
+	Name       string // optional plain-text app name; not displayed
 	Components []*ComponentStatement
 	Line       int
 	Column     int
@@ -60,13 +60,18 @@ type ScreenStatement struct {
 // other than a plain variable, so the checker can reject it.
 // Headers are a table's plain-text column names.
 type ComponentStatement struct {
-	Kind       string
-	Name       string // unknown only: the first word of the line
-	Value      Expression
-	Value2     Expression
-	Style      []string
-	StyleLine  int
-	StyleCol   int
+	Kind      string
+	Name      string // unknown only: the first word of the line
+	Value     Expression
+	Value2    Expression
+	Style     []string
+	StyleLine int
+	StyleCol  int
+	// Background is a box background colour word: bg blue.
+	// It may follow an in <colour> style or stand alone.
+	Background string
+	BgLine     int
+	BgCol      int
 	Children   []*ComponentStatement
 	Into       string
 	IntoExpr   Expression
@@ -150,13 +155,18 @@ func (p *parser) tuiStatementAt() string {
 	next := p.peekAt(1)
 	switch name.Literal {
 	case "screen":
+		// screen alone, or screen "Todo", with an indented
+		// block under it is the screen. The name is optional
+		// and is never auto-displayed; a title component shows
+		// a heading. Without the block a named screen is still
+		// the screen (so the missing block is a friendly
+		// error), unless a task called screen exists.
+		if next.Type == lexer.Newline && p.peekAt(2).Type == lexer.Indent {
+			return "screen"
+		}
 		if next.Type != lexer.String {
 			return ""
 		}
-		// screen "Todo" with an indented block under it is the
-		// screen. Without the block it is still the screen (so
-		// the missing block is a friendly error), unless a task
-		// called screen exists, whose call this then is.
 		if p.peekAt(2).Type == lexer.Newline && p.peekAt(3).Type == lexer.Indent {
 			return "screen"
 		}
@@ -190,7 +200,7 @@ func (p *parser) tuiStatementAt() string {
 		if next.Type == lexer.Newline && p.peekAt(2).Type == lexer.Indent {
 			return "component"
 		}
-		if next.Type == lexer.In {
+		if next.Type == lexer.In || (next.Type == lexer.Ident && next.Literal == "bg") {
 			return "component"
 		}
 		return ""
@@ -214,9 +224,13 @@ func (p *parser) parseTUIStatement(kind string) (Statement, error) {
 	switch kind {
 	case "screen":
 		start := p.advance() // screen
-		name, err := p.plainText("The screen name", "screen \"Todo\"")
-		if err != nil {
-			return nil, err
+		name := ""
+		if p.current().Type == lexer.String {
+			var err error
+			name, err = p.plainText("The screen name", "screen \"Todo\"")
+			if err != nil {
+				return nil, err
+			}
 		}
 		components, err := p.parseComponentBlock(start, "screen")
 		if err != nil {
@@ -319,7 +333,7 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 // instead of being read as a task call's inputs: the style words
 // (text greeting in red) and the tail words into and value.
 var tuiStyleStops = []string{
-	"into", "value", "width", "height",
+	"into", "value", "width", "height", "bg",
 	"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
 	"bold", "dim", "underline",
 }
@@ -342,18 +356,39 @@ func (p *parser) parseComponentArg() (Expression, error) {
 // are kept as written; the checker judges them, so an unknown
 // colour is a checker error with the list of real ones.
 func (p *parser) parseStyleTail(component *ComponentStatement) error {
-	if p.current().Type != lexer.In {
-		return nil
+	if p.current().Type == lexer.In {
+		in := p.advance() // in
+		component.StyleLine, component.StyleCol = in.Line, in.Column
+		for p.current().Type == lexer.Ident && p.current().Literal != "bg" {
+			component.Style = append(component.Style, p.advance().Literal)
+		}
+		if len(component.Style) == 0 {
+			return p.errorAt(p.current(),
+				"in needs a colour after it, saying how this is styled.",
+				"Write it like: text \"hello\" in red bold, or box \"Left\" in cyan bg blue. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+		}
 	}
-	in := p.advance() // in
-	component.StyleLine, component.StyleCol = in.Line, in.Column
-	for p.current().Type == lexer.Ident {
-		component.Style = append(component.Style, p.advance().Literal)
-	}
-	if len(component.Style) == 0 {
-		return p.errorAt(p.current(),
-			"in needs a colour after it, saying how this text is styled.",
-			"Write it like: text \"hello\" in red bold. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+	// Optional background, after any in style:
+	// box "Left" width 20 in cyan bg blue, or bg blue alone.
+	if p.current().Type == lexer.Ident && p.current().Literal == "bg" {
+		bg := p.advance() // bg
+		component.BgLine, component.BgCol = bg.Line, bg.Column
+		if p.current().Type != lexer.Ident {
+			return p.errorAt(p.current(),
+				"bg needs a colour after it, saying the background colour.",
+				"Write it like: box \"Left\" in cyan bg blue. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+		}
+		component.Background = p.advance().Literal
+		if p.current().Type == lexer.Ident && p.current().Literal == "bg" {
+			return p.errorAt(p.current(),
+				"This already has a background colour.",
+				"Write bg once, like: box \"Left\" in cyan bg blue")
+		}
+		if p.current().Type == lexer.In {
+			return p.errorAt(p.current(),
+				"in comes before bg in a style.",
+				"Write it in this order: box \"Left\" in cyan bg blue")
+		}
 	}
 	return nil
 }

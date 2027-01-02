@@ -31,7 +31,9 @@ start screen
 
 One `screen` block holds the components, `start screen` runs it
 until the user quits with `q` or `esc`. The terminal is restored
-cleanly on exit.
+cleanly on exit. The screen name is optional (`screen` alone
+works) and never displayed — `title` is the visible heading,
+and `footer` is optional too.
 
 ## Todo app
 

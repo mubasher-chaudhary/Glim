@@ -156,6 +156,7 @@ func StatusBar(text string) Component { return Component{} }
 func Spinner(text string) Component { return Component{} }
 func Styled(component Component, style string) Component { return component }
 func Box(title string, children ...Component) Component { return Component{} }
+func BoxStyled(title, style, bg string, children ...Component) Component { return Component{} }
 func Sized(component Component, width, height int) Component { return component }
 func Row(children ...Component) Component { return Component{} }
 func Column(children ...Component) Component { return Component{} }
@@ -195,6 +196,19 @@ func TestGenerateTUIBoxSize(t *testing.T) {
 	for _, want := range []string{
 		`tui.Sized(tui.Box("Left", tui.Text("")), 30, 0)`,
 		`tui.Sized(tui.Box("Right", tui.Text("")), 70, 10)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateTUIBoxStyleAndNoName(t *testing.T) {
+	out := generate(t, "use tui\n\nscreen\n    row\n        box \"Left\" width 20 in cyan bg blue\n            text \"\"\n        box \"Right\" width 30\n            text \"\"\n\nstart screen\n")
+	for _, want := range []string{
+		`tui.NewApp("")`,
+		`tui.Sized(tui.BoxStyled("Left", "cyan", "blue", tui.Text("")), 20, 0)`,
+		`tui.Sized(tui.Box("Right", tui.Text("")), 30, 0)`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)

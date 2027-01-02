@@ -64,6 +64,27 @@ Complete source: `examples/tui-dashboard/` — boxes in a row,
 progress, spinner, table and confirm. See that folder for the
 full program.
 
+## Recipe: two-card panel, exact widths, colours
+
+```tricks
+use tui
+
+screen
+    row
+        box "Left" width 20 height 10 in cyan bg blue
+            text ""
+        box "Right" width 30 height 10
+            text ""
+
+start screen
+```
+
+No screen name, no title, no footer: nothing shows but the
+cards. Widths are exact percents — 20 + 30 uses half the
+terminal and the rest stays empty. A card without a width
+shares what is left. `in cyan` colours border and heading,
+`bg blue` fills the card interior.
+
 ## Common mistakes
 
 - `use tui` without installing: run `tiki install tui` once in

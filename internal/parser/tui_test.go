@@ -163,3 +163,32 @@ func TestParseTUIErrorsAreFriendly(t *testing.T) {
 		}
 	}
 }
+
+// Screen name is optional; box style tail carries in + bg.
+func TestParseTUIScreenNoNameAndBoxStyle(t *testing.T) {
+	program := parseOK(t, "use tui\n\nscreen\n    row\n        box \"Left\" width 20 in cyan bg blue\n            text \"\"\n        box \"Right\" width 30 bg gray\n            text \"\"\n\nstart screen\n")
+	screen := program.Statements[1].(*ScreenStatement)
+	if screen.Name != "" {
+		t.Errorf("screen name = %q, want empty", screen.Name)
+	}
+	left := screen.Components[0].Children[0]
+	if len(left.Style) != 1 || left.Style[0] != "cyan" || left.Background != "blue" {
+		t.Errorf("left style = %v bg = %q, want [cyan] blue", left.Style, left.Background)
+	}
+	right := screen.Components[0].Children[1]
+	if len(right.Style) != 0 || right.Background != "gray" {
+		t.Errorf("right style = %v bg = %q, want [] gray", right.Style, right.Background)
+	}
+	// screen as a plain name still works.
+	parseOK(t, "screen = 5\nsay screen\n")
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    box \"A\" bg blue in cyan\n        text \"x\"\nstart screen\n", "in comes before bg"},
+		{"use tui\nscreen\n    box \"A\" bg blue bg red\n        text \"x\"\nstart screen\n", "already has a background"},
+		{"use tui\nscreen\n    box \"A\" bg\n        text \"x\"\nstart screen\n", "bg needs a colour"},
+	} {
+		_, err := Parse("main.trx", tc.source)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("source %q err = %v, want %q with Fix", tc.source, err, tc.want)
+		}
+	}
+}

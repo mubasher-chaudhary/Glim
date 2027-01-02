@@ -96,18 +96,17 @@ func (c *checker) checkScreen(st *parser.ScreenStatement, s *scope) error {
 	if err := c.requireTopLevel(st.Line, st.Column, "A screen", "screen \"Todo\""); err != nil {
 		return err
 	}
-	if err := c.requireTUI(st.Line, st.Column, "screen \""+st.Name+"\""); err != nil {
+	what := "screen"
+	if st.Name != "" {
+		what = "screen \"" + st.Name + "\""
+	}
+	if err := c.requireTUI(st.Line, st.Column, what); err != nil {
 		return err
 	}
 	if c.screenSeen {
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("The program already has a screen block (on line %d). A TUI program has exactly one screen.", c.screenStmt.Line),
 			"Keep one screen block and put every component inside it, arranging them with box, row and column.")
-	}
-	if st.Name == "" {
-		return c.errorAt(st.Line, st.Column,
-			"The screen name is empty.",
-			"Name the screen, like: screen \"Todo\"")
 	}
 	c.screenSeen = true
 	c.screenStmt = st
@@ -375,14 +374,29 @@ func (c *checker) checkComponentText(st *parser.ComponentStatement, expr parser.
 // checkComponentStyle checks an in <colour> [bold|dim|underline]
 // tail. Only the text components may be styled.
 func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
+	if st.Background != "" {
+		if st.Kind != "box" {
+			return c.errorAt(st.BgLine, st.BgCol,
+				fmt.Sprintf("Only a box (card) takes a bg background colour; the %s component has no card interior to fill.", st.Kind),
+				"Put it inside a styled box instead, like:\nbox \"Panel\" bg blue\n    "+componentExample(st.Kind))
+		}
+		if !tuiColors[st.Background] {
+			fix := "Colours are red, green, blue, yellow, magenta, cyan, white and gray, like: box \"Left\" in cyan bg blue"
+			if suggestion := closestName(st.Background, []string{"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean bg %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.BgLine, st.BgCol,
+				fmt.Sprintf("I don't know the background colour %q.", st.Background), fix)
+		}
+	}
 	if len(st.Style) == 0 {
 		return nil
 	}
 	switch st.Kind {
-	case "title", "text", "footer", "status", "spinner":
+	case "title", "text", "footer", "status", "spinner", "box":
 	default:
 		return c.errorAt(st.StyleLine, st.StyleCol,
-			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status and spinner take a style.", st.Kind),
+			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status, spinner and box take a style.", st.Kind),
 			"Style the text components inside it instead, like: text \"hello\" in red bold")
 	}
 	colour := st.Style[0]

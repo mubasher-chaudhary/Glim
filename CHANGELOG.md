@@ -7,6 +7,22 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.4 — TUI exact widths, optional screen name, card colours
+
+- TUI library 1.2.0: row widths are exact when every card has
+  one — `box "Left" width 20` beside `box "Right" width 30`
+  uses 50 percent and leaves the rest empty, instead of the
+  last card taking all remaining space. Cards without a width
+  still share the remainder equally.
+- The screen name is optional (`screen` alone) and is never
+  displayed; it is the app/window title only. Use `title` for
+  a visible heading, or neither for none. `footer` was and
+  stays optional.
+- Cards take colours: `box "Left" width 20 in cyan bg blue`
+  colours border and heading with `in`, fills the interior
+  with `bg`. Order is size, then `in`, then `bg`, each
+  optional; only box takes `bg`.
+
 ## v0.9.3 — TUI card width and height
 
 - TUI library 1.1.0: cards take a size, width first, then

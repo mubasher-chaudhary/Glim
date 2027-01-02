@@ -613,7 +613,7 @@ func NewProjectTemplate(name, template string) (string, error) {
 		info += "needs web \"1.2.0\"\n"
 	}
 	if template == "tui" {
-		info += "needs tui \"1.1.0\"\n"
+		info += "needs tui \"1.2.0\"\n"
 	}
 	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)

@@ -236,3 +236,22 @@ func TestCheckTUIBoxSize(t *testing.T) {
 		checkErr(t, tc.source, tc.want)
 	}
 }
+
+// Screen name optional and not a heading; footer optional;
+// box in/bg styling checked.
+func TestCheckTUIScreenOptionalAndBoxStyle(t *testing.T) {
+	// No screen name, no footer: the owner's panel.
+	checkInfo(t, "use tui\n\nscreen\n    row\n        box \"Left\" width 20 height 80 in cyan bg blue\n            text \"\"\n        box \"Right\" width 30 height 80\n            text \"\"\n\nstart screen\n")
+	// Named screen still fine (name is app name only).
+	checkInfo(t, "use tui\nscreen \"Panel\"\n    title \"Hi\"\nstart screen\n")
+	// bg alone and in with style words.
+	checkInfo(t, "use tui\nscreen\n    box \"A\" bg blue\n        text \"x\"\n    box \"B\" in red bold bg gray\n        text \"y\"\nstart screen\n")
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    box \"A\" in pink\n        text \"x\"\nstart screen\n", "don't know the colour"},
+		{"use tui\nscreen\n    box \"A\" bg pink\n        text \"x\"\nstart screen\n", "background colour"},
+		{"use tui\nscreen\n    text \"x\" bg blue\nstart screen\n", "Only a box"},
+		{"use tui\nscreen\n    list items in red\nstart screen\n", "cannot be styled"},
+	} {
+		checkErr(t, tc.source, tc.want)
+	}
+}

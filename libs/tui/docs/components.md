@@ -6,12 +6,15 @@ blocks. There are 10 core components plus progress and spinner.
 ## screen
 
 ```tricks
-screen "Todo"
+screen
     title "My Todos"
 ```
 
 Exactly one screen per program, and exactly one `start screen`
-after it. The screen name shows at the top.
+after it. The screen name is optional — `screen` alone, or
+`screen "Todo"` — and is never displayed on the screen; it is
+the app name (terminal window title). Use a `title` component
+for a visible heading, or leave both out for no heading.
 
 ## title, text, footer, status
 
@@ -23,7 +26,8 @@ status "ready"
 ```
 
 Each takes a text value. `footer` and `status` pin to the
-bottom of the screen. These are evaluated once when the screen
+bottom of the screen, and both are optional — leave them out
+for no bottom line. These are evaluated once when the screen
 is built; for live values use `list`, `table` or `progress`.
 
 ## box, row, column
@@ -56,10 +60,12 @@ row
         text ""
 ```
 
-`width` is a percent of the available width (1 to 100). Cards
-without a width share what is left equally, and with no widths
-anywhere a row splits equally as before. The widths in one row
-must add up to 100 or less. `height` is the total card height
+`width` is a percent of the available width (1 to 100). When
+every card in a row has a width, percents are exact:
+`width 20` beside `width 30` leaves the remaining 50 percent
+empty on the right. Cards without a width share what is left
+equally, and with no widths anywhere a row splits equally.
+The widths in one row must add up to 100 or less. `height` is the total card height
 in lines including the border (smallest 3: top border, one
 content line, bottom border); content pads inside the card or
 clips to fit. Only `box` takes width and height; other
@@ -139,4 +145,18 @@ text "2 running" in green bold
 text "press q" in gray dim
 ```
 
+A `box` card accepts the same `in` tail for its border and
+heading, plus a `bg` background color that fills the card
+interior. Order is size, then `in`, then `bg`; each part is
+optional:
+
+```tricks
+row
+    box "Left" width 20 in cyan bg blue
+        text ""
+    box "Right" width 30 bg gray
+        text ""
+```
+
 Colors: red, green, blue, yellow, magenta, cyan, white, gray.
+Only `box` takes `bg`.

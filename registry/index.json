@@ -88,6 +88,11 @@
           "version": "1.1.0",
           "ref": "main",
           "checksum": "200017bb41f909061357e1f4138c698c0e0019dfe482d12501c8b46680946a62"
+        },
+        {
+          "version": "1.2.0",
+          "ref": "main",
+          "checksum": "a530f434109318d25694dbd68b8b8be86aec39804ef12e5d8585aa63a837b9b9"
         }
       ]
     }
