@@ -7,6 +7,11 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.1 — TUI vendor bundle fix
+
+- Installer now includes the vendored Bubble Tea dependencies
+  for the TUI library (v0.9.0 installer missed them).
+
 ## v0.9.0 — TUI Official Library
 
 - New Official Library `tui` 1.0.0: full-screen terminal apps
