@@ -328,6 +328,10 @@ type checker struct {
 	onKeys       map[string]*parser.HandlerStatement
 	onSelectSeen bool
 	onSubmitSeen bool
+	// componentDecls are the copied component declarations
+	// (component sidebar ...) by kind, collected before main
+	// is checked so usages resolve their defaults.
+	componentDecls map[string]*parser.ComponentDeclStatement
 }
 
 func newChecker(file, source string, program *parser.Program, preset *presetState, libs map[string]bool, nativeAPIs map[string]string) *checker {
@@ -361,17 +365,18 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 			StatementShared:  map[parser.Statement]bool{},
 			NeedsUsed:        map[*parser.RouteStatement]map[string]bool{},
 		},
-		groups:      map[string]*GroupInfo{},
-		tasks:       map[string]*taskSig{},
-		methods:     map[string]map[string]*taskSig{},
-		uses:        map[string]bool{},
-		libs:        libs,
-		nativeAPIs:  nativeAPIs,
-		fileUses:    map[string]map[string]bool{},
-		declFiles:   map[string]string{},
-		routeShapes: map[string]*parser.RouteStatement{},
-		serveAts:    map[string]bool{},
-		onKeys:      map[string]*parser.HandlerStatement{},
+		groups:         map[string]*GroupInfo{},
+		tasks:          map[string]*taskSig{},
+		methods:        map[string]map[string]*taskSig{},
+		uses:           map[string]bool{},
+		libs:           libs,
+		nativeAPIs:     nativeAPIs,
+		fileUses:       map[string]map[string]bool{},
+		declFiles:      map[string]string{},
+		routeShapes:    map[string]*parser.RouteStatement{},
+		serveAts:       map[string]bool{},
+		onKeys:         map[string]*parser.HandlerStatement{},
+		componentDecls: map[string]*parser.ComponentDeclStatement{},
 	}
 }
 

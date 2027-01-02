@@ -51,8 +51,31 @@ const MaxRegistryBytes = 4 << 20 // 4 MiB
 
 // RegistryIndex is the whole registry document.
 type RegistryIndex struct {
-	Version   int           `json:"version"`
-	Libraries []RegistryLib `json:"libraries"`
+	Version    int                 `json:"version"`
+	Libraries  []RegistryLib       `json:"libraries"`
+	Components []RegistryComponent `json:"components,omitempty"`
+}
+
+// RegistryComponent is one copy-in component in the index:
+// tiki add @tui/sidebar copies the file at Path (relative to
+// the Tricks repository root) into the project's components/
+// folder, after verifying Checksum against its exact bytes.
+type RegistryComponent struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Version     string `json:"version"`
+	Checksum    string `json:"checksum"`
+	Path        string `json:"path"`
+}
+
+// FindComponent returns the index entry for a component name.
+func (index *RegistryIndex) FindComponent(name string) (RegistryComponent, bool) {
+	for _, component := range index.Components {
+		if component.Name == name {
+			return component, true
+		}
+	}
+	return RegistryComponent{}, false
 }
 
 // RegistryLib is one published library in the index.
@@ -216,6 +239,31 @@ func ValidateRegistryIndex(index *RegistryIndex) error {
 			if strings.Contains(version.Ref, "..") || strings.Contains(version.Ref, " ") {
 				return bad("the ref of %s %s is not a git ref Tiki will fetch.", lib.Name, version.Version)
 			}
+		}
+	}
+	seenComponent := map[string]bool{}
+	for _, component := range index.Components {
+		if !ValidComponentName(component.Name) {
+			return bad("%q is not a copy-in component name.", component.Name)
+		}
+		if seenComponent[component.Name] {
+			return bad("the component %s is listed twice.", component.Name)
+		}
+		seenComponent[component.Name] = true
+		if strings.TrimSpace(component.Description) == "" {
+			return bad("the component %s has no description.", component.Name)
+		}
+		if _, err := ParseVersion(component.Version); err != nil {
+			return bad("the component %s lists version %q, which is not a version like 1.2.0.", component.Name, component.Version)
+		}
+		if len(component.Checksum) != 64 {
+			return bad("the checksum of the component %s is not a SHA-256 checksum.", component.Name)
+		}
+		if _, err := hex.DecodeString(component.Checksum); err != nil {
+			return bad("the checksum of the component %s is not a SHA-256 checksum.", component.Name)
+		}
+		if component.Path != "components/"+component.Name+".trx" {
+			return bad("the component %s has path %q, which is not components/%s.trx.", component.Name, component.Path, component.Name)
 		}
 	}
 	return nil

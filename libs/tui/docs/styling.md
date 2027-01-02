@@ -68,3 +68,68 @@ order: width, height, padding, margin, align, border
 line in screen. Plain removes default theme colours; colours
 you write yourself still show. Focus is shown consistently:
 accent marker/border on the focused component.
+
+## Utility props (tui 1.3.33)
+
+One styling system for components, Tailwind-style, in any
+order:
+
+```tricks
+sidebar --right w-30 py-2 px-3 bg-[#111111]
+    section "Context"
+    item "Figma" value "Connected" dot-green
+prompt "Ask anything..." into message accent-[#5c8aff] bg-[#171717] h-5 px-3
+    meta "Build · tricks-1 · ~/todo-tui"
+card variant-dark p-2 border-rounded
+    title "Revenue"
+    content "$1,240" --bold
+    footer "vs last month"
+message reply variant-ai px-2
+statusbar left "~/todo-tui" right "ctrl+p commands" bg-[#111111] px-2
+```
+
+| Family | Props | Meaning |
+|---|---|---|
+| Size | `w-<pct>` `w-full` `h-<lines>` `h-full` | width percent 1-100, height in lines |
+| Spacing | `p-N` `px-N` `py-N` `m-N` `mx-N` `my-N` | padding inside the background, margin outside; N >= 0 |
+| Colour | `bg-<name>` `bg-[#hex]` `text-<name>` `text-[#hex]` `border-<color>` `border-[#hex]` | background, text and border colour |
+| Border | `border` `border-rounded` `border-double` `border-thick` | border kind (`border` alone is normal) |
+| Variant | `variant-dark` `variant-light` `variant-minimal` | panel look; message takes `variant-user`/`variant-ai` |
+| Flags | `--left` `--right` `--center` `--bold` `--dim` | side/alignment and text style |
+| Accent | `accent-<name>` `accent-[#hex]` | prompt/message/chat accent bar |
+| Dot | `dot-<name>` `dot-[#hex]` | sidebar item status dot |
+
+Rules, all compile errors with a Fix:
+
+- One prop per family per line: `w-30 w-40`, `px-2 px-3` and
+  `--left --right` are errors. `p-2 px-3` is fine (`px` wins
+  horizontally, `py` vertically; same for `m`/`mx`/`my`), and
+  a border kind plus `border-<color>` combine:
+  `border-rounded border-[#333333]`.
+- Unknown props are errors listing the props that component
+  takes. Values are validated: `w-` runs 1-100, hex is
+  exactly 6 digits, spacing is never negative.
+- Props only live in component prop position. `x = w-30` and
+  `x = --right` are errors; subtraction keeps its spaces
+  (`a - b`, and `a-b` still subtracts).
+- Which props a component takes depends on the component
+  (a statusbar has no `h-`, a section only takes
+  `text-`/`--bold`/`--dim`/`--center`); the error lists them.
+
+Padding sits inside the background, margin outside it.
+Variants supply defaults only: explicit `bg-`/`text-`/
+`border-`/padding props override them. `variant-dark` is a
+near-black panel, `variant-light` near-white with black text,
+`variant-minimal` no panel and no border. High-level
+components carry proper defaults (sidebar `px-2 py-1`,
+prompt/chat/statusbar/message `px-2`, card `px-2 py-1`), and
+copy-in components (`tiki add @tui/sidebar`, components.md)
+carry their defaults in your project's `components/` folder.
+
+Old primitives keep their old tails, unchanged — `box width
+30 bg blue`, `text "hi" in red bold`, `sidebar right width 30
+bg #111111` all still work. Mixing old tails and utility
+props on one line is an error: pick one system per line.
+
+`input`/`textarea`/`prompt` words are a dim placeholder
+while empty, replaced by typed text.

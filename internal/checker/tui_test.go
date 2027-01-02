@@ -423,3 +423,81 @@ func TestCheckTUINewComponentErrors(t *testing.T) {
 		checkErr(t, tc.source, tc.want)
 	}
 }
+
+// High-level components check: every variant shape.
+func TestCheckTUIHighLevelComponents(t *testing.T) {
+	checkInfo(t, `use tui
+
+messages = ["user: hi", "ai: hello"]
+message = ""
+path = "~/todo-tui"
+tokens = "7,956 tokens"
+
+screen
+    theme dark
+    row
+        column
+            chat messages accent #5c8aff bg #171717
+            prompt "Ask anything..." into message height 5 accent #5c8aff bg #171717
+                meta "Build"
+        sidebar right width 30 bg #111111
+            section "Context"
+            item tokens
+            item "Figma" value "Connected" dot green
+            item "GitHub" value "Offline" dot #ff8800
+    statusbar left path right "ctrl+p commands" bg #111111
+
+on key "enter"
+    add "user: [message]" to messages
+    message = ""
+
+start screen
+`)
+	// Left sidebar, no side, prompt without meta, one-sided
+	// statusbar, named colours.
+	checkInfo(t, "use tui\nmessage = \"\"\nscreen\n    sidebar left width 25 bg gray\n        item \"x\"\n    sidebar\n        section \"S\"\n    prompt \"type here...\" into message accent blue\n    statusbar right \"q quit\"\nstart screen\n")
+}
+
+func TestCheckTUIHighLevelErrors(t *testing.T) {
+	head := "use tui\nmessages = [] of text\nmessage = \"\"\ncount = 3\n"
+	for _, tc := range []struct{ source, want string }{
+		{head + "screen\n    sidebar middle width 30\n        item \"x\"\nstart screen\n", "don't know the sidebar side"},
+		{head + "screen\n    sidebar rihgt width 30\n        item \"x\"\nstart screen\n", "Did you mean sidebar right"},
+		{head + "screen\n    sidebar right width 0\n        item \"x\"\nstart screen\n", "width 0 is not a percent"},
+		{head + "screen\n    sidebar right width 101\n        item \"x\"\nstart screen\n", "width 101 is not a percent"},
+		{head + "screen\n    sidebar right height 10\n        item \"x\"\nstart screen\n", "always fills the available height"},
+		{head + "screen\n    sidebar right padding 2\n        item \"x\"\nstart screen\n", "built-in spacing"},
+		{head + "screen\n    sidebar right bg banana\n        item \"x\"\nstart screen\n", "don't know the background colour"},
+		{head + "screen\n    sidebar right\n        text \"x\"\nstart screen\n", "holds only section and item"},
+		{head + "screen\n    section \"Context\"\nstart screen\n", "only lives inside a sidebar"},
+		{head + "screen\n    item \"x\"\nstart screen\n", "only lives inside a sidebar"},
+		{head + "screen\n    sidebar right\n        item 5\nstart screen\n", "item needs its label as text"},
+		{head + "screen\n    sidebar right\n        item \"x\" value 5\nstart screen\n", "item value needs its words as text"},
+		{head + "screen\n    sidebar right\n        item \"x\" value \"y\" dot banana\nstart screen\n", "don't know the dot colour"},
+		{head + "screen\n    sidebar right\n        section 5\nstart screen\n", "section needs its words as text"},
+		{head + "screen\n    prompt 5 into message\nstart screen\n", "prompt needs its placeholder as text"},
+		{head + "screen\n    prompt \"x\" into messages\nstart screen\n", "prompt fills a text variable"},
+		{head + "screen\n    prompt \"x\" into missing\nstart screen\n", "not created above the screen"},
+		{head + "screen\n    prompt \"x\" into message height 2\nstart screen\n", "outside the prompt size range"},
+		{head + "screen\n    prompt \"x\" into message height 13\nstart screen\n", "outside the prompt size range"},
+		{head + "screen\n    prompt \"x\" into message height full\nstart screen\n", "minimum total lines"},
+		{head + "screen\n    prompt \"x\" into message accent banana\nstart screen\n", "don't know the accent colour"},
+		{head + "screen\n    prompt \"x\" into message\n        meta \"a\"\n        meta \"b\"\nstart screen\n", "only one meta line"},
+		{head + "screen\n    prompt \"x\" into message\n        text \"a\"\nstart screen\n", "holds only one meta line"},
+		{head + "screen\n    meta \"Build\"\nstart screen\n", "only lives inside a prompt"},
+		{head + "screen\n    chat message\nstart screen\n", "chat shows a list of text"},
+		{head + "screen\n    chat messages accent banana\nstart screen\n", "don't know the accent colour"},
+		{head + "screen\n    chat messages width 50\nstart screen\n", "takes width"},
+		{head + "screen\n    statusbar left 5\nstart screen\n", "statusbar left needs its words as text"},
+		{head + "screen\n    statusbar right 5\nstart screen\n", "statusbar right needs its words as text"},
+		{head + "screen\n    statusbar left \"x\" bg banana\nstart screen\n", "don't know the background colour"},
+		{head + "screen\n    text \"x\" accent blue\nstart screen\n", "Only a prompt, chat or message takes an accent"},
+		{head + "screen\n    text \"x\" bg blue\nstart screen\n", "takes a bg background colour"},
+		{head + "screen\n    form \"F\"\n        prompt \"x\" into message\nstart screen\n", "form holds only"},
+		{head + "screen\n    sidebr right\n        item \"x\"\nstart screen\n", "Did you mean sidebar"},
+		{head + "screen\n    promt \"x\" into message\nstart screen\n", "Did you mean prompt"},
+		{head + "screen\n    statusba left \"x\"\nstart screen\n", "Did you mean statusbar"},
+	} {
+		checkErr(t, tc.source, tc.want)
+	}
+}

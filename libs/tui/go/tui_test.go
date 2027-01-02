@@ -111,7 +111,11 @@ func TestInputTypingBackspaceSubmit(t *testing.T) {
 	if submitted != "hiX " {
 		t.Fatalf("submitted=%q", submitted)
 	}
-	mustContain(t, app.Render(40, 5), "Name: ", "hiX")
+	out := app.Render(40, 5)
+	mustContain(t, out, "hiX")
+	if strings.Contains(stripANSI(out), "Name") {
+		t.Errorf("placeholder should disappear once typed:\n%s", out)
+	}
 }
 
 func TestConfirmToggleAndSubmit(t *testing.T) {
@@ -367,14 +371,14 @@ func TestTypingVisibleAndCompactLayout(t *testing.T) {
 		t.Fatalf("typing did not reach input: %q", newTodo)
 	}
 	out := app.Render(60, 24)
-	mustContain(t, out, "(nothing yet)", "Add a todo: ", "buy milk", "\x1b[97m", "█")
+	mustContain(t, out, "(nothing yet)", "buy milk", "\x1b[97m", "█")
 	lines := strings.Split(out, "\n")
 	// Compact from top: title, placeholder, input adjacent.
 	// The app name is not displayed.
 	if !strings.Contains(lines[1], "(nothing yet)") {
 		t.Errorf("placeholder not on line 2: %q\n%s", lines[1], out)
 	}
-	if !strings.Contains(lines[2], "Add a todo:") || !strings.Contains(lines[2], "buy milk") {
+	if strings.Contains(stripANSI(lines[2]), "Add a todo") || !strings.Contains(lines[2], "buy milk") {
 		t.Errorf("input not adjacent under list: %q\n%s", lines[2], out)
 	}
 	if !strings.Contains(lines[23], "q quit") {
@@ -841,7 +845,10 @@ func TestTextareaEditing(t *testing.T) {
 		t.Fatalf("value=%q", value)
 	}
 	out := app.Render(30, 10)
-	mustContain(t, out, "Notes:", "hi", "q ?█", "▎")
+	mustContain(t, out, "hi", "q ?█", "▎")
+	if strings.Contains(stripANSI(out), "Notes") {
+		t.Errorf("textarea placeholder should disappear once typed:\n%s", out)
+	}
 	app.HandleKey("backspace")
 	app.HandleKey("up") // to line 1, column kept
 	app.HandleKey("X")
@@ -961,7 +968,7 @@ func TestFormEnterFlow(t *testing.T) {
 	app.Add(Form("Signup", Input("Name", &name), Input("City", &city)))
 	var submitted []string
 	app.OnSubmit(func(v string) { submitted = append(submitted, v) })
-	mustContain(t, app.Render(40, 8), "Signup", "Name:", "City:")
+	mustContain(t, app.Render(40, 8), "Signup", "Name", "City") // placeholders, dim while empty
 	for _, k := range []string{"a", "d", "a"} {
 		app.HandleKey(k)
 	}

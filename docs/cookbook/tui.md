@@ -56,7 +56,8 @@ tricks run
 Type a todo, press enter to add it. Tab moves focus to the
 list, arrows choose, enter selects, `d` deletes the selected
 item (when the input is not focused), `q` quits and the
-terminal is restored.
+terminal is restored. The input words are a dim placeholder
+while the field is empty; typed text replaces them.
 
 ## Recipe: dashboard
 
@@ -161,3 +162,89 @@ cd examples/tui-form
 tiki install tui
 tricks run
 ```
+
+## Recipe: chat app (OpenCode-style)
+
+Complete source: `examples/tui-chat/`. The high-level
+components — `chat`, `prompt`, `sidebar`, `statusbar` — carry
+their own padding, spacing and muted text, styled with
+utility props, so the layout is beautiful by default. The
+sidebar, prompt and statusbar are copy-in components: their
+source was copied into the project with
+`tiki add @tui/sidebar-01`, `tiki add @tui/prompt-01` and
+`tiki add @tui/statusbar-01`, lives in `components/` there,
+and is owned and edited in the project. `use sidebar-01`
+loads it; the sidebar sections, prompt placeholder/meta and
+statusbar right side below come from those copied files,
+while utility props on each line override their defaults.
+
+```tricks
+-- Chat TUI, OpenCode-style: chat + prompt on the left, a
+-- sidebar on the right, a statusbar at the bottom.
+-- The sidebar, prompt and statusbar are copy-in components:
+-- their source lives in components/ in this project, copied
+-- with tiki add @tui/sidebar-01 (and prompt-01, statusbar-01)
+-- and owned here. Utility props on each line override the
+-- copied defaults; the sidebar sections, the prompt
+-- placeholder/meta and the statusbar right side come from
+-- the copied files.
+-- Install once: tiki install tui
+-- Then: tricks run examples/tui-chat
+-- Type a message, enter sends it, shift+enter makes a new
+-- line, tab reaches the chat to scroll, esc quits.
+use tui
+use sidebar-01
+use prompt-01
+use statusbar-01
+
+messages = ["user: build me a todo app", "ai: Sure — a list, a prompt and a sidebar. Type below and press enter.", "user: make it beautiful"]
+message = ""
+path = "~/todo-tui"
+
+screen
+    theme dark
+    row
+        column
+            chat messages accent-[#5c8aff] px-2
+            prompt into message accent-[#5c8aff] bg-[#171717] h-5 px-3
+        sidebar --right w-30 py-2 px-3 bg-[#111111]
+    statusbar left path bg-[#111111] px-2
+
+on key "enter"
+    if message != ""
+        add "user: [message]" to messages
+        add "ai: Got it — working on it." to messages
+        message = ""
+
+start screen
+```
+
+Run it:
+
+```text
+cd examples/tui-chat
+tiki install tui
+tricks run
+```
+
+Type a message and press enter: `on key "enter"` appends it
+as a `user: ` message plus an `ai: ` reply and clears the
+prompt. `shift+enter` makes a new line in the prompt where
+the terminal reports it; the placeholder disappears as soon
+as you type. Tab reaches the chat to scroll it (arrows,
+pgup/pgdown, mouse wheel); it follows the bottom until you
+scroll up. The sidebar sections and items are live — write a
+variable instead of plain words and they redraw. Message
+prefixes are the whole convention: `user: ` is a dark
+accent-bar block, `ai: ` is plain padded text, anything else
+is plain padded text. For a single message outside a list,
+`message reply variant-ai px-2` supersedes the prefix.
+
+Common mistakes: mixing old tails and utility props on one
+line (`sidebar right width 30 px-3` is an error — pick one
+system per line); repeating a prop family (`w-30 w-40`);
+`use sidebar` before copying it in (the error names
+`tiki add @tui/sidebar`); writing your own sidebar sections
+in the usage and expecting the copied defaults too (yours
+replace them — edit `components/sidebar-01.trx` to change
+the preset).

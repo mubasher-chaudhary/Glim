@@ -1,0 +1,11 @@
+-- statusbar — copy-in component. This file is yours: edit
+-- the prop defaults and default left/right text; a usage
+-- side overrides the default on that side.
+-- Copy in with: tiki add @tui/statusbar
+use tui
+
+component statusbar
+    prop bg-[#111111]
+    prop px-2
+    left "~/todo-tui"
+    right "ctrl+p commands"

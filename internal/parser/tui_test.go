@@ -327,7 +327,6 @@ func TestParseTUINewShapeErrors(t *testing.T) {
 		{"use tui\nscreen\n    text \"x\" in red align center\nstart screen\n", "align comes before in"},
 		{"use tui\nscreen\n    box \"A\" bg blue border rounded\n        text \"x\"\nstart screen\n", "border comes before bg"},
 		{"use tui\nscreen\n    box \"A\" align\n        text \"x\"\nstart screen\n", "align needs left, center or right"},
-		{"use tui\nscreen\n    box \"A\" border\n        text \"x\"\nstart screen\n", "border needs a kind"},
 		{"use tui\nscreen\n    box \"A\" padding\n        text \"x\"\nstart screen\n", "padding needs a whole number"},
 		{"use tui\nscreen\n    choose colours picked\nstart screen\n", "needs the word into"},
 		{"use tui\nscreen\n    checkboxes toppings chosen\nstart screen\n", "needs the word into"},
@@ -359,4 +358,67 @@ func TestParseTUINewWordsStayNames(t *testing.T) {
 	}
 	parseOK(t, "to log message\n    say message\n\nlog \"hello\"\n")
 	parseOK(t, "to toast message\n    say message\n\ntoast \"hello\"\n")
+}
+
+// High-level components: sidebar/section/item, prompt/meta,
+// chat and statusbar parse with their tails in strict order.
+func TestParseTUIHighLevelComponents(t *testing.T) {
+	program := parseOK(t, "use tui\n\nmessages = [] of text\nmessage = \"\"\npath = \"~/todo-tui\"\n\nscreen\n    row\n        column\n            chat messages accent #5c8aff bg #171717\n            prompt \"Ask anything...\" into message height 5 accent #5c8aff bg #171717\n                meta \"Build\"\n        sidebar right width 30 bg #111111\n            section \"Context\"\n            item \"7,956 tokens\"\n            item \"Figma\" value \"Connected\" dot green\n    statusbar left path right \"ctrl+p commands\" bg #111111\n\nstart screen\n")
+	var screen *ScreenStatement
+	for _, stmt := range program.Statements {
+		if st, ok := stmt.(*ScreenStatement); ok {
+			screen = st
+		}
+	}
+	if screen == nil || len(screen.Components) != 2 {
+		t.Fatalf("screen = %#v", screen)
+	}
+	row := screen.Components[0]
+	column, sidebar := row.Children[0], row.Children[1]
+	chat, prompt := column.Children[0], column.Children[1]
+	if chat.Kind != "chat" || chat.Accent != "#5c8aff" || chat.Background != "#171717" {
+		t.Errorf("chat = %#v", chat)
+	}
+	if prompt.Kind != "prompt" || prompt.Into != "message" || prompt.Accent != "#5c8aff" ||
+		prompt.Background != "#171717" || prompt.HeightExpr == nil ||
+		len(prompt.Children) != 1 || prompt.Children[0].Kind != "meta" {
+		t.Errorf("prompt = %#v children %#v", prompt, prompt.Children)
+	}
+	if sidebar.Kind != "sidebar" || sidebar.Side != "right" ||
+		sidebar.Background != "#111111" || sidebar.WidthExpr == nil ||
+		len(sidebar.Children) != 3 {
+		t.Errorf("sidebar = %#v", sidebar)
+	}
+	item := sidebar.Children[2]
+	if item.Kind != "item" || item.Value2 == nil || item.Dot != "green" {
+		t.Errorf("item = %#v", item)
+	}
+	statusbar := screen.Components[1]
+	if statusbar.Kind != "statusbar" || statusbar.Value == nil ||
+		statusbar.Value2 == nil || statusbar.Background != "#111111" {
+		t.Errorf("statusbar = %#v", statusbar)
+	}
+	// Prompt without a meta block, sidebar without a side,
+	// statusbar with one side: all parse.
+	parseOK(t, "use tui\nmessage = \"\"\nscreen\n    prompt \"type here...\" into message\n    sidebar width 25\n        item \"x\"\n    statusbar right \"q quit\"\nstart screen\n")
+	// The new words stay ordinary names outside their shapes.
+	parseOK(t, "sidebar = 1\nprompt = 2\nchat = 3\nstatusbar = 4\nsection = 5\nitem = 6\nmeta = 7\nsay \"[sidebar] [prompt] [chat] [statusbar]\"\n")
+}
+
+func TestParseTUIHighLevelErrors(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    prompt \"x\" message\nstart screen\n", "needs the word into"},
+		{"use tui\nscreen\n    prompt \"x\" into message accent\nstart screen\n", "accent needs a colour"},
+		{"use tui\nscreen\n    prompt \"x\" into message accent blue accent red\nstart screen\n", "already has an accent"},
+		{"use tui\nscreen\n    prompt \"x\" into message bg #171717 accent blue\nstart screen\n", "accent comes before bg"},
+		{"use tui\nscreen\n    sidebar right width 30\n        item \"Figma\" dot\nstart screen\n", "dot needs a colour"},
+		{"use tui\nscreen\n    sidebar right width 30\n        item \"Figma\" value\nstart screen\n", "value needs its text"},
+		{"use tui\nscreen\n    statusbar left \"a\" left \"b\"\nstart screen\n", "already has a left side"},
+	} {
+		_, err := Parse("main.trx", tc.source)
+		if err == nil || !strings.Contains(err.Error(), tc.want) ||
+			!strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("source %q err = %v, want mention of %q with a Fix", tc.source, err, tc.want)
+		}
+	}
 }

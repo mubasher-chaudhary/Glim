@@ -1,0 +1,17 @@
+-- sidebar-02 — left navigation preset. This file is yours:
+-- edit the prop defaults and default content freely.
+-- Copy in with: tiki add @tui/sidebar-02, then: use sidebar-02
+use tui
+
+component sidebar
+    prop --left
+    prop w-24
+    prop py-2
+    prop px-3
+    prop bg-[#111111]
+    section "Menu"
+    item "Home"
+    item "Projects"
+    item "Settings"
+    section "Status"
+    item "Build" value "Passing" dot-green

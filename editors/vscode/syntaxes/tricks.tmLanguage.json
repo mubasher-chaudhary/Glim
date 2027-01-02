@@ -199,12 +199,16 @@
           "match": "^\\s*(screen|on key|on select|on submit|start screen)\\b"
         },
         {
-          "match": "^\\s*(title|text|box|row|column|list|input|confirm|table|progress|spinner|footer|status)\\b",
+          "match": "^\\s*(title|text|box|row|column|list|input|confirm|table|progress|spinner|footer|status|sidebar|section|item|prompt|meta|chat|message|card|content|statusbar|component|prop|placeholder|theme|tabs|tab|modal|toast|form|log|divider|spacer|badge|choose|checkboxes|textarea)\\b",
           "name": "keyword.control.component.trx"
         },
         {
-          "match": "\\b(into|value)\\b|\\bin (red|green|blue|yellow|magenta|cyan|white|gray)( (bold|dim|underline))?\\b",
+          "match": "\\b(into|value|left|right)\\b|\\bin (red|green|blue|yellow|magenta|cyan|white|gray)( (bold|dim|underline))?\\b",
           "name": "keyword.other.tui.trx"
+        },
+        {
+          "match": "--(left|right|center|bold|dim)\\b|\\b(w|h|p|px|py|m|mx|my)-([0-9]+|full)\\b|\\b(bg|text|accent|dot|border)-(\\[#(?:[0-9a-fA-F]{6})\\]|red|green|blue|yellow|magenta|cyan|white|gray|black|rounded|double|thick|normal)\\b|\\bvariant-(dark|light|minimal|user|ai)\\b",
+          "name": "support.type.prop.trx"
         }
       ]
     }

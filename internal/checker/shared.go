@@ -123,6 +123,10 @@ func (c *checker) computeShared() {
 			}
 			w.noteSharedVars(touches)
 			w.findConcurrent(st.Body, map[string]bool{}, "")
+		case *parser.ComponentDeclStatement:
+			// Default content reads top-level values through
+			// the same getters as usage content.
+			screenComponents = append(screenComponents, st.Children...)
 		case *parser.ScreenStatement:
 			// Components read top-level values through
 			// generated getters (list, table, progress) or
@@ -666,15 +670,21 @@ func collectBoundVars(components []*parser.ComponentStatement, out map[string]bo
 func (w *walker) markGetterComponents(components []*parser.ComponentStatement, concurrentShared map[string]bool) {
 	for _, component := range components {
 		switch component.Kind {
-		case "list", "table", "progress", "title", "text", "footer", "status", "badge", "choose", "checkboxes", "log":
+		case "list", "table", "progress", "title", "text", "footer", "status", "badge", "choose", "checkboxes", "log", "chat", "section", "item", "meta", "statusbar", "message", "content":
 			touches := newTouchSet()
 			inside := map[string]bool{}
-			expr := component.Value
 			if component.Kind == "progress" {
-				expr = component.Value2
-			}
-			if expr != nil {
-				w.walkExpr(expr, inside, map[string]bool{}, "", touches)
+				if component.Value2 != nil {
+					w.walkExpr(component.Value2, inside, map[string]bool{}, "", touches)
+				}
+			} else {
+				// item and statusbar read both sides live.
+				if component.Value != nil {
+					w.walkExpr(component.Value, inside, map[string]bool{}, "", touches)
+				}
+				if component.Value2 != nil {
+					w.walkExpr(component.Value2, inside, map[string]bool{}, "", touches)
+				}
 			}
 			if touchesAny(touches, concurrentShared) {
 				w.c.info.StatementShared[component] = true

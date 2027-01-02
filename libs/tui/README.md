@@ -1,7 +1,11 @@
 # tui — the official Tricks TUI library
 
-Full-screen terminal apps in plain words: lists, inputs, tables
-and boxes, with keyboard focus handled for you.
+Full-screen terminal apps in plain words: chat, prompt,
+sidebar and statusbar for OpenCode-style apps, plus lists,
+inputs, tables and boxes, with keyboard focus handled for you.
+The high-level components carry their own padding and spacing,
+so a screen built from them is beautiful by default — see
+`examples/tui-chat/` in the Tricks repository.
 
 ```text
 tiki install tui
@@ -37,7 +41,24 @@ once; `tricks.lock` pins the exact version.
 - `box`, `row`, `column` — bordered panels and layout
 - `list` — selectable, scrolling list (up/down or k/j, enter
   selects)
-- `input` — single-line text field bound to a variable
+- `sidebar`/`section`/`item` — full-height side panel with
+  sections, right-aligned values and status dots
+- `prompt`/`meta` — accent-bar input box with placeholder and
+  a meta line inside; enter submits, shift+enter new line
+- `message` — one message, `variant-user` accent block or
+  `variant-ai` plain
+- `chat` — message list (`user: ` blocks, `ai: ` plain)
+- `card` — titled panel (`title`/`content`/`footer`,
+  variant-dark/light/minimal)
+- `statusbar` — left/right bottom line
+- utility props style them all:
+  `sidebar --right w-30 py-2 px-3 bg-[#111111]`
+- copy-in components: `tiki add @tui/sidebar` copies the
+  source into your project's `components/` to own and edit;
+  `use sidebar` loads it (numbered presets like
+  `@tui/sidebar-01` too)
+- `input` — single-line text field; its words are a dim
+  placeholder while empty, replaced by typed text
 - `confirm` — yes/no prompt bound to a variable
 - `table` — selectable, scrolling table with a header row
 - `progress` — a bar for a 0–100 value
@@ -60,7 +81,7 @@ instead of firing `on key` handlers; special keys like
 
 ## Honest limits
 
-Keyboard only — no mouse yet. One screen at a time. Under the
+One screen at a time. Under the
 hood it is Bubble Tea, compiled into your single binary; the
 dependencies are vendored in `go/vendor/` so builds work
 offline.

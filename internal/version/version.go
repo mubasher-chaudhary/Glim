@@ -3,4 +3,4 @@
 package version
 
 // Version is the current Tricks version. It increases with every phase.
-var Version = "0.10.0"
+var Version = "0.11.0"

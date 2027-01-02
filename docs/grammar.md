@@ -177,8 +177,78 @@ component      = [ "theme" ("dark"|"light"|"plain") ]
                | "tabs" block-of-tabs
                | "form" expression block-of-fields
                | "modal" expression "when" name block-components
-               | "toast" name ;
+               | "toast" name
                    (* modal/toast top level in screen only *)
+               | "sidebar" ( props | [ "left" | "right" ]
+                   [ "width" whole ] [ "bg" color ] )
+                   [ block-of-sidebar-lines ]
+                   (* full height, built-in padding; default
+                      side right. The block may be omitted when
+                      a copied sidebar declaration supplies
+                      default content. *)
+               | "section" expression [ props ]
+                   (* inside sidebar only *)
+               | "item" expression [ "value" expression ]
+                   ( props | [ "dot" color ] )
+                   (* inside sidebar only *)
+               | "prompt" [ expression ] ( props | old-prompt-tails )
+                   "into" name [ block-of-meta ]
+                   (* placeholder optional when a copied prompt
+                      declaration supplies one; h-<3-12> is the
+                      minimum total lines. Props and "into" may
+                      come in any order. *)
+               | "meta" expression [ props ]
+                   (* inside prompt only, once *)
+               | "chat" expression ( props | [ "accent" color ]
+                   [ "bg" color ] )
+               | "message" expression props
+                   (* variant-user | variant-ai *)
+               | "card" props [ block-of-card-lines ]
+                   (* title/content/footer; block optional with
+                      a copied card declaration *)
+               | "content" expression [ props ]
+                   (* inside card only *)
+               | "statusbar" { props | "left" expression
+                   | "right" expression }
+                   (* sides and props in any order; at least one
+                      side, counting copied defaults *) ;
+props          = { prop } ;
+                   (* utility props, any order, one per family.
+                      Only in component prop position; a prop
+                      token anywhere else is an error. Mixing
+                      props with old tails on one line is an
+                      error. Which families a component takes
+                      is checked per component; unknown props
+                      list the available ones. *)
+prop           = "--" ("left"|"right"|"center"|"bold"|"dim")
+               | ("w"|"h") "-" ( whole | "full" )
+                   (* w: 1-100 percent *)
+               | ("p"|"px"|"py"|"m"|"mx"|"my") "-" whole
+               | ("bg"|"text"|"accent"|"dot") "-"
+                   ( color-name | "[" hex-color "]" )
+               | "border" [ "-" ("normal"|"rounded"|"double"
+                   |"thick"|color-name) | "-[" hex-color "]" ]
+               | "variant" "-" ("dark"|"light"|"minimal"
+                   |"user"|"ai") ;
+                   (* variant-user/ai: message only; the others
+                      everywhere a variant fits *)
+component-decl = "component"
+                   ("sidebar"|"prompt"|"message"|"card"
+                   |"statusbar") newline indent
+                   { "prop" props newline
+                   | default-content-line }
+                   dedent ;
+                   (* a copy-in component declaration, normally
+                      in components/<name>.trx loaded by
+                      use <name> or use <name>-01. Top level
+                      only, use tui in its file, one declaration
+                      per kind. Default content: section/item
+                      (sidebar), placeholder/meta (prompt),
+                      title/content/footer (card), left/right
+                      (statusbar), none (message). A usage prop
+                      overrides a default of the same family;
+                      default content applies when the usage
+                      writes none. *)
 align-tail     = "align" ("left"|"center"|"right") ;
 style-tail     = "in" color { "bold" | "dim" | "underline" } ;
 color          = name | hex-color ;

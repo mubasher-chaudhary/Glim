@@ -32,7 +32,7 @@ func Source(file, source string) (string, error) {
 	isCode := make([]bool, len(lines))
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+		if trimmed == "" || isCommentLine(trimmed) {
 			continue
 		}
 		isCode[i] = true
@@ -89,9 +89,17 @@ func tokenize(line string) []token {
 		switch {
 		case c == ' ' || c == '\t':
 			i++
-		case c == '-' && i+1 < len(line) && line[i+1] == '-':
+		case c == '-' && i+1 < len(line) && line[i+1] == '-' && isCommentStart(line, i):
 			toks = append(toks, token{text: strings.TrimRight(line[i:], " \t"), kind: 'c'})
 			i = len(line)
+		case c == '-' && i+2 < len(line) && line[i+1] == '-' && isWordStart(line[i+2]) && !isDigit(line[i+2]):
+			// A utility flag prop: --right, --bold. One word.
+			j := i + 2
+			for j < len(line) && isWordChar(line[j]) {
+				j++
+			}
+			toks = append(toks, token{text: line[i:j], kind: 'w'})
+			i = j
 		case c == '#' && i+7 <= len(line) && isHexColor(line[i:i+7]):
 			// A hex colour (#171717) is one word token.
 			toks = append(toks, token{text: line[i : i+7], kind: 'w'})
@@ -105,6 +113,10 @@ func tokenize(line string) []token {
 			for j < len(line) && isWordChar(line[j]) {
 				j++
 			}
+			// A utility prop is one word: w-30, px-3,
+			// bg-[#111111], variant-dark, dot-green. A
+			// numbered preset name too: use sidebar-01.
+			j = scanProp(line, i, j)
 			// yes-no is one type word, not yes minus no.
 			if line[i:j] == "yes" && strings.HasPrefix(line[j:], "-no") &&
 				(j+3 == len(line) || !isWordChar(line[j+3])) {
@@ -194,6 +206,11 @@ var valueKeywords = map[string]bool{
 	"choose": true, "checkboxes": true, "textarea": true, "tab": true,
 	"modal": true, "toast": true, "form": true, "log": true,
 	"badge": true, "theme": true, "spacer": true, "divider": true,
+	"sidebar": true, "section": true, "item": true, "prompt": true,
+	"meta": true, "chat": true, "statusbar": true, "accent": true,
+	"dot": true, "left": true, "right": true,
+	"message": true, "card": true, "content": true,
+	"component": true, "prop": true, "placeholder": true,
 	"align": true, "border": true, "padding": true, "margin": true,
 }
 
@@ -284,4 +301,69 @@ func isHexColor(s string) bool {
 		}
 	}
 	return true
+}
+
+// isCommentStart reports whether the -- at line[i] starts a
+// comment: -- followed by a space, punctuation or the end of
+// the line. --right is a utility flag prop, not a comment.
+func isCommentStart(line string, i int) bool {
+	if i+2 >= len(line) {
+		return true
+	}
+	c := line[i+2]
+	return !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
+}
+
+func isCommentLine(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "--") && isCommentStart(trimmed, 0)
+}
+
+var propPrefixes = map[string]bool{
+	"w": true, "h": true, "p": true, "px": true, "py": true,
+	"m": true, "mx": true, "my": true, "bg": true, "text": true,
+	"border": true, "variant": true, "accent": true, "dot": true,
+}
+
+var presetBases = map[string]bool{
+	"sidebar": true, "prompt": true, "message": true,
+	"card": true, "statusbar": true,
+}
+
+// scanProp extends a word token over a utility prop value
+// (w-30, bg-[#111111]) or a numbered preset suffix
+// (sidebar-01), returning the new end index. Ordinary
+// subtraction (a-b) is untouched: only known prop prefixes
+// and preset bases join.
+func scanProp(line string, start, end int) int {
+	word := line[start:end]
+	if end >= len(line) {
+		return end
+	}
+	if propPrefixes[word] {
+		if strings.HasPrefix(line[end:], "-[") {
+			if close := strings.IndexByte(line[end:], ']'); close >= 0 {
+				return end + close + 1
+			}
+			return end
+		}
+		if line[end] == '-' && end+1 < len(line) &&
+			(isWordChar(line[end+1]) && !isDigit(line[start])) {
+			j := end + 1
+			if line[j] == '-' {
+				j++
+			}
+			for j < len(line) && isWordChar(line[j]) {
+				j++
+			}
+			return j
+		}
+	}
+	if presetBases[word] && line[end] == '-' && end+1 < len(line) && isDigit(line[end+1]) {
+		j := end + 1
+		for j < len(line) && isDigit(line[j]) {
+			j++
+		}
+		return j
+	}
+	return end
 }

@@ -1,0 +1,11 @@
+-- message-01 — user message preset. This file is yours:
+-- edit the prop defaults freely.
+-- Copy in with: tiki add @tui/message-01, then: use message-01
+use tui
+
+component message
+    prop variant-user
+    prop accent-[#5c8aff]
+    prop bg-[#171717]
+    prop px-3
+    prop py-1

@@ -228,3 +228,44 @@ func TestFormatTUI(t *testing.T) {
 		t.Errorf("not idempotent:\n%s\nvs:\n%s", again, got)
 	}
 }
+
+// Utility props and component declarations format as single
+// tokens, comments stay comments, and formatting is stable.
+func TestFormatUtilityProps(t *testing.T) {
+	source := `use tui
+use sidebar-01
+
+component sidebar
+    prop --right
+    prop w-30
+    prop bg-[#111111]
+    section "Context"
+    item "Figma" value "Connected" dot-green
+
+message = ""
+
+screen
+    sidebar --right w-30 py-2 px-3 bg-[#111111]  -- the panel
+    prompt "Ask anything..." into message accent-[#5c8aff] h-5 px-3
+    card variant-dark p-2 border-rounded
+        title "Revenue"
+        content "$1,240" --bold
+        footer "vs last month"
+
+start screen
+`
+	got, err := Source("main.trx", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != source {
+		t.Errorf("formatted =\n%s\nwant unchanged:\n%s", got, source)
+	}
+	again, err := Source("main.trx", got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != got {
+		t.Errorf("format not idempotent:\n%s\nvs\n%s", again, got)
+	}
+}

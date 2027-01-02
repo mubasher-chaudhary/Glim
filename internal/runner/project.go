@@ -352,7 +352,10 @@ func resolveLibFiles(dir string, projectPaths []string) (names []string, files [
 			return nil, nil, nil, err
 		}
 		for _, use := range scanUseLines(source) {
-			if builtinModules[use.name] || seen[use.name] {
+			if builtinModules[use.name] || seen[use.name] || isComponentUse(use.name) {
+				// Copy-in components (use sidebar, use
+				// sidebar-01) are project files, loaded by
+				// loadFiles, not installed libraries.
 				continue
 			}
 			seen[use.name] = true
@@ -430,15 +433,111 @@ func reinstallCommand(name string) string {
 	return "tricks tiki install " + name
 }
 
+// componentKinds are the copy-in TUI components: use sidebar
+// loads components/sidebar.trx, use sidebar-01 the numbered
+// preset components/sidebar-01.trx.
+var componentKinds = []string{"sidebar", "prompt", "message", "card", "statusbar"}
+
+// isComponentUse reports whether a use name is a copy-in
+// component or numbered preset.
+func isComponentUse(name string) bool {
+	_, ok := componentUseBase(name)
+	return ok
+}
+
+func componentUseBase(name string) (string, bool) {
+	for _, kind := range componentKinds {
+		if name == kind {
+			return kind, true
+		}
+		if strings.HasPrefix(name, kind+"-") {
+			rest := name[len(kind)+1:]
+			digits := rest != ""
+			for _, r := range rest {
+				if r < '0' || r > '9' {
+					digits = false
+				}
+			}
+			if digits {
+				return kind, true
+			}
+		}
+	}
+	return "", false
+}
+
+// resolveComponentFiles finds the copied component files the
+// program's use lines name (use sidebar, use sidebar-01) and
+// returns their paths and names. The file joins the program
+// like a sibling, so its declaration and its own use tui line
+// count. A missing file is a friendly error naming the copy
+// command, unless the program declares the component inline.
+func resolveComponentFiles(dir string, projectPaths []string) (paths []string, names []string, err error) {
+	seen := map[string]bool{}
+	for _, path := range projectPaths {
+		source, readErr := readSource(path)
+		if readErr != nil {
+			return nil, nil, readErr
+		}
+		for _, use := range scanUseLines(source) {
+			base, isComponent := componentUseBase(use.name)
+			if !isComponent || seen[use.name] {
+				continue
+			}
+			seen[use.name] = true
+			componentPath := filepath.Join(dir, "components", use.name+".trx")
+			if _, statErr := os.Stat(componentPath); statErr == nil {
+				paths = append(paths, componentPath)
+				names = append(names, use.name)
+				continue
+			}
+			if hasInlineComponentDecl(projectPaths, base) {
+				names = append(names, use.name)
+				continue
+			}
+			return nil, nil, diag.New(path, string(source), use.line, 1,
+				fmt.Sprintf("use %s loads the copied %s component from components/%s.trx, but that file is not in this project yet.", use.name, base, use.name),
+				fmt.Sprintf("Copy it in with: tiki add @tui/%s — then use %s and edit components/%s.trx to make it yours.", use.name, use.name, use.name))
+		}
+	}
+	sort.Strings(names)
+	return paths, names, nil
+}
+
+// hasInlineComponentDecl reports whether any project file
+// declares the component inline (component sidebar at the top
+// level), so use sidebar needs no copied file.
+func hasInlineComponentDecl(projectPaths []string, kind string) bool {
+	for _, path := range projectPaths {
+		source, err := readSource(path)
+		if err != nil {
+			continue
+		}
+		for _, raw := range strings.Split(string(source), "\n") {
+			fields := strings.Fields(strings.TrimSpace(raw))
+			if len(fields) == 2 && fields[0] == "component" && fields[1] == kind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // loadFiles reads, parses and joins the entry and sibling files,
 // plus the declaration files of every installed Tiki library the
 // program uses.
 func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []string) (*project, error) {
 	projectPaths := append([]string{entryPath}, siblingPaths...)
+	componentPaths, componentNames, err := resolveComponentFiles(dir, projectPaths)
+	if err != nil {
+		return nil, err
+	}
+	projectPaths = append(projectPaths, componentPaths...)
 	libNames, libPaths, nativeLibs, err := resolveLibFiles(dir, projectPaths)
 	if err != nil {
 		return nil, err
 	}
+	libNames = append(libNames, componentNames...)
 	paths := append(projectPaths, libPaths...)
 	files := make([]projectFile, len(paths))
 	known := &parser.KnownDeclarations{}
@@ -492,7 +591,7 @@ func loadFiles(target, dir, entryPath string, info *ProjectInfo, siblingPaths []
 // a non-entry file: use lines, groups, tasks and keep constants.
 func isDeclaration(stmt parser.Statement) bool {
 	switch st := stmt.(type) {
-	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
+	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl, *parser.ComponentDeclStatement:
 		return true
 	case *parser.AssignStatement:
 		return st.Keep
@@ -613,7 +712,7 @@ func NewProjectTemplate(name, template string) (string, error) {
 		info += "needs web \"1.2.0\"\n"
 	}
 	if template == "tui" {
-		info += "needs tui \"1.3.22\"\n"
+		info += "needs tui \"1.3.33\"\n"
 	}
 	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)

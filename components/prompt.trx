@@ -1,0 +1,14 @@
+-- prompt — copy-in component. This file is yours: edit the
+-- prop defaults, placeholder and meta line; a usage that
+-- writes its own placeholder or meta overrides these.
+-- Copy in with: tiki add @tui/prompt
+use tui
+
+component prompt
+    prop accent-[#5c8aff]
+    prop bg-[#171717]
+    prop px-3
+    prop py-1
+    prop h-5
+    placeholder "Ask anything..."
+    meta "Build · tricks-1"

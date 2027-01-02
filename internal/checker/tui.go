@@ -40,7 +40,8 @@ var tuiComponentNames = []string{
 	"checkboxes", "input", "textarea", "confirm", "table",
 	"progress", "spinner", "badge", "divider", "spacer", "log",
 	"tabs", "tab", "modal", "toast", "form", "footer", "status",
-	"theme",
+	"sidebar", "section", "item", "prompt", "meta", "chat",
+	"message", "card", "content", "statusbar", "theme",
 }
 
 // tuiColors are the style colours: text "hello" in red bold.
@@ -92,6 +93,8 @@ func (c *checker) checkTUIStatement(stmt parser.Statement, s *scope) (bool, erro
 		return true, c.checkScreen(st, s)
 	case *parser.ComponentStatement:
 		return true, c.checkComponentOutside(st)
+	case *parser.ComponentDeclStatement:
+		return true, c.checkComponentDecl(st, s)
 	case *parser.HandlerStatement:
 		return true, c.checkHandler(st, s)
 	case *parser.StartScreenStatement:
@@ -140,6 +143,21 @@ func (c *checker) checkComponentOutside(st *parser.ComponentStatement) error {
 		return c.errorAt(st.Line, st.Column,
 			"A tab is outside a tabs block, so it would never be drawn.",
 			"Put it inside tabs in the screen, like:\nscreen\n    tabs\n        tab \"Home\"\n            text \"Welcome\"")
+	}
+	if st.Kind == "section" || st.Kind == "item" {
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A %s only lives inside a sidebar, so this %s would never be drawn.", st.Kind, st.Kind),
+			"Put it inside a sidebar in the screen, like:\nscreen\n    sidebar --right w-30 bg-[#111111]\n        section \"Context\"\n        "+componentExample(st.Kind))
+	}
+	if st.Kind == "meta" {
+		return c.errorAt(st.Line, st.Column,
+			"A meta line only lives inside a prompt, so this meta would never be drawn.",
+			"Put it indented under a prompt in the screen, like:\nscreen\n    prompt \"type here...\" into message\n        meta \"Build \u00b7 model\"")
+	}
+	if st.Kind == "content" {
+		return c.errorAt(st.Line, st.Column,
+			"A content line only lives inside a card, so this content would never be drawn.",
+			"Put it inside a card in the screen, like:\nscreen\n    card variant-dark p-2\n        title \"Revenue\"\n        content \"$1,240\"")
 	}
 	if st.Kind == "theme" {
 		return c.errorAt(st.Line, st.Column,
@@ -205,6 +223,26 @@ func componentExample(kind string) string {
 		return "footer \"enter add - q quit\""
 	case "status":
 		return "status \"ready\""
+	case "sidebar":
+		return "sidebar --right w-30 py-2 px-3 bg-[#111111]\n        section \"Context\"\n        item \"7,956 tokens\""
+	case "section":
+		return "section \"Context\""
+	case "item":
+		return "item \"Figma\" value \"Connected\" dot-green"
+	case "prompt":
+		return "prompt \"type here...\" into message accent-[#5c8aff] bg-[#171717]"
+	case "meta":
+		return "meta \"Build \u00b7 model \u00b7 ~/todo-tui\""
+	case "chat":
+		return "chat messages accent-[#5c8aff] px-2"
+	case "statusbar":
+		return "statusbar left \"~/todo-tui\" right \"ctrl+p commands\" bg-[#111111] px-2"
+	case "message":
+		return "message \"hello\" variant-user accent-[#5c8aff] px-2 py-1"
+	case "card":
+		return "card variant-dark w-50 p-2 border-rounded\n        title \"Revenue\"\n        content \"$1,240\"\n        footer \"vs last month\""
+	case "content":
+		return "content \"$1,240\" --bold"
 	case "theme":
 		return "theme dark"
 	}
@@ -281,16 +319,41 @@ const tuiColorList = "black, red, green, blue, yellow, magenta, cyan, white, gra
 // card lines including the border (at least 3: top border, one
 // content line, bottom border — height 1 and 2 cannot draw a
 // card; a borderless card needs at least 1); padding and margin
-// run 0 to 10. Only box takes width, height, padding or margin.
+// run 0 to 10. Sidebar also takes width (always full height)
+// and prompt takes height (minimum total lines, 3 to 12).
 func (c *checker) checkComponentLayout(st *parser.ComponentStatement) error {
-	if st.WidthExpr == nil && st.HeightExpr == nil && !st.HeightFull &&
+	if st.WidthExpr == nil && st.HeightExpr == nil && st.HeightFullLine == 0 &&
 		st.PaddingExpr == nil && st.MarginExpr == nil {
 		return nil
 	}
-	if st.Kind != "box" {
+	// Which kinds take which tail: box takes all of them,
+	// sidebar takes width (its height is always full), prompt
+	// takes height (its minimum total lines). Padding and
+	// margin are box-only; the high-level components carry
+	// their own built-in padding.
+	if st.WidthExpr != nil && st.Kind != "box" && st.Kind != "sidebar" {
 		return c.errorAt(st.Line, st.Column,
-			fmt.Sprintf("Only a box (card) takes width, height, padding and margin; the %s component sizes itself.", st.Kind),
+			fmt.Sprintf("Only a box (card) or a sidebar takes width; the %s component sizes itself.", st.Kind),
 			"Put it inside a sized box instead, like:\nbox \"Panel\" width 50 height 10 padding 2\n    "+componentExample(st.Kind))
+	}
+	if (st.HeightExpr != nil || st.HeightFullLine > 0) && st.Kind != "box" && st.Kind != "prompt" {
+		fix := "Put it inside a sized box instead, like:\nbox \"Panel\" width 50 height 10 padding 2\n    " + componentExample(st.Kind)
+		if st.Kind == "sidebar" {
+			fix = "A sidebar always fills the available height; write its width instead, like: sidebar --right w-30 bg-[#111111] with section and item lines under it."
+		}
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("Only a box (card) or a prompt takes height; the %s component sizes itself.", st.Kind),
+			fix)
+	}
+	if st.HeightFullLine > 0 && st.Kind == "prompt" {
+		return c.errorAt(st.Line, st.Column,
+			"A prompt height is its minimum total lines, not the full screen height.",
+			"Write a line count instead, like: prompt \"type here...\" into message h-5 accent-[#5c8aff] bg-[#171717]. The prompt grows past it as the text wraps.")
+	}
+	if (st.PaddingExpr != nil || st.MarginExpr != nil) && st.Kind != "box" {
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("Only a box (card) takes padding and margin; the %s component carries its own built-in spacing.", st.Kind),
+			"Put it inside a padded box instead, like:\nbox \"Panel\" padding 2\n    "+componentExample(st.Kind))
 	}
 	example := "box \"Left\" width 30 height 10 padding 2 margin 1, or height full to fill the available height"
 	if st.WidthExpr != nil {
@@ -301,7 +364,7 @@ func (c *checker) checkComponentLayout(st *parser.ComponentStatement) error {
 		if n < 1 || n > 100 {
 			return c.errorExpr(st.WidthExpr,
 				fmt.Sprintf("width %d is not a percent of the available width. Width runs from 1 to 100.", n),
-				"Write it like: box \"Left\" width 30 beside box \"Right\" width 70")
+				"Write it like: box \"Left\" width 30 beside box \"Right\" width 70, or sidebar --right w-30")
 		}
 		st.Width = n
 	}
@@ -310,7 +373,13 @@ func (c *checker) checkComponentLayout(st *parser.ComponentStatement) error {
 		if err != nil {
 			return err
 		}
-		if st.NoBorder {
+		if st.Kind == "prompt" {
+			if n < 3 || n > 12 {
+				return c.errorExpr(st.HeightExpr,
+					fmt.Sprintf("height %d is outside the prompt size range. A prompt is at least height 3 (text, blank line, meta) and at most height 12; it grows past its height as the text wraps.", n),
+					"Write it like: prompt \"type here...\" into message h-5 accent-[#5c8aff] bg-[#171717]")
+			}
+		} else if st.NoBorder {
 			if n < 1 {
 				return c.errorExpr(st.HeightExpr,
 					fmt.Sprintf("height %d is too short: a borderless card still needs at least height 1, or height full to fill the available height.", n),
@@ -390,6 +459,31 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope, parent
 		return c.errorAt(st.Line, st.Column,
 			"theme must be the first line in the screen, and written once, so the whole screen uses it.",
 			"Move it above every component and keep one theme line, like:\nscreen\n    theme dark\n    title \"My Todos\"")
+	case parent == "sidebar" && st.Kind != "section" && st.Kind != "item":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A sidebar holds only section and item lines, but this is a %s component.", st.Kind),
+			"Write the sidebar contents as sections and items, like:\nsidebar --right w-30 bg-[#111111]\n    section \"Context\"\n    item \"7,956 tokens\"\n    item \"Figma\" value \"Connected\" dot-green")
+	case parent == "prompt" && st.Kind != "meta":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A prompt holds only one meta line, but this is a %s component.", st.Kind),
+			"Put it outside the prompt, or make it the meta line, like:\nprompt \"type here...\" into message accent-[#5c8aff] bg-[#171717]\n    meta \"Build \u00b7 model \u00b7 ~/todo-tui\"")
+	case parent == "card" && st.Kind != "title" && st.Kind != "content" &&
+		st.Kind != "footer" && st.Kind != "text":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A card holds only title, content and footer lines, but this is a %s component.", st.Kind),
+			"Write the card contents as title, content and footer, like:\ncard variant-dark p-2 border-rounded\n    title \"Revenue\"\n    content \"$1,240\"\n    footer \"vs last month\". For free-form children use a box instead.")
+	case st.Kind == "content" && parent != "card":
+		return c.errorAt(st.Line, st.Column,
+			"A content line only lives inside a card, so this content would never be drawn.",
+			"Put it inside a card, like:\ncard variant-dark p-2\n    title \"Revenue\"\n    content \"$1,240\"")
+	case (st.Kind == "section" || st.Kind == "item") && parent != "sidebar":
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("A %s only lives inside a sidebar, so this %s would never be drawn.", st.Kind, st.Kind),
+			"Put it inside a sidebar, like:\nsidebar --right w-30 bg-[#111111]\n    section \"Context\"\n    "+componentExample(st.Kind))
+	case st.Kind == "meta" && parent != "prompt":
+		return c.errorAt(st.Line, st.Column,
+			"A meta line only lives inside a prompt, so this meta would never be drawn.",
+			"Put it indented under a prompt, like:\nprompt \"type here...\" into message\n    meta \"Build \u00b7 model\"")
 	case (st.Kind == "modal" || st.Kind == "toast") && parent != "screen":
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("A %s sits at the top level of the screen, not inside a %s, so the screen can show it over everything else.", st.Kind, parent),
@@ -399,6 +493,9 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope, parent
 		return err
 	}
 	if err := c.checkComponentLayout(st); err != nil {
+		return err
+	}
+	if err := c.resolveProps(st); err != nil {
 		return err
 	}
 	switch st.Kind {
@@ -413,7 +510,7 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope, parent
 		}
 		return c.errorAt(st.Line, st.Column,
 			fmt.Sprintf("I don't know the theme %q.", st.Name), fix)
-	case "title", "text", "footer", "status", "spinner", "badge":
+	case "title", "text", "footer", "status", "spinner", "badge", "content", "message":
 		return c.checkComponentText(st, st.Value, s,
 			fmt.Sprintf("%s needs its words as text", st.Kind),
 			"Write it like: "+componentExample(st.Kind))
@@ -493,6 +590,96 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope, parent
 			wantName = "yes-no"
 		}
 		return c.checkIntoTarget(st, want, wantName, s)
+	case "sidebar":
+		switch st.Side {
+		case "", "left", "right":
+		default:
+			fix := "A sidebar sits on the left or the right, like: sidebar --right w-30 bg-[#111111] with section and item lines under it. Leave the side out for right."
+			if suggestion := closestName(st.Side, []string{"left", "right"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean sidebar %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.SideLine, st.SideCol,
+				fmt.Sprintf("I don't know the sidebar side %q.", st.Side), fix)
+		}
+		if len(st.Children) == 0 {
+			if decl := c.declFor("sidebar"); decl == nil || len(decl.Children) == 0 {
+				return c.errorAt(st.Line, st.Column,
+					"This sidebar has no section or item lines, and its copied source carries none either, so it would draw an empty panel.",
+					"Put section and item lines under it, like:\nsidebar --right w-30 bg-[#111111]\n    section \"Context\"\n    item \"7,956 tokens\"\nOr copy a preset with defaults: tiki add @tui/sidebar-01, then use sidebar-01.")
+			}
+		}
+		return c.checkComponents(st.Children, s, "sidebar")
+	case "card":
+		if len(st.Children) == 0 {
+			if decl := c.declFor("card"); decl == nil || len(decl.Children) == 0 {
+				return c.errorAt(st.Line, st.Column,
+					"This card has no title, content or footer lines, and its copied source carries none either, so it would draw an empty card.",
+					"Put title, content and footer lines under it, like:\ncard variant-dark p-2 border-rounded\n    title \"Revenue\"\n    content \"$1,240\"\n    footer \"vs last month\"")
+			}
+			return nil
+		}
+		return c.checkCardChildren(st.Children, s, st.Line, st.Column)
+	case "section", "meta":
+		return c.checkComponentText(st, st.Value, s,
+			fmt.Sprintf("%s needs its words as text", st.Kind),
+			"Write it like: "+componentExample(st.Kind))
+	case "item":
+		if err := c.checkComponentText(st, st.Value, s,
+			"item needs its label as text",
+			"Write it like: "+componentExample(st.Kind)); err != nil {
+			return err
+		}
+		if st.Value2 != nil {
+			return c.checkComponentText(st, st.Value2, s,
+				"item value needs its words as text",
+				"Write it like: "+componentExample(st.Kind))
+		}
+		return nil
+	case "prompt":
+		if st.Value == nil {
+			if decl := c.declFor("prompt"); decl == nil || decl.Placeholder == nil {
+				return c.errorAt(st.Line, st.Column,
+					"This prompt has no placeholder, and its copied source carries none either.",
+					"Write the placeholder on the line, like: prompt \"Ask anything...\" into message accent-[#5c8aff]. Or copy a preset: tiki add @tui/prompt-01, then use prompt-01.")
+			}
+		} else if err := c.checkComponentText(st, st.Value, s,
+			"prompt needs its placeholder as text",
+			"Write it like: "+componentExample(st.Kind)); err != nil {
+			return err
+		}
+		if err := c.checkIntoTarget(st, simple(Text), "text", s); err != nil {
+			return err
+		}
+		if len(st.Children) > 1 {
+			return c.errorAt(st.Children[1].Line, st.Children[1].Column,
+				"A prompt holds only one meta line.",
+				"Keep one meta line under the prompt, like:\nprompt \"type here...\" into message\n    meta \"Build \u00b7 model \u00b7 ~/todo-tui\"")
+		}
+		return c.checkComponents(st.Children, s, "prompt")
+	case "chat":
+		return c.checkListOfText(st, s,
+			"chat shows a list of text messages")
+	case "statusbar":
+		if st.Value == nil && st.Value2 == nil {
+			if decl := c.declFor("statusbar"); decl == nil || (decl.Left == nil && decl.Right == nil) {
+				return c.errorAt(st.Line, st.Column,
+					"This statusbar has no left or right side, and its copied source carries none either.",
+					"Write it like: "+componentExample("statusbar"))
+			}
+		}
+		if st.Value != nil {
+			if err := c.checkComponentText(st, st.Value, s,
+				"statusbar left needs its words as text",
+				"Write it like: "+componentExample(st.Kind)); err != nil {
+				return err
+			}
+		}
+		if st.Value2 != nil {
+			return c.checkComponentText(st, st.Value2, s,
+				"statusbar right needs its words as text",
+				"Write it like: "+componentExample(st.Kind))
+		}
+		return nil
 	case "table":
 		value, err := c.checkExpr(st.Value, s)
 		if err != nil {
@@ -577,12 +764,12 @@ func (c *checker) checkComponentText(st *parser.ComponentStatement, expr parser.
 // only title, text, footer, status, badge and box take align;
 // only box takes border, bg and no border.
 func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
-	if st.Align != "" {
+	if st.Align != "" && st.AlignLine > 0 {
 		switch st.Kind {
-		case "title", "text", "footer", "status", "badge", "box":
+		case "title", "text", "footer", "status", "badge", "box", "card", "message", "content":
 		default:
 			return c.errorAt(st.AlignLine, st.AlignCol,
-				fmt.Sprintf("Only title, text, footer, status, badge and box take align; the %s component lines up with the components around it.", st.Kind),
+				fmt.Sprintf("Only title, text, footer, status, badge, box, card, message and content take align; the %s component lines up with the components around it.", st.Kind),
 				"Align the text inside it instead, like: text \"hello\" align center")
 		}
 		switch st.Align {
@@ -596,7 +783,7 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 				fmt.Sprintf("I don't know the align %q.", st.Align), fix)
 		}
 	}
-	if st.Border != "" {
+	if st.Border != "" && st.BorderLine > 0 {
 		if st.Kind != "box" {
 			return c.errorAt(st.BorderLine, st.BorderCol,
 				fmt.Sprintf("Only a box (card) takes a border kind; the %s component never draws a border.", st.Kind),
@@ -635,14 +822,50 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 				"Give it an empty title, like: box \"\" width 25 height full bg gray no border. Or remove no border to show the title on the border.")
 		}
 	}
-	if st.Background != "" {
-		if st.Kind != "box" {
+	if st.Accent != "" && st.AccentLine > 0 {
+		if st.Kind != "prompt" && st.Kind != "chat" && st.Kind != "message" {
+			return c.errorAt(st.AccentLine, st.AccentCol,
+				fmt.Sprintf("Only a prompt, chat or message takes an accent colour; the %s component has no accent bar to colour.", st.Kind),
+				"Colour its text with text-[#5c8aff] instead, like: text \"hello\" text-[#5c8aff] --bold. A prompt accent looks like: "+componentExample("prompt"))
+		}
+		if !tuiColors[st.Accent] && !isHexColor(st.Accent) {
+			fix := "Colours are " + tuiColorList + ", like: prompt \"type here...\" into message accent-[#5c8aff] bg-[#171717]"
+			if strings.HasPrefix(st.Accent, "#") {
+				fix = "A hex colour is # followed by exactly 6 hex digits (0-9 and a-f), like: accent-[#5c8aff]"
+			} else if suggestion := closestName(st.Accent, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean accent %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.AccentLine, st.AccentCol,
+				fmt.Sprintf("I don't know the accent colour %q.", st.Accent), fix)
+		}
+	}
+	if st.Dot != "" && st.DotLine > 0 {
+		if st.Kind != "item" {
+			return c.errorAt(st.DotLine, st.DotCol,
+				fmt.Sprintf("Only a sidebar item takes a dot status colour; the %s component has no status dot.", st.Kind),
+				"Write it on an item inside a sidebar, like: "+componentExample("item"))
+		}
+		if !tuiColors[st.Dot] && !isHexColor(st.Dot) {
+			fix := "Colours are " + tuiColorList + ", like: " + componentExample("item")
+			if strings.HasPrefix(st.Dot, "#") {
+				fix = "A hex colour is # followed by exactly 6 hex digits (0-9 and a-f), like: dot #22cc88"
+			} else if suggestion := closestName(st.Dot, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+				fix = fmt.Sprintf("Did you mean dot %s? %s", suggestion, fix)
+			}
+			return c.errorAt(st.DotLine, st.DotCol,
+				fmt.Sprintf("I don't know the dot colour %q.", st.Dot), fix)
+		}
+	}
+	if st.Background != "" && st.BgLine > 0 {
+		switch st.Kind {
+		case "box", "sidebar", "prompt", "chat", "statusbar", "card", "message":
+		default:
 			return c.errorAt(st.BgLine, st.BgCol,
-				fmt.Sprintf("Only a box (card) takes a bg background colour; the %s component has no card interior to fill.", st.Kind),
+				fmt.Sprintf("Only a box, sidebar, prompt, chat, statusbar, card or message takes a bg background colour; the %s component has no panel interior to fill. Utility props style it instead, like bg-[#171717] px-2.", st.Kind),
 				"Put it inside a styled box instead, like:\nbox \"Panel\" bg blue\n    "+componentExample(st.Kind))
 		}
 		if !tuiColors[st.Background] && !isHexColor(st.Background) {
-			fix := "Colours are " + tuiColorList + ", like: box \"Left\" in cyan bg blue, or box \"Panel\" bg #171717"
+			fix := "Colours are " + tuiColorList + ", like: box \"Left\" in cyan bg blue, sidebar --right w-30 bg-[#111111], or prompt \"type here...\" into message bg-[#171717]"
 			if strings.HasPrefix(st.Background, "#") {
 				fix = "A hex colour is # followed by exactly 6 hex digits (0-9 and a-f), like: box \"Panel\" bg #171717"
 			} else if suggestion := closestName(st.Background, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
@@ -656,10 +879,10 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 		return nil
 	}
 	switch st.Kind {
-	case "title", "text", "footer", "status", "spinner", "badge", "divider", "box":
+	case "title", "text", "footer", "status", "spinner", "badge", "divider", "box", "card", "message", "content":
 	default:
 		return c.errorAt(st.StyleLine, st.StyleCol,
-			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status, spinner, badge, divider and box take a style.", st.Kind),
+			fmt.Sprintf("The %s component cannot be styled with in; only title, text, footer, status, spinner, badge, divider, box, card, message and content take a style. Utility props style the rest, like text-red --bold.", st.Kind),
 			"Style the text components inside it instead, like: text \"hello\" in red bold")
 	}
 	colour := st.Style[0]
@@ -923,4 +1146,329 @@ func emptyTextLiteral(lit *parser.StringLiteral) bool {
 		}
 	}
 	return true
+}
+
+// declFor returns the copied component declaration for a
+// component kind, or nil.
+func (c *checker) declFor(kind string) *parser.ComponentDeclStatement {
+	return c.componentDecls[kind]
+}
+
+// resolveProps folds a component's utility props and its
+// copied declaration defaults into the resolved fields codegen
+// reads. A usage prop overrides a default of the same family;
+// an old tail on the usage line (sidebar right width 30)
+// overrides the default it names too, so copying a component
+// in never silently restyles an old line. Built-in defaults
+// give every high-level component its proper padding: sidebar
+// px-2 py-1, prompt px-2, message px-2 with py-1 for
+// variant-user, card px-2 py-1, statusbar px-2, chat px-2.
+func (c *checker) resolveProps(st *parser.ComponentStatement) error {
+	decl := c.declFor(st.Kind)
+	if len(st.Props) == 0 && decl == nil {
+		return nil // a plain old-tail line, already resolved
+	}
+	// Capture old-tail values before defaults overwrite them.
+	oldWidth, oldHeight := st.Width, st.Height
+	oldHeightFull := st.HeightFull && st.HeightFullLine > 0
+	if st.WidthExpr == nil {
+		oldWidth = 0 // resolved width is reapplied from props/defaults
+	}
+	if st.HeightExpr == nil {
+		oldHeight = 0
+	}
+	oldBG, oldAccent, oldSide := st.Background, st.Accent, st.Side
+	oldAlign, oldBorder, oldDot := st.Align, st.Border, st.Dot
+	oldStyle := st.Style
+
+	// Built-in defaults.
+	st.Width, st.Height, st.HeightFull, st.WidthFull = 0, 0, false, false
+	st.Background, st.Accent, st.Side, st.Align = "", "", "", ""
+	st.Border, st.BorderColor, st.TextColor, st.Variant, st.Dot = "", "", "", "", ""
+	st.Bold, st.Dim = false, false
+	st.PadX, st.PadY, st.HasPadX, st.HasPadY = 0, 0, false, false
+	st.MarginX, st.MarginY, st.HasMarginX, st.HasMarginY = 0, 0, false, false
+	switch st.Kind {
+	case "sidebar":
+		st.Side = "right"
+		st.PadX, st.PadY, st.HasPadX, st.HasPadY = 2, 1, true, true
+		st.HeightFull = true
+	case "prompt", "chat", "statusbar":
+		st.PadX, st.HasPadX = 2, true
+		st.PadY, st.HasPadY = 0, true
+	case "message":
+		st.Variant = "ai"
+		st.PadX, st.HasPadX = 2, true
+	case "card":
+		st.Variant = "dark"
+		st.PadX, st.PadY, st.HasPadX, st.HasPadY = 2, 1, true, true
+	case "box":
+		st.PadX, st.HasPadX = 1, true
+		st.PadY, st.HasPadY = 0, true
+	}
+
+	apply := func(props []parser.Prop) {
+		for _, prop := range props {
+			switch prop.Family {
+			case "w":
+				if prop.Value == "full" {
+					st.Width, st.WidthFull = 100, true
+				} else {
+					st.Width, st.WidthFull = prop.Num, false
+				}
+			case "h":
+				if prop.Value == "full" {
+					st.Height, st.HeightFull = 0, true
+				} else {
+					st.Height, st.HeightFull = prop.Num, false
+				}
+			case "p":
+				st.PadX, st.PadY, st.HasPadX, st.HasPadY = prop.Num, prop.Num, true, true
+			case "px":
+				st.PadX, st.HasPadX = prop.Num, true
+			case "py":
+				st.PadY, st.HasPadY = prop.Num, true
+			case "m":
+				st.MarginX, st.MarginY, st.HasMarginX, st.HasMarginY = prop.Num, prop.Num, true, true
+			case "mx":
+				st.MarginX, st.HasMarginX = prop.Num, true
+			case "my":
+				st.MarginY, st.HasMarginY = prop.Num, true
+			case "bg":
+				st.Background = prop.Value
+			case "text":
+				st.TextColor = prop.Value
+			case "border":
+				st.Border = prop.Value
+			case "border-color":
+				st.BorderColor = prop.Value
+			case "variant":
+				st.Variant = prop.Value
+			case "accent":
+				st.Accent = prop.Value
+			case "dot":
+				st.Dot = prop.Value
+			case "bold":
+				st.Bold = true
+			case "dim":
+				st.Dim = true
+			case "left", "right":
+				if st.Kind == "sidebar" {
+					st.Side = prop.Family
+				} else {
+					st.Align = prop.Family
+				}
+			case "center":
+				st.Align = "center"
+			}
+		}
+	}
+	if decl != nil {
+		apply(decl.Props)
+	}
+	// Old tails on the usage line override defaults.
+	if oldWidth > 0 {
+		st.Width, st.WidthFull = oldWidth, false
+	}
+	if oldHeight > 0 {
+		st.Height, st.HeightFull = oldHeight, false
+	} else if oldHeightFull {
+		st.Height, st.HeightFull = 0, true
+	}
+	if oldBG != "" {
+		st.Background = oldBG
+	}
+	if oldAccent != "" {
+		st.Accent = oldAccent
+	}
+	if oldSide != "" {
+		st.Side = oldSide
+	}
+	if oldAlign != "" {
+		st.Align = oldAlign
+	}
+	if oldBorder != "" {
+		st.Border = oldBorder
+	}
+	if oldDot != "" {
+		st.Dot = oldDot
+	}
+	if len(oldStyle) > 0 && st.TextColor == "" {
+		// in <colour> bold|dim on an old line.
+		st.TextColor = oldStyle[0]
+		for _, word := range oldStyle[1:] {
+			if word == "bold" {
+				st.Bold = true
+			}
+			if word == "dim" {
+				st.Dim = true
+			}
+		}
+	}
+	apply(st.Props)
+
+	// Message padding depends on the variant when no py/p prop
+	// (usage or default) named it: the user block breathes,
+	// the ai reply sits plain.
+	if st.Kind == "message" && !st.HasPadY {
+		if st.Variant == "user" {
+			st.PadY = 1
+		} else {
+			st.PadY = 0
+		}
+		st.HasPadY = true
+	}
+	// Card minimal is flush when no padding prop named it.
+	if st.Kind == "card" && st.Variant == "minimal" &&
+		!hasPadProp(decl, st) {
+		st.PadX, st.PadY = 1, 0
+	}
+	// Height rules the prop parser could not know.
+	if st.Kind == "prompt" && st.Height > 0 && (st.Height < 3 || st.Height > 12) {
+		return c.errorAt(st.Line, st.Column,
+			"h-"+itoa(st.Height)+" is outside the prompt size range. A prompt is at least h-3 (text, blank line, meta) and at most h-12; it grows past its height as the text wraps.",
+			"Write it like: prompt \"Ask anything...\" into message h-5 accent-[#5c8aff] bg-[#171717]")
+	}
+	if st.Kind == "prompt" && st.HeightFull {
+		return c.errorAt(st.Line, st.Column,
+			"h-full does not fit a prompt: its height is a minimum line count, not the full screen height.",
+			"Write a line count instead, like: prompt \"Ask anything...\" into message h-5 accent-[#5c8aff]")
+	}
+	if (st.Kind == "card" || st.Kind == "box") && st.Height > 0 && st.Height < 3 &&
+		(st.Border != "" || st.Variant == "dark" || st.Variant == "light") {
+		return c.errorAt(st.Line, st.Column,
+			"h-"+itoa(st.Height)+" is too short for a bordered "+st.Kind+": height counts every line including the border, so the smallest bordered card is h-3.",
+			"Write it like: card variant-dark h-5, or card variant-minimal h-2 for a borderless card.")
+	}
+	return nil
+}
+
+func hasPadProp(decl *parser.ComponentDeclStatement, st *parser.ComponentStatement) bool {
+	for _, props := range [][]parser.Prop{st.Props} {
+		for _, prop := range props {
+			if prop.Family == "p" || prop.Family == "px" || prop.Family == "py" {
+				return true
+			}
+		}
+	}
+	if decl != nil {
+		for _, prop := range decl.Props {
+			if prop.Family == "p" || prop.Family == "px" || prop.Family == "py" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var digits []byte
+	for n > 0 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+		n /= 10
+	}
+	if neg {
+		return "-" + string(digits)
+	}
+	return string(digits)
+}
+
+// checkComponentDecl checks a copied component declaration:
+// top level, before the screen, with use tui in its file, and
+// its default content typed like the same lines at a usage.
+func (c *checker) checkComponentDecl(st *parser.ComponentDeclStatement, s *scope) error {
+	if err := c.requireTopLevel(st.Line, st.Column, "A component declaration", "component "+st.Kind); err != nil {
+		return err
+	}
+	if err := c.requireTUI(st.Line, st.Column, "component "+st.Kind); err != nil {
+		return err
+	}
+	if c.screenSeen {
+		return c.errorAt(st.Line, st.Column,
+			"This component "+st.Kind+" declaration comes after the screen, so its defaults would never apply.",
+			"Move it above the screen block — or keep it in components/"+st.Kind+".trx and load it with use "+st.Kind+" at the top of the program.")
+	}
+	switch st.Kind {
+	case "sidebar":
+		return c.checkComponents(st.Children, s, "sidebar")
+	case "prompt":
+		if st.Placeholder != nil {
+			holder := &parser.ComponentStatement{Kind: "prompt", Line: st.Line, Column: st.Column}
+			if err := c.checkComponentText(holder, st.Placeholder, s,
+				"placeholder needs its words as text",
+				"Write it like: placeholder \"Ask anything...\" indented under component prompt"); err != nil {
+				return err
+			}
+		}
+		if len(st.Children) > 1 {
+			return c.errorAt(st.Children[1].Line, st.Children[1].Column,
+				"A component prompt declaration holds only one meta line.",
+				"Keep one meta line in components/prompt.trx, like: meta \"Build · model\"")
+		}
+		return c.checkComponents(st.Children, s, "prompt")
+	case "card":
+		return c.checkCardChildren(st.Children, s, st.Line, st.Column)
+	case "statusbar":
+		holder := &parser.ComponentStatement{Kind: "statusbar", Line: st.Line, Column: st.Column}
+		if st.Left != nil {
+			if err := c.checkComponentText(holder, st.Left, s,
+				"left needs its words as text",
+				"Write it like: left \"~/todo-tui\" indented under component statusbar"); err != nil {
+				return err
+			}
+		}
+		if st.Right != nil {
+			return c.checkComponentText(holder, st.Right, s,
+				"right needs its words as text",
+				"Write it like: right \"ctrl+p commands\" indented under component statusbar")
+		}
+	}
+	return nil
+}
+
+// checkCardChildren checks card title/content/footer lines:
+// at most one title (first) and one footer (last), content
+// and text between them.
+func (c *checker) checkCardChildren(children []*parser.ComponentStatement, s *scope, line, column int) error {
+	seenTitle, seenFooter := false, false
+	for _, child := range children {
+		switch child.Kind {
+		case "title":
+			if seenTitle {
+				return c.errorAt(child.Line, child.Column,
+					"This card already has a title line.",
+					"Keep one title at the top of the card, then content, then footer.")
+			}
+			if seenFooter {
+				return c.errorAt(child.Line, child.Column,
+					"A card title comes before its content and footer.",
+					"Order the card lines title, content, footer.")
+			}
+			seenTitle = true
+		case "footer":
+			if seenFooter {
+				return c.errorAt(child.Line, child.Column,
+					"This card already has a footer line.",
+					"Keep one footer at the bottom of the card.")
+			}
+			seenFooter = true
+		case "content", "text":
+			if seenFooter {
+				return c.errorAt(child.Line, child.Column,
+					"Card content comes before the footer.",
+					"Order the card lines title, content, footer.")
+			}
+		}
+		if err := c.checkComponent(child, s, "card", 0); err != nil {
+			return err
+		}
+	}
+	return nil
 }

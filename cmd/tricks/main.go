@@ -317,7 +317,7 @@ together, channels) is built in.
 // docs/tiki.md.
 func tikiCommand(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Oops — tricks tiki needs a command: install, search, list, update, remove, info or check-lib.")
+		fmt.Fprintln(os.Stderr, "Oops — tricks tiki needs a command: install, add, search, list, update, remove, info or check-lib.")
 		fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki install greet")
 		return 1
 	}
@@ -341,6 +341,26 @@ func tikiCommand(args []string) int {
 	switch args[0] {
 	case "install":
 		if _, err := tiki.Install(opts, rest); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	case "add":
+		force := false
+		var specs []string
+		for _, arg := range rest {
+			if arg == "--force" {
+				force = true
+			} else {
+				specs = append(specs, arg)
+			}
+		}
+		if len(specs) != 1 {
+			fmt.Fprintln(os.Stderr, "Oops — tricks tiki add needs one component, like @tui/sidebar.")
+			fmt.Fprintln(os.Stderr, "Fix: write it like: tricks tiki add @tui/sidebar")
+			return 1
+		}
+		if err := tiki.AddComponent(opts, specs[0], force); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
@@ -469,7 +489,7 @@ func tikiCommand(args []string) int {
 		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "Oops — I don't know the tiki command %q yet.\n", args[0])
-		fmt.Fprintln(os.Stderr, "Fix: the tiki commands are install, search, list, update, remove, info and check-lib, like: tricks tiki install greet")
+		fmt.Fprintln(os.Stderr, "Fix: the tiki commands are install, add, search, list, update, remove, info and check-lib, like: tricks tiki install greet")
 		return 1
 	}
 }

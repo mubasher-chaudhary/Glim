@@ -451,8 +451,9 @@ func (c *CheckboxComponent) move(delta int) {
 // newline (it does not submit); tab moves focus (handled by
 // the app). Typing, backspace/delete and arrow keys edit;
 // up/down move between lines keeping the column where
-// possible. It renders a prompt label above ~5 flexible body
-// lines with a block cursor and a focus bar.
+// possible. It renders ~5 flexible body lines with a block
+// cursor and a focus bar; the prompt text is a dim placeholder
+// inside the body while the field is empty.
 type TextareaComponent struct {
 	prompt string
 	value  *string
@@ -490,11 +491,7 @@ func (t *TextareaComponent) set(v string) {
 
 func (t *TextareaComponent) flex() bool { return true }
 func (t *TextareaComponent) naturalHeight(int) int {
-	n := 5
-	if t.prompt != "" {
-		n++
-	}
-	return n
+	return 5
 }
 
 func (t *TextareaComponent) render(ctx *renderCtx, width, height int) []string {
@@ -504,20 +501,31 @@ func (t *TextareaComponent) render(ctx *renderCtx, width, height int) []string {
 	v := t.sync()
 	focused := ctx != nil && ctx.app != nil && ctx.app.focused() == Component(t)
 	var lines []string
-	header := 0
-	if t.prompt != "" {
-		header = 1
-		label := truncateVis(t.prompt+":", width)
-		if focused {
-			label = ctx.accent(label)
-		} else {
-			label = ctx.dim(label)
-		}
-		lines = append(lines, label)
-	}
-	bodyH := height - header
+	bodyH := height
 	if bodyH < 0 {
 		bodyH = 5
+	}
+	bar := "  "
+	if focused {
+		bar = ctx.accent("▎") + " "
+	}
+	innerW := max(0, width-2)
+	if v == "" {
+		// Placeholder, like Input: dim prompt text inside the
+		// body while empty, gone once typing starts (no
+		// header label line any more).
+		first := ""
+		if focused {
+			first = applySGR("█", ctx.inputCodes())
+		}
+		first += ctx.dim(truncateVis(t.prompt, max(0, innerW-visWidth(first))))
+		lines = append(lines, bar+first)
+		for len(lines) < bodyH {
+			lines = append(lines, bar)
+		}
+		lines = limitLines(lines, height)
+		ctx.record(t, width, len(lines), 0, 0)
+		return lines
 	}
 	// Logical lines with the cursor block spliced in.
 	runes := []rune(v)
@@ -526,7 +534,6 @@ func (t *TextareaComponent) render(ctx *renderCtx, width, height int) []string {
 		display = string(runes[:t.cursor]) + "█" + string(runes[t.cursor:])
 	}
 	logical := strings.Split(display, "\n")
-	// Cursor line for scrolling.
 	cursorLine := strings.Count(string(runes[:t.cursor]), "\n")
 	if bodyH > 0 {
 		if cursorLine < t.offset {
@@ -537,11 +544,6 @@ func (t *TextareaComponent) render(ctx *renderCtx, width, height int) []string {
 		}
 		t.offset = clampInt(t.offset, 0, max(0, len(logical)-1))
 	}
-	bar := "  "
-	if focused {
-		bar = ctx.accent("▎") + " "
-	}
-	innerW := max(0, width-2)
 	for i := 0; i < bodyH; i++ {
 		text := ""
 		if t.offset+i < len(logical) {
@@ -550,7 +552,7 @@ func (t *TextareaComponent) render(ctx *renderCtx, width, height int) []string {
 		lines = append(lines, bar+applySGR(truncateVis(text, innerW), ctx.inputCodes()))
 	}
 	lines = limitLines(lines, height)
-	ctx.record(t, width, len(lines), header, t.offset)
+	ctx.record(t, width, len(lines), 0, t.offset)
 	return lines
 }
 

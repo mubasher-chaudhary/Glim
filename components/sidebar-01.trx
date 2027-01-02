@@ -1,0 +1,19 @@
+-- sidebar-01 — right info panel preset. This file is yours:
+-- edit the prop defaults and default content freely.
+-- Copy in with: tiki add @tui/sidebar-01, then: use sidebar-01
+use tui
+
+component sidebar
+    prop --right
+    prop w-30
+    prop py-2
+    prop px-3
+    prop bg-[#111111]
+    section "Greeting"
+    item "Hello, Mubashir"
+    section "Context"
+    item "7,956 tokens"
+    item "32% used"
+    section "MCP"
+    item "Figma" value "Connected" dot-green
+    item "GitHub" value "Connected" dot-green

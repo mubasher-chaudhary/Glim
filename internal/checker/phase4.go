@@ -188,6 +188,23 @@ func (c *checker) run() (*presetState, bool, error) {
 func (c *checker) collectDeclarations() error {
 	// use lines belong at the top of their own file, so what
 	// counts as "something else came first" is tracked per file.
+	// Component declarations first, wherever they sit, so a
+	// use sidebar line resolves against its copied source even
+	// when the declaration file joins after the entry file.
+	for _, stmt := range c.program.Statements {
+		decl, ok := stmt.(*parser.ComponentDeclStatement)
+		if !ok {
+			continue
+		}
+		c.setFile(stmt)
+		if _, exists := c.componentDecls[decl.Kind]; exists {
+			return c.errorAt(decl.Line, decl.Column,
+				"There are two component "+decl.Kind+" declarations, so a "+decl.Kind+" would not know which defaults to use.",
+				"Keep one component "+decl.Kind+" declaration — the copied source in components/"+decl.Kind+".trx, or a numbered preset like components/"+decl.Kind+"-01.trx, not both. The first is in "+c.declFiles["component:"+decl.Kind]+".")
+		}
+		c.declFiles["component:"+decl.Kind] = c.file
+		c.componentDecls[decl.Kind] = decl
+	}
 	seenOther := map[string]bool{}
 	for _, stmt := range c.program.Statements {
 		c.setFile(stmt)
@@ -196,6 +213,8 @@ func (c *checker) collectDeclarations() error {
 			if err := c.checkUse(st, seenOther[c.file]); err != nil {
 				return err
 			}
+		case *parser.ComponentDeclStatement:
+			seenOther[c.file] = true
 		case *parser.GroupDecl:
 			seenOther[c.file] = true
 			if !isCapitalName(st.Name) {
@@ -285,8 +304,35 @@ func (c *checker) collectTaskName(st *parser.TaskDecl) error {
 	return nil
 }
 
+// componentUseBase reports whether a use name is a copy-in
+// component (sidebar) or a numbered preset (sidebar-01), and
+// returns its base kind.
+func componentUseBase(name string) (string, bool) {
+	for _, kind := range []string{"sidebar", "prompt", "message", "card", "statusbar"} {
+		if name == kind {
+			return kind, true
+		}
+		if len(name) > len(kind)+1 && name[:len(kind)+1] == kind+"-" {
+			rest := name[len(kind)+1:]
+			digits := len(rest) > 0
+			for _, r := range rest {
+				if r < '0' || r > '9' {
+					digits = false
+				}
+			}
+			if digits {
+				return kind, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 	known := c.libs[st.Module]
+	if _, isDecl := c.componentDecls[st.Module]; isDecl {
+		known = true
+	}
 	for _, module := range knownModules {
 		if st.Module == module {
 			known = true
@@ -296,6 +342,13 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 		return c.errorAt(st.Line, st.Column,
 			"web is an Official Tricks library, but it is not installed in this project.",
 			"Install it with: tiki install web — then use web and the routes work exactly as written.")
+	}
+	if !known {
+		if base, isComponent := componentUseBase(st.Module); isComponent {
+			return c.errorAt(st.Line, st.Column,
+				"use "+st.Module+" loads the copied "+base+" component from components/"+st.Module+".trx, but that file is not in this project yet.",
+				"Copy it in with: tiki add @tui/"+st.Module+" — then use "+st.Module+" and edit components/"+st.Module+".trx to make it yours.")
+		}
 	}
 	if !known && st.Module == "tui" {
 		return c.errorAt(st.Line, st.Column,

@@ -70,6 +70,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "..\dist\tricks.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\tricks.exe"; DestDir: "{app}"; DestName: "tiki.exe"; Flags: ignoreversion
 Source: "..\libs\*"; DestDir: "{app}\libs"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\components\*"; DestDir: "{app}\components"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\examples\hello.trx"; DestDir: "{app}\examples"; Flags: ignoreversion
 Source: "..\assets\tricks.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\icon-dark.png"; DestDir: "{app}"; Flags: ignoreversion

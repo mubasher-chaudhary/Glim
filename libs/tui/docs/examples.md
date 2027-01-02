@@ -13,6 +13,11 @@ tiki install tui
   choose, d deletes the selected item, q quits.
 - `examples/tui-dashboard` — boxes in a row, progress,
   spinner, table, confirm.
+- `examples/tui-sidebar` — exact borderless-card sidebar.
+- `examples/tui-form` — form fields, textarea, toast.
+- `examples/tui-tabs` — tabs, choose, checkboxes, log, modal.
+- `examples/tui-chat` — OpenCode-style chat app: chat, prompt
+  with meta line, sidebar with sections/items, statusbar.
 
 Run one with:
 

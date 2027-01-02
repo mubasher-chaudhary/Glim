@@ -108,8 +108,106 @@
           "version": "1.3.23",
           "ref": "main",
           "checksum": "dd76704dc774197b844575c184162d81eb78c76243ce221ff9768a55ca5c3dd5"
+        },
+        {
+          "version": "1.3.33",
+          "ref": "main",
+          "checksum": "82430b10aa5179448f7d45a37ae90bfa9c21484c7e16db9a7cf03385ea250daa"
         }
       ]
+    }
+  ],
+  "components": [
+    {
+      "name": "sidebar",
+      "description": "Side panel with sections, items, values and status dots.",
+      "version": "1.3.33",
+      "checksum": "de72fe5d90ec9248606029fccfbfc2b0188552ac3c3c701827e6cb2e63c80e69",
+      "path": "components/sidebar.trx"
+    },
+    {
+      "name": "sidebar-01",
+      "description": "Right info panel: greeting, context and connection status.",
+      "version": "1.3.33",
+      "checksum": "c95c41e5da970f2198c00f005247734a1e80ac52761a107efd76b17e96d864ca",
+      "path": "components/sidebar-01.trx"
+    },
+    {
+      "name": "sidebar-02",
+      "description": "Left navigation sidebar with menu items.",
+      "version": "1.3.33",
+      "checksum": "9da9a56e1d6ff3a5e4a7008b47d56c028677634a474b87548f6984025f58ddda",
+      "path": "components/sidebar-02.trx"
+    },
+    {
+      "name": "prompt",
+      "description": "Chat prompt with accent bar, placeholder and meta line.",
+      "version": "1.3.33",
+      "checksum": "e63ef422531ec939da983380104730a3f0cc793d8848b667c3fad3b988ef4726",
+      "path": "components/prompt.trx"
+    },
+    {
+      "name": "prompt-01",
+      "description": "Chat prompt preset with model meta line.",
+      "version": "1.3.33",
+      "checksum": "fbab757bfb652f0177fbe343097c2b3cb16f93ebbddadcb5150d5a15cb0851dd",
+      "path": "components/prompt-01.trx"
+    },
+    {
+      "name": "prompt-02",
+      "description": "Search prompt preset with a short meta line.",
+      "version": "1.3.33",
+      "checksum": "d75985265a84dd2bc862157eb952ff56880b793efb44b64c136449f3abb8a0ba",
+      "path": "components/prompt-02.trx"
+    },
+    {
+      "name": "message",
+      "description": "One chat message: variant-user accent block or variant-ai plain.",
+      "version": "1.3.33",
+      "checksum": "d4533286c69a607f2c8be6a45c32a054e0f6ab82497c4fce912d3b7057387308",
+      "path": "components/message.trx"
+    },
+    {
+      "name": "message-01",
+      "description": "User message preset with accent bar and padding.",
+      "version": "1.3.33",
+      "checksum": "78f4f4b1b089bef3680e0f44eba209be608e5186f9a893f7a7e0a8896728f139",
+      "path": "components/message-01.trx"
+    },
+    {
+      "name": "card",
+      "description": "Titled panel with content and footer, dark/light/minimal.",
+      "version": "1.3.33",
+      "checksum": "f6bec93e42cb09b38cc2bb4991981867875342c1d9631eba5ea062b0369550e8",
+      "path": "components/card.trx"
+    },
+    {
+      "name": "card-01",
+      "description": "Stat card preset: label, big value, footer note.",
+      "version": "1.3.33",
+      "checksum": "4e5a2de3c48347216e18f61d84afe0635a1d5e8395005a3c36bcf1b316325e02",
+      "path": "components/card-01.trx"
+    },
+    {
+      "name": "card-02",
+      "description": "Info card preset with light variant.",
+      "version": "1.3.33",
+      "checksum": "0b60d11e8bc0728240b0ce28fe039c840f7857af66ea7da7c6a93b7142375a9c",
+      "path": "components/card-02.trx"
+    },
+    {
+      "name": "statusbar",
+      "description": "Bottom bar with left and right text.",
+      "version": "1.3.33",
+      "checksum": "159f9cb6ab3c174ee8e1821befb78e4687c8dca6f82ff9cfa7be239c8cd492df",
+      "path": "components/statusbar.trx"
+    },
+    {
+      "name": "statusbar-01",
+      "description": "Statusbar preset with path and command hints.",
+      "version": "1.3.33",
+      "checksum": "bde874ae6e2399f699dd8635daa7c197614961d8cc92d680b8ec45a13c95b9c7",
+      "path": "components/statusbar-01.trx"
     }
   ]
 }

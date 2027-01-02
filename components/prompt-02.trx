@@ -1,0 +1,13 @@
+-- prompt-02 — search prompt preset. This file is yours:
+-- edit the prop defaults, placeholder and meta line freely.
+-- Copy in with: tiki add @tui/prompt-02, then: use prompt-02
+use tui
+
+component prompt
+    prop accent-[#22c55e]
+    prop bg-[#171717]
+    prop px-3
+    prop py-1
+    prop h-4
+    placeholder "Search..."
+    meta "Search · esc clears"

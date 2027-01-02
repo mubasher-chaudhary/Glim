@@ -1,0 +1,13 @@
+-- prompt-01 — chat prompt preset. This file is yours: edit
+-- the prop defaults, placeholder and meta line freely.
+-- Copy in with: tiki add @tui/prompt-01, then: use prompt-01
+use tui
+
+component prompt
+    prop accent-[#5c8aff]
+    prop bg-[#171717]
+    prop px-3
+    prop py-1
+    prop h-5
+    placeholder "Ask anything..."
+    meta "Build · tricks-1 · ~/todo-tui"

@@ -716,7 +716,15 @@ func (p *parser) parseUse() (Statement, error) {
 			"Write it like: use files, at the top of the file.")
 	}
 	p.advance()
-	stmt := &UseStatement{Module: module.Literal, Line: start.Line, Column: start.Column}
+	name := module.Literal
+	// A copied component may carry a numbered preset name:
+	// use sidebar-01 loads components/sidebar-01.trx.
+	for p.current().Type == lexer.Minus &&
+		(p.peekAt(1).Type == lexer.Ident || p.peekAt(1).Type == lexer.Int) {
+		p.advance() // -
+		name += "-" + p.advance().Literal
+	}
+	stmt := &UseStatement{Module: name, Line: start.Line, Column: start.Column}
 	if p.current().Type == lexer.String {
 		path := p.advance()
 		if len(path.Parts) != 1 || path.Parts[0].Tokens != nil {

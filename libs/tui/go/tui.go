@@ -471,6 +471,8 @@ func wantsFullHeight(c Component) bool {
 		}
 	case *styledComp:
 		return wantsFullHeight(v.child)
+	case *propsComp:
+		return wantsFullHeight(v.child)
 	case *alignedComp:
 		return wantsFullHeight(v.child)
 	case *formComp:
@@ -479,6 +481,8 @@ func wantsFullHeight(c Component) bool {
 				return true
 			}
 		}
+	case *ChatComponent:
+		return true // chat fills the height left by prompt/statusbar
 	case *TabsComponent:
 		if t := v.activeTab(); t != nil {
 			for _, ch := range t.children {
@@ -750,10 +754,24 @@ func panelBgCodes(c Component) string {
 	switch v := c.(type) {
 	case *sizedComp:
 		return panelBgCodes(v.child)
+	case *propsComp:
+		if v.opts.BG != "" || v.opts.Variant != "" {
+			return variantBG(&renderCtx{}, v.opts.Variant, v.opts.BG)
+		}
+		return panelBgCodes(v.child)
+	case *cardComp:
+		return panelVariantBG(&renderCtx{}, v.opts.Variant, v.opts.BG)
+	case *messageComp:
+		if v.opts.Variant == "user" {
+			return panelVariantBG(&renderCtx{}, "", v.opts.BG)
+		}
+		return ""
 	case *boxComp:
 		if v.noBorder {
 			return bgCode(v.bg)
 		}
+	case *sidebarComp:
+		return panelBG(&renderCtx{}, v.bg)
 	}
 	return ""
 }
@@ -863,10 +881,16 @@ type boxComp struct {
 	children []Component
 	// BoxWith options. Box/BoxStyled use padX 1, padY 0 (the
 	// classic "│ content │" card); BoxNoBorder uses 0/0.
-	padX, padY int
-	margin     int
-	align      string // ""|left|center|right, aligns child lines
-	borderKind string // ""|normal|rounded|double|thick
+	padX, padY       int
+	margin           int
+	marginX, marginY int
+	hasMarginXY      bool
+	align            string // ""|left|center|right, aligns child lines
+	borderKind       string // ""|normal|rounded|double|thick
+	variant          string // dark|light|minimal utility variant
+	fg               string // text-<colour> for title/border
+	borderColor      string
+	bold, dim        bool
 }
 
 // BoxOptions carries the optional box settings for BoxWith.
@@ -888,6 +912,18 @@ type BoxOptions struct {
 	Style    string
 	BG       string
 	NoBorder bool
+	// Utility props: PadX/PadY (px-/py-, HasPad* named),
+	// MarginX/MarginY (mx-/my-), Variant dark|light|minimal,
+	// FG text-<colour>, BorderColor border-<colour>,
+	// Bold/Dim title style.
+	PadX, PadY       int
+	HasPadX, HasPadY bool
+	MarginX, MarginY int
+	HasMarginXY      bool
+	Variant          string
+	FG               string
+	BorderColor      string
+	Bold, Dim        bool
 }
 
 func Box(title string, children ...Component) Component {
@@ -913,12 +949,35 @@ func BoxNoBorder(bg string, children ...Component) Component {
 // border style, colours). See BoxOptions.
 func BoxWith(title string, opts BoxOptions, children ...Component) Component {
 	pad := max(0, opts.Padding)
+	padX, padY := pad, pad
+	if opts.HasPadX {
+		padX = max(0, opts.PadX)
+	}
+	if opts.HasPadY {
+		padY = max(0, opts.PadY)
+	}
+	borderKind := strings.ToLower(opts.Border)
+	noBorder := opts.NoBorder
+	if opts.Variant == "minimal" && borderKind == "" {
+		noBorder = true
+	}
 	return &boxComp{
 		title: title, style: opts.Style, bg: opts.BG,
-		noBorder: opts.NoBorder, children: children,
-		padX: pad, padY: pad, margin: max(0, opts.Margin),
-		align: strings.ToLower(opts.Align), borderKind: strings.ToLower(opts.Border),
+		noBorder: noBorder, children: children,
+		padX: padX, padY: padY, margin: max(0, opts.Margin),
+		marginX: max(0, opts.MarginX), marginY: max(0, opts.MarginY),
+		hasMarginXY: opts.HasMarginXY,
+		align:       strings.ToLower(opts.Align), borderKind: borderKind,
+		variant: strings.ToLower(opts.Variant), fg: opts.FG,
+		borderColor: opts.BorderColor, bold: opts.Bold, dim: opts.Dim,
 	}
+}
+
+func (c *boxComp) marginXY() (int, int) {
+	if c.hasMarginXY {
+		return c.marginX, c.marginY
+	}
+	return c.margin, c.margin
 }
 
 // borderChars returns the Lip Gloss border set for a kind:
@@ -940,7 +999,8 @@ func borderChars(kind string) (tl, top, tr, side, bl, bottom, br string) {
 }
 
 func (c *boxComp) chromeW() int { // horizontal space not available to children
-	w := 2*c.padX + 2*c.margin
+	marginX, _ := c.marginXY()
+	w := 2*c.padX + 2*marginX
 	if !c.noBorder {
 		w += 2
 	}
@@ -948,7 +1008,8 @@ func (c *boxComp) chromeW() int { // horizontal space not available to children
 }
 
 func (c *boxComp) chromeH() int {
-	h := 2*c.padY + 2*c.margin
+	_, marginY := c.marginXY()
+	h := 2*c.padY + 2*marginY
 	if !c.noBorder {
 		h += 2
 	}
@@ -965,23 +1026,25 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 		return nil
 	}
 	// Margin: blank space outside the box, inside its slot.
-	if c.margin > 0 {
+	if marginX, marginY := c.marginXY(); marginX > 0 || marginY > 0 {
 		inner := *c
 		inner.margin = 0
+		inner.hasMarginXY = true
+		inner.marginX, inner.marginY = 0, 0
 		innerH := height
 		if height > 0 {
-			innerH = max(0, height-2*c.margin)
+			innerH = max(0, height-2*marginY)
 		}
-		body := inner.render(ctx.at(c.margin, c.margin), max(0, width-2*c.margin), innerH)
-		prefix := strings.Repeat(" ", c.margin)
-		lines := make([]string, 0, len(body)+2*c.margin)
-		for i := 0; i < c.margin; i++ {
+		body := inner.render(ctx.at(marginX, marginY), max(0, width-2*marginX), innerH)
+		prefix := strings.Repeat(" ", marginX)
+		lines := make([]string, 0, len(body)+2*marginY)
+		for i := 0; i < marginY; i++ {
 			lines = append(lines, "")
 		}
 		for _, l := range body {
 			lines = append(lines, prefix+l)
 		}
-		for i := 0; i < c.margin; i++ {
+		for i := 0; i < marginY; i++ {
 			lines = append(lines, "")
 		}
 		return limitLines(lines, height)
@@ -1010,6 +1073,13 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 	// Explicit in colour wins; otherwise a focused child
 	// accents the border (the focus ring), else theme border.
 	borderCodes := styleCodes(c.style)
+	if borderCodes == "" && (c.borderColor != "" || c.fg != "" || c.bold || c.dim || c.variant == "light") {
+		colour := c.borderColor
+		if colour == "" {
+			colour = c.fg
+		}
+		borderCodes = variantFG(ctx, c.variant, colour, c.bold, c.dim)
+	}
 	if borderCodes == "" && ctx != nil && ctx.app != nil && containsFocused(ctx.app, c.children) {
 		borderCodes = ctx.accentCodes()
 	}
@@ -1024,7 +1094,7 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 	}
 	top += strings.Repeat(topCh, max(0, width-visWidth(top)-1)) + tr
 	lines := []string{border(truncateVis(top, width))}
-	bgCodes := bgCode(c.bg)
+	bgCodes := variantBG(ctx, c.variant, c.bg)
 	pad := strings.Repeat(" ", c.padX)
 	interiorLine := func(content string) string {
 		interior := pad + alignLine(content, innerW, c.align) + pad
@@ -1087,7 +1157,7 @@ func (c *boxComp) renderNoBorder(ctx *renderCtx, width, height int) []string {
 			body = append(body, "")
 		}
 	}
-	bgCodes := bgCode(c.bg)
+	bgCodes := variantBG(ctx, c.variant, c.bg)
 	pad := strings.Repeat(" ", c.padX)
 	var lines []string
 	add := func(content string) {
@@ -1115,7 +1185,7 @@ func isInteractive(c Component) bool {
 	switch c.(type) {
 	case *ListComponent, *InputComponent, *ConfirmComponent, *TableComponent,
 		*ChooseComponent, *CheckboxComponent, *TextareaComponent,
-		*TabsComponent, *LogComponent:
+		*TabsComponent, *LogComponent, *PromptComponent, *ChatComponent:
 		return true
 	}
 	return false
@@ -1158,6 +1228,12 @@ func findOpenModal(children []Component) *modalComp {
 				}
 			}
 		case *styledComp:
+			if v.child != nil {
+				if m := findOpenModal([]Component{v.child}); m != nil {
+					return m
+				}
+			}
+		case *propsComp:
 			if v.child != nil {
 				if m := findOpenModal([]Component{v.child}); m != nil {
 					return m
@@ -1221,6 +1297,10 @@ func flattenPlain(children []Component, out *[]Component) {
 				flattenPlain(v.children, out)
 			}
 		case *styledComp:
+			if v.child != nil {
+				flattenPlain([]Component{v.child}, out)
+			}
+		case *propsComp:
 			if v.child != nil {
 				flattenPlain([]Component{v.child}, out)
 			}
@@ -1304,6 +1384,12 @@ func findFormOf(children []Component, comp Component) *formComp {
 					return f
 				}
 			}
+		case *propsComp:
+			if v.child != nil {
+				if f := findFormOf([]Component{v.child}, comp); f != nil {
+					return f
+				}
+			}
 		case *sizedComp:
 			if v.child != nil {
 				if f := findFormOf([]Component{v.child}, comp); f != nil {
@@ -1358,6 +1444,12 @@ func findToast(children []Component) *toastComp {
 				return t
 			}
 		case *styledComp:
+			if v.child != nil {
+				if t := findToast([]Component{v.child}); t != nil {
+					return t
+				}
+			}
+		case *propsComp:
 			if v.child != nil {
 				if t := findToast([]Component{v.child}); t != nil {
 					return t
@@ -1562,7 +1654,8 @@ func (l *ListComponent) clearFilter() {
 }
 
 // InputComponent is a single-line text field bound to *value, kept in sync
-// on every keystroke.
+// on every keystroke. The prompt text is a dim placeholder shown
+// only while the field is empty; typed text replaces it.
 type InputComponent struct {
 	prompt string
 	value  *string
@@ -1603,19 +1696,27 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 	if focused {
 		marker = "> "
 	}
-	prompt := marker
-	if in.prompt != "" {
-		prompt += in.prompt + ": "
+	ctx.record(in, width, 1, 0, 0)
+	if v == "" {
+		// The prompt text is a placeholder: dim while the
+		// field is empty, gone as soon as text is typed
+		// (tui 1.3.28; before, it was a "label: " prefix
+		// that stayed beside the typed text).
+		line := marker
+		if focused {
+			line = ctx.accent(marker) + applySGR("█", ctx.inputCodes())
+		}
+		line += ctx.dim(truncateVis(in.prompt, max(0, width-visWidth(line))))
+		return []string{truncateVis(line, width)}
 	}
 	runes := []rune(v)
 	display := v
 	if focused {
 		display = string(runes[:in.cursor]) + "█" + string(runes[in.cursor:])
 	}
-	avail := width - visWidth(prompt)
-	ctx.record(in, width, 1, 0, 0)
+	avail := width - visWidth(marker)
 	if avail < 1 {
-		return []string{truncateVis(prompt+display, width)}
+		return []string{truncateVis(marker+display, width)}
 	}
 	// Horizontal window keeping the cursor visible.
 	dr := []rune(display)
@@ -1633,9 +1734,9 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 	// it), never dim, focused or not. Plain theme: unstyled.
 	styled := applySGR(display, ctx.inputCodes())
 	if focused {
-		return []string{ctx.accent(prompt) + styled}
+		return []string{ctx.accent(marker) + styled}
 	}
-	return []string{prompt + styled}
+	return []string{marker + styled}
 }
 
 func (in *InputComponent) insert(s string) {
@@ -2333,7 +2434,7 @@ func (a *App) interactives() []Component {
 func firstTyping(flat []Component) int {
 	for i, c := range flat {
 		switch c.(type) {
-		case *InputComponent, *TextareaComponent:
+		case *InputComponent, *TextareaComponent, *PromptComponent:
 			return i
 		}
 	}
@@ -2420,7 +2521,7 @@ func normalizeKey(key string) string {
 // typed as text right now (input, textarea, list filter).
 func typingFocused(focused Component) bool {
 	switch f := focused.(type) {
-	case *InputComponent, *TextareaComponent:
+	case *InputComponent, *TextareaComponent, *PromptComponent:
 		return true
 	case *ListComponent:
 		return f.filtering
@@ -2639,6 +2740,21 @@ func (a *App) HandleKey(key string) bool {
 			case "end", "G":
 				f.scrollToBottom()
 			}
+		case *ChatComponent:
+			switch key {
+			case "up", "k":
+				f.scrollBy(-1, f.win)
+			case "down", "j":
+				f.scrollBy(1, f.win)
+			case "pgup":
+				f.scrollBy(-10, f.win)
+			case "pgdown":
+				f.scrollBy(10, f.win)
+			case "home", "g":
+				f.scrollToTop()
+			case "end", "G":
+				f.scrollToBottom()
+			}
 		case *TextareaComponent:
 			switch key {
 			case "backspace":
@@ -2675,6 +2791,52 @@ func (a *App) HandleKey(key string) bool {
 				f.set("")
 			case "enter":
 				f.insert("\n") // newline, never submit
+			case "space":
+				f.insert(" ")
+			default:
+				if isPrintable(key) {
+					f.insert(key)
+				}
+			}
+		case *PromptComponent:
+			switch key {
+			case "backspace":
+				v := []rune(f.sync())
+				if f.cursor > 0 {
+					f.cursor--
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "delete":
+				v := []rune(f.sync())
+				if f.cursor < len(v) {
+					f.set(string(append(v[:f.cursor], v[f.cursor+1:]...)))
+				}
+			case "left":
+				f.cursor = max(0, f.cursor-1)
+			case "right":
+				f.cursor = min(utf8.RuneCountInString(f.sync()), f.cursor+1)
+			case "up":
+				f.moveVertical(-1)
+			case "down":
+				f.moveVertical(1)
+			case "home", "ctrl+a":
+				v := []rune(f.sync())
+				for f.cursor > 0 && v[f.cursor-1] != '\n' {
+					f.cursor--
+				}
+			case "end", "ctrl+e":
+				v := []rune(f.sync())
+				for f.cursor < len(v) && v[f.cursor] != '\n' {
+					f.cursor++
+				}
+			case "ctrl+u":
+				f.cursor = 0
+				f.set("")
+			case "shift+enter", "alt+enter":
+				f.insert("\n") // newline, never submit
+			case "enter":
+				val := f.sync()
+				submitCb = func() { a.fireOnSubmit(val) }
 			case "space":
 				f.insert(" ")
 			default:
@@ -2841,6 +3003,8 @@ func (a *App) HandleMouse(x, y int, button string, wheel int) bool {
 			c.move(wheel)
 		case *LogComponent:
 			c.scrollBy(wheel, c.win)
+		case *ChatComponent:
+			c.scrollBy(wheel, c.win)
 		}
 		return true
 	}
@@ -2896,7 +3060,7 @@ func (a *App) HandleMouse(x, y int, button string, wheel int) bool {
 func scrollable(c Component) bool {
 	switch c.(type) {
 	case *ListComponent, *TableComponent, *ChooseComponent,
-		*CheckboxComponent, *LogComponent:
+		*CheckboxComponent, *LogComponent, *ChatComponent:
 		return true
 	}
 	return false
@@ -2985,6 +3149,25 @@ func (a *App) fireOnSubmit(value string) {
 // centered over a dimmed background; a toast draws at the
 // bottom-right. Rendering records interactive rects for
 // HandleMouse and may clear an expired toast message.
+// isPinned reports whether a top-level component pins to the
+// bottom row: footer, status and statusbar, possibly wrapped
+// in utility props or a size.
+func isPinned(c Component) bool {
+	switch v := c.(type) {
+	case *footerComp, *statusBarComp, *statusbarComp:
+		return true
+	case *propsComp:
+		return isPinned(v.child)
+	case *sizedComp:
+		return isPinned(v.child)
+	case *styledComp:
+		return isPinned(v.child)
+	case *alignedComp:
+		return isPinned(v.child)
+	}
+	return false
+}
+
 func (a *App) Render(width, height int) string {
 	if width <= 0 {
 		width = 80
@@ -2998,10 +3181,9 @@ func (a *App) Render(width, height int) string {
 
 	var body, pinned []Component
 	for _, c := range a.components {
-		switch c.(type) {
-		case *footerComp, *statusBarComp:
+		if isPinned(c) {
 			pinned = append(pinned, c)
-		default:
+		} else {
 			body = append(body, c)
 		}
 	}
@@ -3059,6 +3241,7 @@ func (a *App) Render(width, height int) string {
 			"up/down, j/k      move selection",
 			"left/right, h/l   switch tab / confirm",
 			"enter             select / submit",
+			"shift+enter       new line in prompt",
 			"space             toggle checkbox / pick",
 			"/                 filter list",
 			"s                 sort table",

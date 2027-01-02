@@ -1,0 +1,11 @@
+-- message — copy-in component. This file is yours: edit
+-- the prop defaults; variant-user is the dark accent block,
+-- variant-ai is plain padded text.
+-- Copy in with: tiki add @tui/message
+use tui
+
+component message
+    prop variant-user
+    prop accent-[#5c8aff]
+    prop px-2
+    prop py-1

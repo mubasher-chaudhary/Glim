@@ -44,6 +44,10 @@ func (g *generator) useTUI() {
 // for statements the other phases own.
 func (g *generator) tuiStatement(b *strings.Builder, stmt parser.Statement, level int) (bool, error) {
 	switch s := stmt.(type) {
+	case *parser.ComponentDeclStatement:
+		// A copied component declaration only carries default
+		// props and content for its usages.
+		return true, nil
 	case *parser.ScreenStatement:
 		return true, g.screenStatement(b, s, level)
 	case *parser.HandlerStatement:
@@ -128,6 +132,173 @@ func styledAligned(code string, c *parser.ComponentStatement) string {
 	return code
 }
 
+// declFor returns the copied declaration for a component kind.
+func (g *generator) declFor(kind string) *parser.ComponentDeclStatement {
+	if g.componentDecls == nil {
+		return nil
+	}
+	return g.componentDecls[kind]
+}
+
+// declChildren is the default content for sidebar/card: the
+// usage's own children when it writes any, else the copied
+// declaration's. Writing your own sections replaces the
+// preset's; edit the copied file to change the preset.
+func (g *generator) declChildren(c *parser.ComponentStatement) []*parser.ComponentStatement {
+	if len(c.Children) > 0 {
+		return c.Children
+	}
+	if decl := g.declFor(c.Kind); decl != nil {
+		return decl.Children
+	}
+	return nil
+}
+
+// resolved reports whether utility props or a copied
+// declaration resolved this component's style fields, so
+// codegen passes the full options instead of the old shape.
+func (g *generator) resolved(c *parser.ComponentStatement) bool {
+	return c.Utility || g.declFor(c.Kind) != nil
+}
+
+// styleOpts renders the shared utility option fields.
+func styleOpts(c *parser.ComponentStatement) string {
+	out := ""
+	if c.HasPadX {
+		out += fmt.Sprintf(", PadX: %d, HasPadX: true", c.PadX)
+	}
+	if c.HasPadY {
+		out += fmt.Sprintf(", PadY: %d, HasPadY: true", c.PadY)
+	}
+	if c.TextColor != "" {
+		out += fmt.Sprintf(", FG: %q", c.TextColor)
+	}
+	if c.Variant != "" {
+		out += fmt.Sprintf(", Variant: %q", c.Variant)
+	}
+	if c.Border != "" {
+		out += fmt.Sprintf(", Border: %q", c.Border)
+	}
+	if c.BorderColor != "" {
+		out += fmt.Sprintf(", BorderColor: %q", c.BorderColor)
+	}
+	if c.Bold {
+		out += ", Bold: true"
+	}
+	if c.Dim {
+		out += ", Dim: true"
+	}
+	return out
+}
+
+// messageStyleOpts is styleOpts without Variant (the message
+// variant is named separately in MessageOptions).
+func messageStyleOpts(c *parser.ComponentStatement) string {
+	saved := c.Variant
+	c.Variant = ""
+	out := styleOpts(c)
+	c.Variant = saved
+	return out
+}
+
+// wrapUtility applies the margin wrapper and the w-/h- size
+// around a component whose padding/colours are handled
+// inside it (sidebar, prompt, message, card, statusbar,
+// chat). The size is outermost so a row allocates the whole
+// slot, margin included.
+func (g *generator) wrapUtility(code string, c *parser.ComponentStatement) string {
+	if c.HasMarginX || c.HasMarginY {
+		code = fmt.Sprintf("tui.Props(%s, tui.PropOptions{MarginX: %d, MarginY: %d})", code, c.MarginX, c.MarginY)
+	}
+	return g.wrapSize(code, c)
+}
+
+// wrapSize applies w-<pct>/w-full/h-<lines>/h-full. The
+// prompt's h- is its minimum height, handled inside, so it
+// never sizes here.
+func (g *generator) wrapSize(code string, c *parser.ComponentStatement) string {
+	width := c.Width
+	if c.WidthFull {
+		width = 100
+	}
+	if c.Kind == "prompt" {
+		if width > 0 {
+			return fmt.Sprintf("tui.Sized(%s, %d, 0)", code, width)
+		}
+		return code
+	}
+	if c.HeightFull {
+		return fmt.Sprintf("tui.SizedFull(%s, %d)", code, width)
+	}
+	if width > 0 || c.Height > 0 {
+		return fmt.Sprintf("tui.Sized(%s, %d, %d)", code, width, c.Height)
+	}
+	return code
+}
+
+// wrapBadge wraps a badge's remaining utility props
+// (padding, margin, align, border, size); its colours and
+// bold/dim already went into the badge style words.
+func (g *generator) wrapBadge(code string, c *parser.ComponentStatement) string {
+	if !c.Utility {
+		return code
+	}
+	savedBG, savedFG, savedBold, savedDim := c.Background, c.TextColor, c.Bold, c.Dim
+	c.Background, c.TextColor, c.Bold, c.Dim = "", "", false, false
+	out := g.wrapGenericProps(code, c)
+	c.Background, c.TextColor, c.Bold, c.Dim = savedBG, savedFG, savedBold, savedDim
+	return out
+}
+
+// wrapGenericProps styles a component without internal
+// utility options (title, text, row, list, ...) through the
+// runtime Props wrapper, then sizes it. Old-tail components
+// pass through untouched.
+func (g *generator) wrapGenericProps(code string, c *parser.ComponentStatement) string {
+	if !g.resolved(c) {
+		return code
+	}
+	opts := "tui.PropOptions{"
+	if c.HasPadX {
+		opts += fmt.Sprintf("PadX: %d, HasPadX: true, ", c.PadX)
+	}
+	if c.HasPadY {
+		opts += fmt.Sprintf("PadY: %d, HasPadY: true, ", c.PadY)
+	}
+	if c.HasMarginX {
+		opts += fmt.Sprintf("MarginX: %d, ", c.MarginX)
+	}
+	if c.HasMarginY {
+		opts += fmt.Sprintf("MarginY: %d, ", c.MarginY)
+	}
+	if c.Background != "" {
+		opts += fmt.Sprintf("BG: %q, ", c.Background)
+	}
+	if c.TextColor != "" {
+		opts += fmt.Sprintf("FG: %q, ", c.TextColor)
+	}
+	if c.Bold {
+		opts += "Bold: true, "
+	}
+	if c.Dim {
+		opts += "Dim: true, "
+	}
+	if c.Align != "" {
+		opts += fmt.Sprintf("Align: %q, ", c.Align)
+	}
+	if c.Border != "" {
+		opts += fmt.Sprintf("Border: %q, ", c.Border)
+	}
+	if c.BorderColor != "" {
+		opts += fmt.Sprintf("BorderColor: %q, ", c.BorderColor)
+	}
+	if c.Variant != "" {
+		opts += fmt.Sprintf("Variant: %q, ", c.Variant)
+	}
+	opts += "}"
+	return g.wrapSize(fmt.Sprintf("tui.Props(%s, %s)", code, opts), c)
+}
+
 // componentCode generates one component value, plus any prelude
 // lines its expressions need before the app.Add line. Getter
 // components (live text, badge, list, choose, checkboxes, log,
@@ -149,43 +320,64 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			if err != nil {
 				return "", nil, err
 			}
-			return styledAligned(fmt.Sprintf("%s(%s)", plain, value.code), c), value.prelude, nil
+			return g.wrapGenericProps(styledAligned(fmt.Sprintf("%s(%s)", plain, value.code), c), c), value.prelude, nil
 		}
 		getter, err := g.getterCode(c, c.Value, "string", "")
 		if err != nil {
 			return "", nil, err
 		}
-		return styledAligned(fmt.Sprintf("%s(%s)", live, getter), c), nil, nil
+		return g.wrapGenericProps(styledAligned(fmt.Sprintf("%s(%s)", live, getter), c), c), nil, nil
 	case "spinner":
 		value, err := g.compileExpr(c.Value)
 		if err != nil {
 			return "", nil, err
 		}
-		return styledAligned(fmt.Sprintf("tui.Spinner(%s)", value.code), c), value.prelude, nil
+		return g.wrapGenericProps(styledAligned(fmt.Sprintf("tui.Spinner(%s)", value.code), c), c), value.prelude, nil
 	case "badge":
 		style := strings.Join(c.Style, " ")
+		if c.Utility {
+			// bg-<colour> is the pill colour; text-<colour>
+			// and --bold/--dim style it too.
+			words := []string{}
+			if c.Background != "" {
+				words = append(words, c.Background)
+			} else if c.TextColor != "" {
+				words = append(words, c.TextColor)
+			}
+			if c.Bold {
+				words = append(words, "bold")
+			}
+			if c.Dim {
+				words = append(words, "dim")
+			}
+			style = strings.Join(words, " ")
+		}
 		if plainTextValue(c.Value) {
 			value, err := g.compileExpr(c.Value)
 			if err != nil {
 				return "", nil, err
 			}
 			code := fmt.Sprintf("tui.Badge(%s, %q)", value.code, style)
-			if c.Align != "" {
+			if c.Align != "" && !c.Utility {
 				code = fmt.Sprintf("tui.Aligned(%s, %q)", code, c.Align)
 			}
-			return code, value.prelude, nil
+			return g.wrapBadge(code, c), value.prelude, nil
 		}
 		getter, err := g.getterCode(c, c.Value, "string", "")
 		if err != nil {
 			return "", nil, err
 		}
 		code := fmt.Sprintf("tui.BadgeFn(%s, %q)", getter, style)
-		if c.Align != "" {
+		if c.Align != "" && !c.Utility {
 			code = fmt.Sprintf("tui.Aligned(%s, %q)", code, c.Align)
 		}
-		return code, nil, nil
+		return g.wrapBadge(code, c), nil, nil
 	case "divider":
-		return fmt.Sprintf("tui.Divider(%q)", strings.Join(c.Style, " ")), nil, nil
+		style := strings.Join(c.Style, " ")
+		if c.Utility && c.TextColor != "" {
+			style = c.TextColor
+		}
+		return g.wrapGenericProps(fmt.Sprintf("tui.Divider(%q)", style), c), nil, nil
 	case "spacer":
 		lines := 1
 		if c.Value != nil {
@@ -207,6 +399,46 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		var code string
+		if g.resolved(c) {
+			opts := []string{}
+			if c.HasPadX {
+				opts = append(opts, fmt.Sprintf("PadX: %d, HasPadX: true", c.PadX))
+			}
+			if c.HasPadY {
+				opts = append(opts, fmt.Sprintf("PadY: %d, HasPadY: true", c.PadY))
+			}
+			if c.HasMarginX || c.HasMarginY {
+				opts = append(opts, fmt.Sprintf("MarginX: %d, MarginY: %d, HasMarginXY: true", c.MarginX, c.MarginY))
+			}
+			if c.Align != "" {
+				opts = append(opts, fmt.Sprintf("Align: %q", c.Align))
+			}
+			if c.Border != "" {
+				opts = append(opts, fmt.Sprintf("Border: %q", c.Border))
+			}
+			if c.BorderColor != "" {
+				opts = append(opts, fmt.Sprintf("BorderColor: %q", c.BorderColor))
+			}
+			if c.Background != "" {
+				opts = append(opts, fmt.Sprintf("BG: %q", c.Background))
+			}
+			if c.TextColor != "" {
+				opts = append(opts, fmt.Sprintf("FG: %q", c.TextColor))
+			}
+			if c.Variant != "" {
+				opts = append(opts, fmt.Sprintf("Variant: %q", c.Variant))
+			}
+			if c.Bold {
+				opts = append(opts, "Bold: true")
+			}
+			if c.Dim {
+				opts = append(opts, "Dim: true")
+			}
+			args := append([]string{title.code,
+				"tui.BoxOptions{" + strings.Join(opts, ", ") + "}"}, children...)
+			code = "tui.BoxWith(" + strings.Join(args, ", ") + ")"
+			return g.wrapSize(code, c), append(title.prelude, prelude...), nil
+		}
 		if c.PaddingExpr != nil || c.MarginExpr != nil || c.Align != "" || c.Border != "" {
 			// BoxWith carries the new tails. Padding is
 			// always written out: the card's usual one-space
@@ -265,7 +497,7 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 		fn := map[string]string{
 			"row": "tui.Row", "column": "tui.Column", "tabs": "tui.Tabs",
 		}[c.Kind]
-		return fn + "(" + strings.Join(children, ", ") + ")", prelude, nil
+		return g.wrapGenericProps(fn+"("+strings.Join(children, ", ")+")", c), prelude, nil
 	case "tab", "form":
 		title, err := g.compileExpr(c.Value)
 		if err != nil {
@@ -280,7 +512,7 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			fn = "tui.Form"
 		}
 		args := append([]string{title.code}, children...)
-		return fn + "(" + strings.Join(args, ", ") + ")",
+		return g.wrapGenericProps(fn+"("+strings.Join(args, ", ")+")", c),
 			append(title.prelude, prelude...), nil
 	case "modal":
 		title, err := g.compileExpr(c.Value)
@@ -292,10 +524,10 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		args := append([]string{title.code, "&" + goName(c.Into)}, children...)
-		return "tui.Modal(" + strings.Join(args, ", ") + ")",
+		return g.wrapGenericProps("tui.Modal("+strings.Join(args, ", ")+")", c),
 			append(title.prelude, prelude...), nil
 	case "toast":
-		return fmt.Sprintf("tui.Toast(&%s)", goName(c.Into)), nil, nil
+		return g.wrapGenericProps(fmt.Sprintf("tui.Toast(&%s)", goName(c.Into)), c), nil, nil
 	case "list", "log":
 		getter, err := g.getterCode(c, c.Value, "[]string", "")
 		if err != nil {
@@ -305,7 +537,7 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 		if c.Kind == "log" {
 			fn = "tui.LogView"
 		}
-		return fn + "(" + getter + ")", nil, nil
+		return g.wrapGenericProps(fn+"("+getter+")", c), nil, nil
 	case "choose", "checkboxes":
 		getter, err := g.getterCode(c, c.Value, "[]string", "")
 		if err != nil {
@@ -315,7 +547,7 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 		if c.Kind == "checkboxes" {
 			fn = "tui.Checkboxes"
 		}
-		return fmt.Sprintf("%s(%s, &%s)", fn, getter, goName(c.Into)), nil, nil
+		return g.wrapGenericProps(fmt.Sprintf("%s(%s, &%s)", fn, getter, goName(c.Into)), c), nil, nil
 	case "table":
 		headers := make([]string, len(c.Headers))
 		for i, header := range c.Headers {
@@ -325,8 +557,8 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 		if err != nil {
 			return "", nil, err
 		}
-		return fmt.Sprintf("tui.Table([]string{%s}, %s)",
-			strings.Join(headers, ", "), getter), nil, nil
+		return g.wrapGenericProps(fmt.Sprintf("tui.Table([]string{%s}, %s)",
+			strings.Join(headers, ", "), getter), c), nil, nil
 	case "progress":
 		label, err := g.compileExpr(c.Value)
 		if err != nil {
@@ -336,7 +568,7 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 		if err != nil {
 			return "", nil, err
 		}
-		return fmt.Sprintf("tui.Progress(%s, %s)", label.code, getter), label.prelude, nil
+		return g.wrapGenericProps(fmt.Sprintf("tui.Progress(%s, %s)", label.code, getter), c), label.prelude, nil
 	case "input", "textarea", "confirm":
 		prompt, err := g.compileExpr(c.Value)
 		if err != nil {
@@ -346,7 +578,194 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			"input": "tui.Input", "textarea": "tui.Textarea",
 			"confirm": "tui.Confirm",
 		}[c.Kind]
-		return fmt.Sprintf("%s(%s, &%s)", fn, prompt.code, goName(c.Into)), prompt.prelude, nil
+		return g.wrapGenericProps(fmt.Sprintf("%s(%s, &%s)", fn, prompt.code, goName(c.Into)), c), prompt.prelude, nil
+	case "sidebar":
+		side := c.Side
+		if side == "" {
+			side = "right"
+		}
+		var entries []string
+		for _, child := range g.declChildren(c) {
+			getter, err := g.getterCode(child, child.Value, "string", "")
+			if err != nil {
+				return "", nil, err
+			}
+			entry := fmt.Sprintf("tui.SidebarEntry{Kind: %q, Label: %s", child.Kind, getter)
+			if child.Value2 != nil {
+				valueGetter, err := g.getterCode(child, child.Value2, "string", "")
+				if err != nil {
+					return "", nil, err
+				}
+				entry += ", Value: " + valueGetter
+			}
+			if child.Dot != "" {
+				entry += fmt.Sprintf(", Dot: %q", child.Dot)
+			}
+			if child.TextColor != "" {
+				entry += fmt.Sprintf(", FG: %q", child.TextColor)
+			}
+			if child.Bold {
+				entry += ", Bold: true"
+			}
+			if child.Dim {
+				entry += ", Dim: true"
+			}
+			if child.Align != "" {
+				entry += fmt.Sprintf(", Align: %q", child.Align)
+			}
+			entry += "}"
+			entries = append(entries, entry)
+		}
+		code := fmt.Sprintf("tui.Sidebar(tui.SidebarOptions{Side: %q, BG: %q%s}, %s)",
+			side, c.Background, styleOpts(c), strings.Join(entries, ", "))
+		if g.resolved(c) {
+			return g.wrapUtility(code, c), nil, nil
+		}
+		width := c.Width
+		if width == 0 {
+			width = 30
+		}
+		return fmt.Sprintf("tui.SizedFull(%s, %d)", code, width), nil, nil
+	case "prompt":
+		placeholder := c.Value
+		decl := g.declFor("prompt")
+		if placeholder == nil && decl != nil {
+			placeholder = decl.Placeholder
+		}
+		ph, err := g.compileExpr(placeholder)
+		if err != nil {
+			return "", nil, err
+		}
+		opts := fmt.Sprintf("tui.PromptOptions{Accent: %q, BG: %q%s", c.Accent, c.Background, styleOpts(c))
+		if c.Height > 0 {
+			opts += fmt.Sprintf(", Height: %d", c.Height)
+		}
+		var meta *parser.ComponentStatement
+		for _, child := range c.Children {
+			if child.Kind == "meta" {
+				meta = child
+			}
+		}
+		if meta == nil && decl != nil {
+			for _, child := range decl.Children {
+				if child.Kind == "meta" {
+					meta = child
+				}
+			}
+		}
+		if meta != nil {
+			getter, err := g.getterCode(meta, meta.Value, "string", "")
+			if err != nil {
+				return "", nil, err
+			}
+			opts += ", MetaFn: " + getter
+			if meta.TextColor != "" {
+				opts += fmt.Sprintf(", MetaFG: %q", meta.TextColor)
+			}
+			if meta.Bold {
+				opts += ", MetaBold: true"
+			}
+			if meta.Dim {
+				opts += ", MetaDim: true"
+			}
+			if meta.Align != "" {
+				opts += fmt.Sprintf(", MetaAlign: %q", meta.Align)
+			}
+		}
+		opts += "}"
+		code := fmt.Sprintf("tui.Prompt(%s, &%s, %s)", ph.code, goName(c.Into), opts)
+		if g.resolved(c) {
+			return g.wrapUtility(code, c), ph.prelude, nil
+		}
+		return code, ph.prelude, nil
+	case "chat":
+		getter, err := g.getterCode(c, c.Value, "[]string", "")
+		if err != nil {
+			return "", nil, err
+		}
+		code := fmt.Sprintf("tui.ChatWith(%s, tui.ChatOptions{Accent: %q, BG: %q%s})",
+			getter, c.Accent, c.Background, styleOpts(c))
+		if g.resolved(c) {
+			return g.wrapUtility(code, c), nil, nil
+		}
+		return code, nil, nil
+	case "message":
+		getter, err := g.getterCode(c, c.Value, "string", "")
+		if err != nil {
+			return "", nil, err
+		}
+		opts := fmt.Sprintf("tui.MessageOptions{Variant: %q, Accent: %q, BG: %q%s",
+			c.Variant, c.Accent, c.Background, messageStyleOpts(c))
+		if c.Align != "" {
+			opts += fmt.Sprintf(", Align: %q", c.Align)
+		}
+		opts += "}"
+		code := fmt.Sprintf("tui.Message(%s, %s)", getter, opts)
+		return g.wrapUtility(code, c), nil, nil
+	case "card":
+		var entries []string
+		for _, child := range g.declChildren(c) {
+			kind := child.Kind
+			if kind == "text" {
+				kind = "content"
+			}
+			getter, err := g.getterCode(child, child.Value, "string", "")
+			if err != nil {
+				return "", nil, err
+			}
+			entry := fmt.Sprintf("tui.CardEntry{Kind: %q, Text: %s", kind, getter)
+			if child.Bold {
+				entry += ", Bold: true"
+			}
+			if child.Dim {
+				entry += ", Dim: true"
+			}
+			if child.TextColor != "" {
+				entry += fmt.Sprintf(", FG: %q", child.TextColor)
+			}
+			if child.Align != "" {
+				entry += fmt.Sprintf(", Align: %q", child.Align)
+			}
+			entry += "}"
+			entries = append(entries, entry)
+		}
+		opts := fmt.Sprintf("tui.CardOptions{BG: %q%s", c.Background, styleOpts(c))
+		if c.Align != "" {
+			opts += fmt.Sprintf(", Align: %q", c.Align)
+		}
+		opts += "}"
+		code := fmt.Sprintf("tui.Card(%s, %s)", opts, strings.Join(entries, ", "))
+		return g.wrapUtility(code, c), nil, nil
+	case "statusbar":
+		decl := g.declFor("statusbar")
+		leftExpr, rightExpr := c.Value, c.Value2
+		if leftExpr == nil && decl != nil {
+			leftExpr = decl.Left
+		}
+		if rightExpr == nil && decl != nil {
+			rightExpr = decl.Right
+		}
+		left, right := "nil", "nil"
+		if leftExpr != nil {
+			getter, err := g.getterCode(c, leftExpr, "string", "")
+			if err != nil {
+				return "", nil, err
+			}
+			left = getter
+		}
+		if rightExpr != nil {
+			getter, err := g.getterCode(c, rightExpr, "string", "")
+			if err != nil {
+				return "", nil, err
+			}
+			right = getter
+		}
+		code := fmt.Sprintf("tui.StatusbarWith(%s, %s, tui.StatusbarOptions{BG: %q%s})",
+			left, right, c.Background, styleOpts(c))
+		if g.resolved(c) {
+			return g.wrapUtility(code, c), nil, nil
+		}
+		return code, nil, nil
 	}
 	return "", nil, fmt.Errorf("tricks bug: unknown component %q reached codegen", c.Kind)
 }

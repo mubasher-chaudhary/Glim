@@ -1,0 +1,13 @@
+-- card-02 — info card preset (light variant). This file is
+-- yours: edit the prop defaults and content freely.
+-- Copy in with: tiki add @tui/card-02, then: use card-02
+use tui
+
+component card
+    prop variant-light
+    prop px-3
+    prop py-1
+    prop border-rounded
+    title "About"
+    content "A light info card."
+    footer "variant-light"

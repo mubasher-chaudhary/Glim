@@ -1,0 +1,13 @@
+-- card-01 — stat card preset. This file is yours: edit the
+-- prop defaults and default title/content/footer freely.
+-- Copy in with: tiki add @tui/card-01, then: use card-01
+use tui
+
+component card
+    prop variant-dark
+    prop px-3
+    prop py-1
+    prop border-rounded
+    title "Revenue"
+    content "$1,240" --bold
+    footer "+12% vs last month"

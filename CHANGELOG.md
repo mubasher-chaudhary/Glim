@@ -7,6 +7,70 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.11.0 — TUI utility props and copy-in components (library 1.3.33)
+
+One planned batch, one Tricks release. The tui library version
+rose by one patch per component during the batch (1.3.23 to
+1.3.33; history in libs/tui/docs/components.md). The surface
+syntax is the owner-approved system: Tailwind-style utility
+props plus shadcn-style copy-in components.
+
+- Utility props, one system, any order:
+  `sidebar --right w-30 py-2 px-3 bg-[#111111]`. Size
+  `w-<pct>`/`w-full`/`h-<lines>`/`h-full`, spacing
+  `p/px/py/m/mx/my-N`, colours `bg-`/`text-`/`border-` by name
+  or `[#hex]`, `border`/`border-rounded`/`border-double`/
+  `border-thick`, `variant-dark`/`variant-light`/
+  `variant-minimal`, flags `--left`/`--right`/`--center`/
+  `--bold`/`--dim`, `accent-[#hex]` for prompt/message/chat,
+  `dot-green` for sidebar items. Duplicate prop family,
+  unknown prop (listing what the component takes), bad values
+  (width 1-100, 6-digit hex, spacing >= 0) and props outside
+  component lines are strict errors with a Fix. Old primitives
+  keep their old tails unchanged (`box width 30 bg blue`);
+  mixing old tails and utility props on one line is an error.
+- Copy-in components: `tiki add @tui/sidebar` copies the
+  component source into `components/sidebar.trx`; you own and
+  edit it, `use sidebar` loads it. Numbered presets too
+  (`tiki add @tui/sidebar-01`, `use sidebar-01`). Refuses to
+  overwrite without `--force`. Bundled offline (the installer
+  ships `components/`) and fetched from the registry's new
+  components section with checksum verification. The copied
+  file is a `component` declaration with `prop` defaults and
+  default content; a usage prop overrides a default of the
+  same family, default content applies when the usage writes
+  none. Official sources: sidebar, prompt, message, card,
+  statusbar plus presets sidebar-01/02, prompt-01/02,
+  message-01, card-01/02, statusbar-01.
+- `sidebar`/`section`/`item` (1.3.24, props/defaults 1.3.29):
+  full-height side panel, built-in padding (`px-2 py-1`) and
+  section spacing, right-aligned item values, status dots,
+  live words, variant/border/text styling.
+- `prompt`/`meta` (1.3.25, 1.3.30): the OpenCode input box —
+  accent bar, inner padding, dim placeholder that disappears
+  on typing, optional meta line inside, `h-`/`accent-`/`bg-`
+  props, enter submits, shift+enter/alt+enter newline where
+  the terminal reports it.
+- `chat` (1.3.26) kept for scrolling message lists (`user: `
+  dark accent-bar blocks, `ai: ` plain padded, follow-bottom
+  scrolling), now with utility props.
+- `message` (1.3.31, new): one message, `variant-user` dark
+  accent block or `variant-ai` plain padded; supersedes the
+  chat prefix convention for single messages.
+- `card` (1.3.32, new): `title`/`content`/`footer` panel,
+  `variant-dark`/`variant-light`/`variant-minimal`, built-in
+  spacing and padding, footer pins at a fixed height.
+- `statusbar` (1.3.33): left/right pinned apart, muted,
+  padded, pinned to the bottom row at the top level.
+- Input placeholder behaviour (1.3.28): `input "Add a todo"`
+  words are a dim placeholder while empty, replaced by typed
+  text (before: a staying `label: ` prefix); `textarea` the
+  same inside its body. `confirm` keeps its question label.
+- Borderless-box exactness is unchanged: title/text/log inside
+  `no border` cards get no forced padding. Example:
+  examples/tui-chat rewritten in utility syntax with copied
+  preset components, cookbook recipe updated.
+
 ## v0.10.0 — TUI feature batch (library 1.3.22)
 
 One planned batch, one Tricks release. The tui library version

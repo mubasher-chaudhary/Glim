@@ -93,6 +93,12 @@ const (
 
 	// TUI hex colours: #ff8800, exactly six hex digits.
 	Color // a hex colour, e.g. #ff8800
+
+	// TUI utility props: --right, w-30, bg-[#111111]. A prop
+	// token is only legal in component prop position (or after
+	// prop in a component declaration); anywhere else the
+	// parser rejects it in plain words.
+	Prop // a utility prop, e.g. w-30 or --right
 )
 
 // String returns a short human name for the token type, for errors.
@@ -154,6 +160,8 @@ func (t Type) String() string {
 		return "."
 	case Color:
 		return "a hex colour like #ff8800"
+	case Prop:
+		return "a utility prop like w-30"
 	}
 	if name, ok := keywordNames[t]; ok {
 		return name
@@ -249,7 +257,7 @@ func Lex(file, source string) ([]Token, error) {
 				"Tricks does not use tab characters for indentation.",
 				"Replace the tab with 4 spaces for each level.")
 		}
-		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+		if trimmed == "" || isCommentLine(trimmed) {
 			// Blank or comment-only line: no indentation change.
 			if hasNewline {
 				tokens = append(tokens, Token{Type: Newline, Literal: "\n", Line: lineNo, Column: len([]rune(line)) + 1})
@@ -305,6 +313,20 @@ func Lex(file, source string) ([]Token, error) {
 	}
 	tokens = append(tokens, Token{Type: EOF, Line: lastLine, Column: 1})
 	return tokens, nil
+}
+
+// isCommentLine reports whether a trimmed line is a comment:
+// -- followed by a space, punctuation or the end of the line.
+// --right is a utility flag prop, so it is code, not a comment.
+func isCommentLine(trimmed string) bool {
+	if !strings.HasPrefix(trimmed, "--") {
+		return false
+	}
+	if len(trimmed) == 2 {
+		return true
+	}
+	r := []rune(trimmed)[2]
+	return !unicode.IsLetter(r)
 }
 
 // lexLine scans one source line (without its newline) into tokens,
@@ -369,6 +391,12 @@ func (l *lexer) next() (Token, error) {
 				"Tricks does not use tab characters for indentation.",
 				"Replace the tab with 4 spaces.")
 		case '-':
+			if l.peekAt(1) == '-' && unicode.IsLetter(l.peekAt(2)) {
+				// --right is a utility flag prop, not a comment.
+				// A comment is -- followed by a space (or the end
+				// of the line), like: -- a note.
+				goto scan
+			}
 			if l.peekAt(1) == '-' { // -- comment, to the end of the line
 				for l.peek() != 0 && l.peek() != '\n' {
 					l.advance()
@@ -389,8 +417,10 @@ scan:
 	case r == '\n':
 		l.advance()
 		return Token{Type: Newline, Literal: "\n", Line: line, Column: column}, nil
+	case r == '-' && l.peekAt(1) == '-' && unicode.IsLetter(l.peekAt(2)):
+		return l.scanFlagProp(line, column), nil
 	case unicode.IsLetter(r) || r == '_':
-		return l.scanWord(line, column), nil
+		return l.scanWord(line, column)
 	case unicode.IsDigit(r):
 		return l.scanNumber(line, column)
 	case r == '"':
@@ -433,7 +463,22 @@ scan:
 		"Tricks uses words for actions and only = != > < >= <= + - * / ( ) [ ] , . as symbols. Remove this character or check the spelling.")
 }
 
-func (l *lexer) scanWord(line, column int) Token {
+// propPrefixes are the utility-prop families written name-value
+// or name-[#hex]: w-30, px-3, bg-blue, bg-[#111111],
+// variant-dark, border-rounded, accent-[#5c8aff], dot-green.
+// Only these prefixes lex as one prop token, so ordinary code
+// keeps its meaning: a-b is still subtraction written tight
+// (the parser asks for spaces in prop position), and yes-no
+// stays the yes/no type word. An unknown prop like foo-3 in
+// prop position is caught by the parser, which lists the real
+// props.
+var propPrefixes = map[string]bool{
+	"w": true, "h": true, "p": true, "px": true, "py": true,
+	"m": true, "mx": true, "my": true, "bg": true, "text": true,
+	"border": true, "variant": true, "accent": true, "dot": true,
+}
+
+func (l *lexer) scanWord(line, column int) (Token, error) {
 	start := l.pos
 	for {
 		r := l.peek()
@@ -445,9 +490,81 @@ func (l *lexer) scanWord(line, column int) Token {
 	}
 	word := string(l.runes[start:l.pos])
 	if typ, ok := keywords[word]; ok {
-		return Token{Type: typ, Literal: word, Line: line, Column: column}
+		return Token{Type: typ, Literal: word, Line: line, Column: column}, nil
 	}
-	return Token{Type: Ident, Literal: word, Line: line, Column: column}
+	// name-value / name-[#hex] utility prop. The value is
+	// letters, digits and inner dashes (variant-dark,
+	// border-rounded), a number (w-30, px-3, w-full), or a
+	// bracketed hex colour (bg-[#111111]). Validation of the
+	// value (range, hex digits, colour name) is the parser's,
+	// so a bad value gets a prop-shaped error, not a lex error.
+	if propPrefixes[word] && l.peek() == '-' {
+		next := l.peekAt(1)
+		negative := next == '-' && unicode.IsDigit(l.peekAt(2))
+		if unicode.IsLetter(next) || unicode.IsDigit(next) || next == '[' || negative {
+			l.advance() // -
+			if l.peek() == '[' {
+				l.advance() // [
+				for {
+					r := l.peek()
+					if r == ']' {
+						l.advance()
+						break
+					}
+					if r == 0 || r == '\n' || r == ' ' {
+						return Token{}, l.errorAt(line, column,
+							"This utility prop is missing its closing ].",
+							"Write a bracket colour like: bg-[#111111] — name, dash, then [# plus exactly 6 hex digits plus ].")
+					}
+					l.advance()
+				}
+			} else {
+				if negative {
+					l.advance() // the minus of px--1, so the parser can reject it by name
+				}
+				for {
+					r := l.peek()
+					if unicode.IsLetter(r) || unicode.IsDigit(r) {
+						l.advance()
+						continue
+					}
+					// An inner dash belongs to the value only
+					// when a letter or digit follows it, so
+					// w-30 - 5 still subtracts.
+					if r == '-' && (unicode.IsLetter(l.peekAt(1)) || unicode.IsDigit(l.peekAt(1))) {
+						l.advance()
+						continue
+					}
+					break
+				}
+			}
+			return Token{Type: Prop, Literal: string(l.runes[start:l.pos]), Line: line, Column: column}, nil
+		}
+	}
+	return Token{Type: Ident, Literal: word, Line: line, Column: column}, nil
+}
+
+// scanFlagProp scans a --flag utility prop: --right, --left,
+// --bold, --center, --dim (the parser judges the name). A
+// comment is -- followed by a space, so --right is never a
+// comment and -- a note is never a flag.
+func (l *lexer) scanFlagProp(line, column int) Token {
+	start := l.pos
+	l.advance() // -
+	l.advance() // -
+	for {
+		r := l.peek()
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			l.advance()
+			continue
+		}
+		if r == '-' && unicode.IsLetter(l.peekAt(1)) {
+			l.advance()
+			continue
+		}
+		break
+	}
+	return Token{Type: Prop, Literal: string(l.runes[start:l.pos]), Line: line, Column: column}
 }
 
 func (l *lexer) scanNumber(line, column int) (Token, error) {

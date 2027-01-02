@@ -79,6 +79,10 @@ type generator struct {
 	routeWriter  string // generated http.ResponseWriter name
 	routeRequest string // generated *http.Request name
 	lockHeld     bool   // the shared mutex is already held here
+
+	// componentDecls are the copied component declarations by
+	// kind, for default props/content at usages.
+	componentDecls map[string]*parser.ComponentDeclStatement
 }
 
 // Generate type-checks program and produces formatted Go source.
@@ -128,12 +132,15 @@ func generateChecked(program *parser.Program, info *checker.Info, title string) 
 	g := &generator{info: info, helpers: map[string]bool{}, mutates: map[string]bool{}, webTitle: title}
 	g.noteInfoTypes()
 	g.computeMutates(program)
+	g.componentDecls = map[string]*parser.ComponentDeclStatement{}
 	for _, stmt := range program.Statements {
 		switch st := stmt.(type) {
 		case *parser.BeforeStatement:
 			g.beforeStmt = st
 		case *parser.StartStatement:
 			g.hasStart = true
+		case *parser.ComponentDeclStatement:
+			g.componentDecls[st.Kind] = st
 		}
 	}
 
@@ -151,8 +158,9 @@ func generateChecked(program *parser.Program, info *checker.Info, title string) 
 	}
 	for _, stmt := range program.Statements {
 		switch stmt.(type) {
-		case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl, *parser.BeforeStatement:
-			// before every request is inlined into each handler.
+		case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl, *parser.BeforeStatement, *parser.ComponentDeclStatement:
+			// before every request is inlined into each handler;
+			// a component declaration only carries defaults.
 			continue
 		}
 		// A top-level statement that touches shared values holds

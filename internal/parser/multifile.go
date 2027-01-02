@@ -225,6 +225,8 @@ func StatementPos(stmt Statement) (line, column int) {
 		return st.Line, st.Column
 	case *ComponentStatement:
 		return st.Line, st.Column
+	case *ComponentDeclStatement:
+		return st.Line, st.Column
 	case *HandlerStatement:
 		return st.Line, st.Column
 	case *StartScreenStatement:

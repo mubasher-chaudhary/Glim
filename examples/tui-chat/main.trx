@@ -1,0 +1,38 @@
+-- Chat TUI, OpenCode-style: chat + prompt on the left, a
+-- sidebar on the right, a statusbar at the bottom.
+-- The sidebar, prompt and statusbar are copy-in components:
+-- their source lives in components/ in this project, copied
+-- with tiki add @tui/sidebar-01 (and prompt-01, statusbar-01)
+-- and owned here. Utility props on each line override the
+-- copied defaults; the sidebar sections, the prompt
+-- placeholder/meta and the statusbar right side come from
+-- the copied files.
+-- Install once: tiki install tui
+-- Then: tricks run examples/tui-chat
+-- Type a message, enter sends it, shift+enter makes a new
+-- line, tab reaches the chat to scroll, esc quits.
+use tui
+use sidebar-01
+use prompt-01
+use statusbar-01
+
+messages = ["user: build me a todo app", "ai: Sure — a list, a prompt and a sidebar. Type below and press enter.", "user: make it beautiful"]
+message = ""
+path = "~/todo-tui"
+
+screen
+    theme dark
+    row
+        column
+            chat messages accent-[#5c8aff] px-2
+            prompt into message accent-[#5c8aff] bg-[#171717] h-5 px-3
+        sidebar --right w-30 py-2 px-3 bg-[#111111]
+    statusbar left path bg-[#111111] px-2
+
+on key "enter"
+    if message != ""
+        add "user: [message]" to messages
+        add "ai: Got it — working on it." to messages
+        message = ""
+
+start screen

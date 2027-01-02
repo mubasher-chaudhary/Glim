@@ -77,3 +77,43 @@ terminals truncate text instead of breaking.
 space inside the border, margin space outside, align lines up
 the card content left/center/right. `spacer 2` adds blank
 lines, `divider` draws a full-width line.
+
+## High-level layout (tui 1.3.33)
+
+The OpenCode layout is composition of the high-level
+components with utility props — no hand-tuned borderless
+boxes. This is `examples/tui-chat/`, whose sidebar, prompt
+and statusbar are copy-in components (`tiki add
+@tui/sidebar-01` and friends; their defaults and default
+content live in the project's `components/` folder):
+
+```tricks
+use tui
+use sidebar-01
+use prompt-01
+use statusbar-01
+
+screen
+    theme dark
+    row
+        column
+            chat messages accent-[#5c8aff] px-2
+            prompt into message accent-[#5c8aff] bg-[#171717] h-5 px-3
+        sidebar --right w-30 py-2 px-3 bg-[#111111]
+    statusbar left path bg-[#111111] px-2
+```
+
+`chat` fills the height left by the prompt, so the prompt
+pins above the `statusbar` (which pins to the last row at the
+top level, like `footer`, margin props included); the
+`sidebar` is full height at its `w-` percent and the column
+shares what is left. Padding (`px-`/`py-`) sits inside each
+panel's background, margin (`mx-`/`my-`) outside it, and the
+row allocates the whole slot including margin. `w-full` takes
+the full width, `h-full` the full height, `h-<lines>` a fixed
+height (a card's footer pins to its bottom).
+
+Defaults polish does not change exact layouts: `title`, `text`
+and `log` inside a borderless box still get no forced padding,
+so the pure sidebar of borderless cards above stays exact,
+edge to edge.

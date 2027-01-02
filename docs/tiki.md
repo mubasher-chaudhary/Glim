@@ -87,6 +87,7 @@ are identical.
 | `tricks tiki remove <lib>` | Remove the library, its lock entry and its `needs` line |
 | `tricks tiki info <lib>` | Show a library's version, description, entry and lock state; for a library that is not installed, what the registry knows (versions, source, docs) |
 | `tricks tiki check-lib [folder]` | Validate a library for publishing and print its registry entry |
+| `tricks tiki add @tui/<component>` | Copy a TUI component's source into `components/<component>.trx` to own and edit (numbered presets like `@tui/sidebar-01` too); refuses to overwrite without `--force` |
 
 `--refresh` on install/search/info/update forces a fresh
 registry index instead of the cached one. `--allow-native`
@@ -467,6 +468,16 @@ stops before 2.0.0). Prereleases are never update targets.
   repo) and `checksum` (the SHA-256 the downloaded library
   must match; a mismatch is a hard error and nothing installs).
   Reviewed entries carry a checksum.
+- The index may also carry a `components` section for
+  copy-in TUI components: each entry is `name` (a component
+  or numbered preset like `sidebar-01`), `description`,
+  `version`, `checksum` (SHA-256 of the file's exact bytes)
+  and `path` (always `components/<name>.trx` in the Tricks
+  repository). `tiki add @tui/sidebar` copies the bundled
+  file offline when present, else fetches this entry's file
+  and verifies the checksum before writing; a mismatch is a
+  hard error and nothing is written. The client validates
+  component entries on every load, like library entries.
 - Names are unique, valid library names, and never a reserved
   standard-library name. `"official": true` marks an Official
   Library: the client only accepts it for entries living in

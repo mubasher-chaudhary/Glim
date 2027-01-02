@@ -200,9 +200,81 @@ type BoxOptions struct {
 	Padding, Margin int
 	Align, Border, Style, BG string
 	NoBorder bool
+	PadX, PadY int
+	HasPadX, HasPadY bool
+	MarginX, MarginY int
+	HasMarginXY bool
+	Variant, FG, BorderColor string
+	Bold, Dim bool
 }
 
+type PropOptions struct {
+	PadX, PadY int
+	HasPadX, HasPadY bool
+	MarginX, MarginY int
+	BG, FG string
+	Bold, Dim bool
+	Align, Border, BorderColor, Variant string
+}
+
+func Props(child Component, opts PropOptions) Component { return child }
+
 func BoxWith(title string, opts BoxOptions, children ...Component) Component { return Component{} }
+
+type SidebarEntry struct {
+	Kind string
+	Label, Value func() string
+	Dot, FG, Align string
+	Bold, Dim bool
+}
+type SidebarOptions struct {
+	Side, BG, FG, Variant, Border, BorderColor string
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+}
+func SidebarSection(label func() string) SidebarEntry { return SidebarEntry{} }
+func SidebarItem(label, value func() string, dot string) SidebarEntry { return SidebarEntry{} }
+func Sidebar(opts SidebarOptions, entries ...SidebarEntry) Component { return Component{} }
+type PromptOptions struct {
+	Accent, BG, FG, Variant, Border, BorderColor string
+	MetaFn func() string
+	Height int
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+	MetaFG, MetaAlign string
+	MetaBold, MetaDim bool
+}
+func Prompt(placeholder string, target *string, opts PromptOptions) Component { return Component{} }
+type ChatOptions struct {
+	Accent, BG, FG, Variant, Border, BorderColor string
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+}
+func ChatWith(messages func() []string, opts ChatOptions) Component { return Component{} }
+type StatusbarOptions struct {
+	BG, FG, Variant, Border, BorderColor string
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+}
+func StatusbarWith(left, right func() string, opts StatusbarOptions) Component { return Component{} }
+type MessageOptions struct {
+	Variant, Accent, BG, FG, Border, BorderColor, Align string
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+}
+func Message(text func() string, opts MessageOptions) Component { return Component{} }
+type CardEntry struct {
+	Kind string
+	Text func() string
+	Bold, Dim bool
+	FG, Align string
+}
+type CardOptions struct {
+	Variant, BG, FG, Border, BorderColor, Align string
+	PadX, PadY int
+	HasPadX, HasPadY, Bold, Dim bool
+}
+func Card(opts CardOptions, entries ...CardEntry) Component { return Component{} }
 `
 	if err := os.WriteFile(filepath.Join(stubDir, "tui.go"), []byte(stub), 0o644); err != nil {
 		t.Fatal(err)
@@ -378,4 +450,52 @@ func TestGenerateTUIBoxWithAndPlainText(t *testing.T) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)
 		}
 	}
+}
+
+const tuiHighLevelProgram = `use tui
+
+messages = ["user: hi", "ai: hello"]
+message = ""
+path = "~/todo-tui"
+
+screen
+    theme dark
+    row
+        column
+            chat messages accent #5c8aff
+            prompt "Ask anything..." into message height 5 accent #5c8aff bg #171717
+                meta "Build"
+        sidebar right width 30 bg #111111
+            section "Context"
+            item "7,956 tokens"
+            item "Figma" value "Connected" dot green
+    statusbar left path right "ctrl+p commands"
+
+on key "enter"
+    add "user: [message]" to messages
+    message = ""
+
+start screen
+`
+
+// High-level components generate the runtime calls: chat and
+// sidebar entries and statusbar sides are live getters, the
+// prompt carries its options and meta getter, and the sidebar
+// is full-height at its width percent.
+func TestGenerateTUIHighLevelComponents(t *testing.T) {
+	out := generate(t, tuiHighLevelProgram)
+	for _, want := range []string{
+		`tui.ChatWith(func() []string { return messages }, tui.ChatOptions{Accent: "#5c8aff", BG: ""})`,
+		`tui.Prompt("Ask anything...", &message, tui.PromptOptions{Accent: "#5c8aff", BG: "#171717", Height: 5, MetaFn: func() string { return "Build" }})`,
+		`tui.SizedFull(tui.Sidebar(tui.SidebarOptions{Side: "right", BG: "#111111"}, tui.SidebarEntry{Kind: "section", Label: func() string { return "Context" }}, tui.SidebarEntry{Kind: "item", Label: func() string { return "7,956 tokens" }}, tui.SidebarEntry{Kind: "item", Label: func() string { return "Figma" }, Value: func() string { return "Connected" }, Dot: "green"}), 30)`,
+		`tui.StatusbarWith(func() string { return path }, func() string { return "ctrl+p commands" }, tui.StatusbarOptions{BG: ""})`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateTUIHighLevelCompilesAgainstStub(t *testing.T) {
+	compileAgainstTUIStub(t, tuiHighLevelProgram)
 }

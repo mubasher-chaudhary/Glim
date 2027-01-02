@@ -453,6 +453,11 @@ func (p *parser) expectLineEnd() error {
 			"Indent only under a line like if, for, while, repeat or check, with 4 spaces.")
 	default:
 		tok := p.current()
+		if tok.Type == lexer.Prop {
+			return p.errorAt(tok,
+				fmt.Sprintf("The utility prop %s only belongs on a TUI component line, after the component's own words.", tok.Literal),
+				"Write it on a component inside the screen, like: sidebar --right w-30 px-3 bg-[#111111]. Props never stand in ordinary code; a note is a -- comment with a space after the dashes.")
+		}
 		return p.errorAt(tok,
 			fmt.Sprintf("I didn't expect %s after the end of this line.", describe(tok)),
 			"Put each instruction on its own line.")
@@ -1186,6 +1191,11 @@ func (p *parser) parsePostfix() (Expression, error) {
 }
 
 func (p *parser) parsePrimary() (Expression, error) {
+	if tok := p.current(); tok.Type == lexer.Prop {
+		return nil, p.errorAt(tok,
+			fmt.Sprintf("The utility prop %s is not a value: props only belong on a TUI component line, after the component's own words.", tok.Literal),
+			"Write it on a component inside the screen, like: sidebar --right w-30 px-3 bg-[#111111]. To subtract, write spaces around the minus, like: total - 1.")
+	}
 	tok := p.current()
 	switch tok.Type {
 	case lexer.Int:
@@ -1458,6 +1468,8 @@ func describe(tok lexer.Token) string {
 		return fmt.Sprintf("the number %s", tok.Literal)
 	case lexer.String:
 		return "text"
+	case lexer.Prop:
+		return fmt.Sprintf("the utility prop %s", tok.Literal)
 	case lexer.Newline:
 		return "the end of the line"
 	case lexer.EOF:

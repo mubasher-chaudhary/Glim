@@ -638,7 +638,8 @@ start screen
   `tiki install tui`. Scaffold: `tricks new app --template tui`.
   Examples: examples/hello-tui, examples/tui-todo,
   examples/tui-dashboard, examples/tui-sidebar,
-  examples/tui-form, examples/tui-tabs. Lib docs: libs/tui/docs/.
+  examples/tui-form, examples/tui-tabs,
+  examples/tui-chat. Lib docs: libs/tui/docs/.
 
 ### TUI batch components and styling (v0.10.0, tui 1.3.22)
 More components, exact shapes:
@@ -688,6 +689,103 @@ More components, exact shapes:
   list/table/log. Press `?` (not while typing) for the help
   overlay listing keys; esc closes help/modal/filter first,
   then quits.
+
+### TUI utility props + copy-in components (v0.11.0, tui 1.3.33)
+Polished-by-default pieces for an OpenCode-style app; each
+carries its own padding/spacing/muted text. Styled with
+Tailwind-style UTILITY PROPS, any order, one per family:
+`sidebar --right w-30 py-2 px-3 bg-[#111111]`.
+- Size `w-<pct 1-100>` `w-full` `h-<lines>` `h-full`; spacing
+  `p-N` `px-N` `py-N` `m-N` `mx-N` `my-N` (N>=0; padding inside
+  the background, margin outside; `p-2 px-3` ok, px/py win);
+  colours `bg-<name>` `bg-[#hex]` `text-<name>` `text-[#hex]`
+  `border-<color>`; border `border` `border-rounded`
+  `border-double` `border-thick` (kind + border-<color>
+  combine); `variant-dark` `variant-light` `variant-minimal`;
+  flags `--left` `--right` `--center` `--bold` `--dim`;
+  `accent-[#hex]` (prompt/message/chat), `dot-green` (item).
+- Duplicate family, unknown prop (error lists the props that
+  component takes), bad value (w 1-100, hex exactly 6 digits,
+  spacing >=0), and props outside component lines (`x = w-30`)
+  are strict errors with a Fix. Which props fit depends on the
+  component (statusbar: no h-; section: text-/--bold/--dim/
+  --center only).
+- OLD primitives keep OLD tails unchanged: `box width 30 bg
+  blue`, `text "hi" in red bold`, `sidebar right width 30 bg
+  #111111`. Mixing old tails + utility props on ONE line is an
+  error. Never invent a mix.
+- COPY-IN (shadcn-style): `tiki add @tui/sidebar` copies the
+  source into `components/sidebar.trx`; you own/edit it;
+  `use sidebar` loads it. Presets: `tiki add @tui/sidebar-01`
+  + `use sidebar-01` (also sidebar-02, prompt-01/02,
+  message-01, card-01/02, statusbar-01). Refuses overwrite
+  without `--force`. Bundled offline; registry online fetch
+  verifies checksum. Copied file = a declaration:
+  ```
+  use tui
+
+  component sidebar
+      prop --right
+      prop w-30
+      prop py-2
+      prop px-3
+      prop bg-[#111111]
+      section "Context"
+      item "Figma" value "Connected" dot-green
+  ```
+  Kinds: sidebar/prompt/message/card/statusbar, ONE
+  declaration per kind per program, top level, `use tui` in
+  its file. Usage prop overrides a default of the same family
+  (`sidebar w-25`). Default content applies when the usage
+  writes none (sidebar sections; prompt placeholder/meta;
+  card title/content/footer; statusbar sides individually);
+  writing your own replaces defaults entirely. --bold/--dim
+  defaults cannot be un-set at a usage. You own defaults +
+  default content; internal rendering stays the library's; no
+  new component kinds. Components also work uncopied with
+  built-in defaults.
+Exact shapes:
+- `sidebar [--left|--right] [props]` + block of only
+  `section <text> [props]` and `item <text> [value <text>]
+  [dot-green]`. Default side right, full height, px-2 py-1,
+  blank line before each section, bold headings, muted items,
+  value right-aligned with status dot. Words live. Block
+  optional when a copied declaration supplies content.
+- `prompt [<placeholder text>] into <text var> [props]` +
+  optional block with one `meta <text>` line; props/into any
+  order; placeholder optional with a copied prompt. Accent
+  bar full height, px-2 default, dim placeholder gone once
+  typed, meta at the bottom inside (part before first ` · `
+  in accent, rest muted, live). `h-<3-12>` minimum total
+  lines (default 3), grows as text wraps. Enter submits (on
+  submit + on key "enter" sees the value); shift+enter/
+  alt+enter newline where the terminal reports it.
+- `message <text> variant-user|variant-ai [props]`: ONE
+  message; variant-user = dark accent-bar block (px-2 py-1),
+  variant-ai = plain padded (px-2). Live, display-only.
+  Supersedes the chat prefix convention for single messages.
+- `chat <list of text> [props]`: scrolling message list,
+  fills given height, follow-bottom (tab: arrows/pgup/pgdown/
+  home/end/wheel). Prefixes: `user: ` dark accent block,
+  `ai: ` plain padded, else plain padded. Word wrap, blank
+  line between. Kept for lists.
+- `card [props]` + block of `title <text>`, `content <text>
+  [--bold]`, `footer <text>` (one title first, one footer
+  last; text lines count as content). variant-dark default
+  (near-black bordered, px-2 py-1), variant-light (near-white,
+  black text), variant-minimal (flush, no panel/border,
+  px-1 py-0). Blank line between sections; footer pins at
+  fixed h-. Block optional with a copied card.
+- `statusbar [left <text>] [right <text>] [props]`: sides and
+  props any order, at least one side counting copied
+  defaults, both live, muted, px-2 default; pins to the
+  bottom row at screen top level, margin included.
+- `input "Add a todo" into x` / `textarea "Notes" into x`
+  words are a dim PLACEHOLDER while empty, replaced by typed
+  text. confirm keeps its question label. Borderless-box
+  content still gets NO forced padding.
+Complete app: examples/tui-chat (copied sidebar-01/prompt-01/
+statusbar-01, utility props, OpenCode layout).
 
 ### Concurrency (no use line needed; wait needs use time)
 ```tricks

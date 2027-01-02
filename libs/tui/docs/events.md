@@ -64,3 +64,27 @@ list, `s` sorts a focused table, space toggles checkboxes,
 left/right switch tabs, esc closes help, then modal, then a
 list filter, then quits. Mouse click focuses/selects, scroll
 wheel scrolls list/table/log.
+
+## Prompt, message and chat keys (tui 1.3.33)
+
+`prompt` is a typing component like `input`: it starts focused
+when it is the first typing component, letters type into it
+(and do not fire `on key`), `enter` submits — `on submit`
+receives the text and `on key "enter"` sees the synced
+variable, so the chat example appends the message and clears
+the variable in `on key "enter"`. `shift+enter` or
+`alt+enter` inserts a new line instead of submitting, where
+the terminal reports those keys (some terminals send plain
+enter for shift+enter; then it submits). Arrows, home/end,
+backspace/delete and ctrl+u edit as in `textarea`. The
+placeholder is dim while the prompt is empty and disappears
+as soon as you type; clearing the variable brings it back.
+
+`chat` is focusable for scrolling: tab to it, then up/down
+(or k/j), pgup/pgdown, home/end, or the mouse wheel. It
+follows the bottom as messages arrive until you scroll up.
+`message` is display-only: one `variant-user` accent block or
+`variant-ai` plain message, live with its variable, no keys.
+
+`input` and `textarea` words are a dim placeholder while the
+field is empty; typed text replaces them.

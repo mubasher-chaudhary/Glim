@@ -20,7 +20,17 @@
 -- Screen pieces: title, text, footer, status bar, box, row,
 -- column, list, input, confirm, table, progress, spinner, and
 -- styled pieces (red, green, blue, yellow, magenta, cyan, white,
--- gray, bold, dim, underline).
+-- gray, bold, dim, underline). High-level pieces with built-in
+-- padding and spacing, styled with utility props
+-- (sidebar --right w-30 py-2 px-3 bg-[#111111]): sidebar
+-- (section/item lines), prompt (accent-bar input box,
+-- optional meta line), message (variant-user/variant-ai),
+-- card (title/content/footer), chat (user: / ai: list) and
+-- statusbar (left/right bottom line). Copy-in components:
+-- tiki add @tui/sidebar copies components/sidebar.trx into
+-- your project to own and edit; use sidebar loads it. See
+-- docs/components.md and examples/tui-chat in the Tricks repo.
+-- Input words are a dim placeholder while the field is empty.
 --
 -- Keys: tab and shift+tab move focus between interactive pieces,
 -- up/down (or k/j) move in a list or table, enter selects or

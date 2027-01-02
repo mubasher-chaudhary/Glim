@@ -48,7 +48,8 @@ type ScreenStatement struct {
 // row or column. Kind is title, text, box, row, column, list,
 // choose, checkboxes, input, textarea, confirm, table, progress,
 // spinner, badge, divider, spacer, log, tabs, tab, modal, toast,
-// form, footer, status, theme, or unknown (a line inside a
+// form, footer, status, theme, sidebar, section, item, prompt,
+// meta, chat, statusbar, or unknown (a line inside a
 // screen that is not a component; Name holds its first word, for
 // the checker's error; theme also stores its word in Name).
 //
@@ -97,9 +98,14 @@ type ComponentStatement struct {
 	WidthExpr  Expression
 	HeightExpr Expression
 	// HeightFull is height full: fill the available height.
-	HeightFull bool
-	Width      int
-	Height     int
+	// HeightFullLine is where the old height full tail was
+	// written (0 when HeightFull came from a utility prop or
+	// a component default), so old-tail rules judge only the
+	// tail that was actually written.
+	HeightFull     bool
+	HeightFullLine int
+	Width          int
+	Height         int
 	// PaddingExpr/MarginExpr hold a box padding/margin tail as
 	// written (box "Stats" padding 2 margin 1); the checker
 	// validates them (whole numbers 0 to 10) and fills
@@ -121,8 +127,76 @@ type ComponentStatement struct {
 	Border     string
 	BorderLine int
 	BorderCol  int
-	Line       int
-	Column     int
+	// Side is a sidebar side word: sidebar right width 30.
+	// The checker judges the word (left or right).
+	Side     string
+	SideLine int
+	SideCol  int
+	// Accent is an accent colour tail: prompt "..." into
+	// message accent #5c8aff bg #171717, chat messages accent
+	// blue. It comes after the layout tails and before any in
+	// or bg tail. The checker judges the colour and the kind.
+	Accent     string
+	AccentLine int
+	AccentCol  int
+	// Dot is an item status-dot colour: item "Figma" value
+	// "Connected" dot-green (old form: dot green). The checker
+	// judges the old form; the prop form is validated as a prop.
+	Dot     string
+	DotLine int
+	DotCol  int
+	// Props are the utility props written on this line, in
+	// written order (sidebar --right w-30 px-3 bg-[#111111]).
+	// Utility says props were used, so old tails on the same
+	// line are a mixing error. The checker resolves Props plus
+	// any copied component defaults into the fields below.
+	Props   []Prop
+	Utility bool
+	// Resolved utility values, filled by the checker from
+	// Props and component-declaration defaults. Width/Height/
+	// HeightFull/Background/Accent/Side/Align/Border/Dot above
+	// are shared with the old tails.
+	WidthFull   bool
+	Variant     string // dark|light|minimal, or user|ai for message
+	TextColor   string // text-<colour> / text-[#hex]
+	BorderColor string // border-<colour> / border-[#hex]
+	PadX, PadY  int
+	HasPadX     bool
+	HasPadY     bool
+	MarginX     int
+	MarginY     int
+	HasMarginX  bool
+	HasMarginY  bool
+	Bold, Dim   bool
+	Line        int
+	Column      int
+}
+
+// ComponentDeclStatement is a copied component's declaration:
+// the customisable source tiki add @tui/sidebar writes into
+// components/sidebar.trx, loaded by use sidebar. It names the
+// component kind it customises, the default props (prop lines)
+// and the default content lines. A usage prop overrides a
+// default of the same family; default content is used when the
+// usage writes none of its own (sidebar sections, a prompt
+// meta/placeholder, card title/content/footer, statusbar
+// sides). Editing the copied file changes every usage.
+//
+//	component sidebar
+//	    prop --right
+//	    prop w-30
+//	    prop bg-[#111111]
+//	    section "Context"
+//	    item "7,956 tokens"
+type ComponentDeclStatement struct {
+	Kind        string // sidebar, prompt, message, card, statusbar
+	Props       []Prop
+	Children    []*ComponentStatement // default section/item, meta, title/content/footer
+	Placeholder Expression            // prompt only
+	Left        Expression            // statusbar only
+	Right       Expression            // statusbar only
+	Line        int
+	Column      int
 }
 
 // HandlerInput is one named input of an on select / on submit
@@ -163,10 +237,11 @@ type StartScreenStatement struct {
 	Column int
 }
 
-func (*ScreenStatement) statement()      {}
-func (*ComponentStatement) statement()   {}
-func (*HandlerStatement) statement()     {}
-func (*StartScreenStatement) statement() {}
+func (*ScreenStatement) statement()        {}
+func (*ComponentStatement) statement()     {}
+func (*ComponentDeclStatement) statement() {}
+func (*HandlerStatement) statement()       {}
+func (*StartScreenStatement) statement()   {}
 
 // tuiComponents are the component words that may appear inside a
 // screen, box, row or column.
@@ -179,6 +254,10 @@ var tuiComponents = map[string]bool{
 	"spacer": true, "log": true, "tabs": true, "tab": true,
 	"modal": true, "toast": true, "form": true,
 	"footer": true, "status": true, "theme": true,
+	"sidebar": true, "section": true, "item": true,
+	"prompt": true, "meta": true, "chat": true,
+	"statusbar": true, "message": true, "card": true,
+	"content": true,
 }
 
 // tuiStatementAt recognises a TUI statement starting at the
@@ -224,6 +303,20 @@ func (p *parser) tuiStatementAt() string {
 		}
 		return ""
 	}
+	if name.Literal == "component" && next.Type == lexer.Ident &&
+		!p.knownTasks["component"] {
+		// component sidebar with an indented block is a
+		// component declaration (the copied component source).
+		// component = 5 and a task called component stay
+		// ordinary names.
+		if p.peekAt(2).Type == lexer.Newline && p.peekAt(3).Type == lexer.Indent {
+			return "component-decl"
+		}
+		if declKinds[next.Literal] {
+			return "component-decl"
+		}
+		return ""
+	}
 	if !tuiComponents[name.Literal] || p.knownTasks[name.Literal] {
 		return ""
 	}
@@ -262,6 +355,32 @@ func (p *parser) tuiStatementAt() string {
 			return "component"
 		}
 		return ""
+	case "sidebar", "card":
+		// sidebar alone (defaults from its copied source), with
+		// a block, or with props: sidebar --right w-30. A bare
+		// sidebar name or sidebar = 5 stays an ordinary name.
+		if next.Type == lexer.Newline || next.Type == lexer.Prop {
+			return "component"
+		}
+		if next.Type == lexer.Ident {
+			return "component"
+		}
+		return ""
+	case "statusbar":
+		// statusbar left "~/todo" right "ctrl+p commands", with
+		// props in any order, or bare (copied defaults).
+		if next.Type == lexer.Ident || next.Type == lexer.Prop ||
+			next.Type == lexer.Newline {
+			return "component"
+		}
+		return ""
+	case "prompt":
+		// prompt "Ask..." into message, or prompt into message
+		// when the copied source carries the placeholder.
+		if next.Type == lexer.String || next.Type == lexer.Ident {
+			return "component"
+		}
+		return ""
 	case "table":
 		if next.Type == lexer.String {
 			return "component"
@@ -270,7 +389,8 @@ func (p *parser) tuiStatementAt() string {
 	default:
 		switch next.Type {
 		case lexer.String, lexer.Ident, lexer.Int, lexer.Decimal,
-			lexer.Yes, lexer.No, lexer.LParen, lexer.LBracket:
+			lexer.Yes, lexer.No, lexer.LParen, lexer.LBracket,
+			lexer.Prop:
 			return "component"
 		}
 		return ""
@@ -306,6 +426,8 @@ func (p *parser) parseTUIStatement(kind string) (Statement, error) {
 		return p.parseHandler()
 	case "component":
 		return p.parseComponent()
+	case "component-decl":
+		return p.parseComponentDecl()
 	}
 	return nil, fmt.Errorf("tricks bug: unknown TUI statement %q", kind)
 }
@@ -364,6 +486,12 @@ func componentBlockExample(what string) string {
 		return "form \"Sign up\"\n        input \"Your name\" into name\n        confirm \"Agree?\" into agreed"
 	case "modal":
 		return "modal \"Delete all?\" when show_modal\n        text \"This cannot be undone.\"\n        confirm \"Really delete?\" into sure"
+	case "sidebar":
+		return "sidebar --right w-30 py-2 px-3 bg-[#111111]\n        section \"Context\"\n        item \"7,956 tokens\""
+	case "prompt":
+		return "prompt \"type here...\" into message accent-[#5c8aff] bg-[#171717]\n        meta \"Build \u00b7 model \u00b7 ~/todo-tui\""
+	case "card":
+		return "card variant-dark w-50 p-2 border-rounded\n        title \"Revenue\"\n        content \"$1,240\"\n        footer \"vs last month\""
 	}
 	return "screen \"Todo\"\n    title \"My Todos\"\n    footer \"q quit\""
 }
@@ -401,6 +529,12 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 			inside = "tab \"Home\" with components indented under it"
 		case "form":
 			inside = "input \"Your name\" into name"
+		case "sidebar":
+			inside = "section \"Context\" with item lines under it"
+		case "card":
+			inside = "title, content and footer lines"
+		case "prompt":
+			inside = "meta \"Build \u00b7 model \u00b7 ~/todo-tui\""
 		}
 		return nil, p.errorAt(header,
 			fmt.Sprintf("This %s is empty.", what),
@@ -415,7 +549,8 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 // (text greeting in red) and the tail words into and value.
 var tuiStyleStops = []string{
 	"into", "value", "width", "height", "full", "bg", "no", "border",
-	"padding", "margin", "align", "when",
+	"padding", "margin", "align", "when", "accent", "dot",
+	"left", "right",
 	"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
 	"bold", "dim", "underline",
 }
@@ -464,7 +599,7 @@ func (p *parser) tailAfterError(stage string) error {
 	if _, isLayout := tuiTailOrder[tok.Literal]; tok.Type == lexer.Ident && isLayout {
 		return p.errorAt(tok,
 			fmt.Sprintf("%s comes before %s in a component tail.", tok.Literal, stage),
-			"Write the tails in this order: width, height, padding, margin, align, border, in, bg, no border, like: "+tuiTailExample)
+			"Write the tails in this order: width, height, padding, margin, align, border, accent, in, bg, no border, like: "+tuiTailExample)
 	}
 	return nil
 }
@@ -475,6 +610,28 @@ func (p *parser) tailAfterError(stage string) error {
 // real ones. A colour is a named colour or a hex colour token
 // (in #ff8800 bold, bg #171717).
 func (p *parser) parseStyleTail(component *ComponentStatement) error {
+	// Optional accent colour, before any in / bg tail:
+	// prompt "type here..." into message accent #5c8aff bg
+	// #171717. The checker judges the colour and which
+	// components take an accent (prompt and chat).
+	if p.current().Type == lexer.Ident && p.current().Literal == "accent" {
+		accent := p.advance() // accent
+		component.AccentLine, component.AccentCol = accent.Line, accent.Column
+		if p.current().Type != lexer.Ident && p.current().Type != lexer.Color {
+			return p.errorAt(p.current(),
+				"accent needs a colour after it, saying the accent colour.",
+				"Write it like: prompt \"type here...\" into message accent #5c8aff bg #171717, or chat messages accent blue. Colours are black, red, green, blue, yellow, magenta, cyan, white, gray, or a hex colour like #5c8aff.")
+		}
+		component.Accent = p.advance().Literal
+		if p.current().Type == lexer.Ident && p.current().Literal == "accent" {
+			return p.errorAt(p.current(),
+				"This already has an accent colour.",
+				"Write accent once, like: prompt \"type here...\" into message accent #5c8aff bg #171717")
+		}
+		if err := p.tailAfterError("accent"); err != nil {
+			return err
+		}
+	}
 	if p.current().Type == lexer.In {
 		in := p.advance() // in
 		component.StyleLine, component.StyleCol = in.Line, in.Column
@@ -520,6 +677,11 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 			return p.errorAt(p.current(),
 				"in comes before bg in a style.",
 				"Write it in this order: box \"Left\" in cyan bg blue")
+		}
+		if p.current().Type == lexer.Ident && p.current().Literal == "accent" {
+			return p.errorAt(p.current(),
+				"accent comes before bg in a component tail.",
+				"Write it in this order: prompt \"type here...\" into message accent #5c8aff bg #171717")
 		}
 		if err := p.tailAfterError("bg"); err != nil {
 			return err
@@ -575,12 +737,12 @@ func (p *parser) parseLayoutTail(component *ComponentStatement) error {
 		if order == last {
 			return p.errorAt(word,
 				fmt.Sprintf("This already has a %s.", word.Literal),
-				fmt.Sprintf("Write %s once, in this order: width, height, padding, margin, align, border, in, bg, no border, like: %s", word.Literal, tuiTailExample))
+				fmt.Sprintf("Write %s once, in this order: width, height, padding, margin, align, border, accent, in, bg, no border, like: %s", word.Literal, tuiTailExample))
 		}
 		if order < last {
 			return p.errorAt(word,
 				fmt.Sprintf("%s comes before %s in a component tail.", word.Literal, lastWord),
-				"Write the tails in this order: width, height, padding, margin, align, border, in, bg, no border, like: "+tuiTailExample)
+				"Write the tails in this order: width, height, padding, margin, align, border, accent, in, bg, no border, like: "+tuiTailExample)
 		}
 		last, lastWord = order, word.Literal
 		switch word.Literal {
@@ -606,6 +768,7 @@ func (p *parser) parseLayoutTail(component *ComponentStatement) error {
 			if p.current().Type == lexer.Ident && p.current().Literal == "full" {
 				p.advance() // full
 				component.HeightFull = true
+				component.HeightFullLine = word.Line
 				continue
 			}
 			value, err := p.parseTailNumber(word)
@@ -674,16 +837,63 @@ func componentExampleText(kind string) string {
 		"footer":     "footer \"enter add - q quit\"",
 		"status":     "status \"ready\"",
 		"theme":      "theme dark",
+		"sidebar":    "sidebar --right w-30 py-2 px-3 bg-[#111111]",
+		"section":    "section \"Context\"",
+		"item":       "item \"Figma\" value \"Connected\" dot-green",
+		"prompt":     "prompt \"type here...\" into message accent-[#5c8aff] bg-[#171717]",
+		"meta":       "meta \"Build \u00b7 model \u00b7 ~/todo-tui\"",
+		"chat":       "chat messages accent-[#5c8aff] px-2",
+		"message":    "message \"hello\" variant-user accent-[#5c8aff] px-2 py-1",
+		"card":       "card variant-dark w-50 p-2 border-rounded",
+		"content":    "content \"$1,240\" --bold",
+		"statusbar":  "statusbar left \"~/todo-tui\" right \"ctrl+p commands\" bg-[#111111] px-2",
 	}[kind]
 }
 
-// parseComponentTails parses the layout and style tails that
-// follow a component's value, in strict order.
+// parseComponentTails parses what follows a component's value:
+// either utility props in any order (sidebar --right w-30
+// px-3 bg-[#111111]) or the old layout/style tails in strict
+// order (box width 30 bg blue). Mixing the two systems on one
+// line is an error with a fix.
 func (p *parser) parseComponentTails(component *ComponentStatement) error {
+	if p.isPropStart() && component.Dot != "" {
+		return p.mixingError(component, p.current(), "dot "+component.Dot)
+	}
+	if p.isPropStart() {
+		if err := p.parseProps(component); err != nil {
+			return err
+		}
+		if word, old := p.oldTailWordAt(); old {
+			return p.mixingError(component, p.current(), word)
+		}
+		return p.unknownTailError(component)
+	}
 	if err := p.parseLayoutTail(component); err != nil {
 		return err
 	}
-	return p.parseStyleTail(component)
+	if err := p.parseStyleTail(component); err != nil {
+		return err
+	}
+	if p.isPropStart() {
+		return p.mixingError(component, p.current(), "the tails before it")
+	}
+	return p.unknownTailError(component)
+}
+
+// unknownTailError reports a word after a component's value
+// that is neither a utility prop nor an old tail, naming the
+// props the component takes. Line ends, blocks and the words
+// other component shapes own (into, value, left, right) pass.
+func (p *parser) unknownTailError(component *ComponentStatement) error {
+	tok := p.current()
+	if tok.Type != lexer.Ident {
+		return nil
+	}
+	switch tok.Literal {
+	case "into", "value", "left", "right", "when", "from":
+		return nil
+	}
+	return p.unknownPropError(component.Kind, tok.Literal, tok)
 }
 
 // parseComponentChildren parses tails then the indented block
@@ -701,6 +911,25 @@ func (p *parser) parseComponentChildren(start lexer.Token, component *ComponentS
 	return component, nil
 }
 
+// parseOptionalChildren parses tails, then an indented block
+// when one follows. Sidebar and card may omit the block when
+// their copied component source carries the default content;
+// the checker errors when neither usage nor defaults give
+// content.
+func (p *parser) parseOptionalChildren(start lexer.Token, component *ComponentStatement) (*ComponentStatement, error) {
+	if err := p.parseComponentTails(component); err != nil {
+		return nil, err
+	}
+	if p.current().Type == lexer.Newline && p.peekAt(1).Type == lexer.Indent {
+		children, err := p.parseComponentBlock(start, component.Kind)
+		if err != nil {
+			return nil, err
+		}
+		component.Children = children
+	}
+	return component, nil
+}
+
 // parseIntoTarget parses the variable after into / when, or a
 // toast's variable. A plain variable fills Into; anything else
 // is kept in IntoExpr so the checker can reject it in plain
@@ -711,7 +940,15 @@ func (p *parser) parseIntoTarget(start lexer.Token, component *ComponentStatemen
 			"into needs the variable name after it.",
 			"Write it like: "+example)
 	}
+	// Tail words after the target (prompt ... into message
+	// accent #5c8aff) must not be read as call inputs.
+	saved := p.phraseStops
+	p.phraseStops = map[string]bool{}
+	for _, word := range tuiStyleStops {
+		p.phraseStops[word] = true
+	}
 	target, err := p.parsePostfix()
+	p.phraseStops = saved
 	if err != nil {
 		return err
 	}
@@ -760,7 +997,7 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 		// components under them, and divider only draws a line.
 		// A value written anyway is kept so the checker can
 		// reject it in plain words.
-		if canStartArg(p.current()) && p.current().Type != lexer.In &&
+		if !p.isPropStart() && canStartArg(p.current()) && p.current().Type != lexer.In &&
 			!(p.current().Type == lexer.Ident && isTUITailWord(p.current().Literal)) {
 			value, err := p.parseComponentArg()
 			if err != nil {
@@ -778,7 +1015,7 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 	case "spacer":
 		// spacer alone is one blank line; spacer <lines> is
 		// more. The checker judges the count (1 to 20).
-		if canStartArg(p.current()) && p.current().Type != lexer.In &&
+		if !p.isPropStart() && canStartArg(p.current()) && p.current().Type != lexer.In &&
 			!(p.current().Type == lexer.Ident && isTUITailWord(p.current().Literal)) {
 			value, err := p.parseComponentArg()
 			if err != nil {
@@ -854,36 +1091,170 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 			return nil, err
 		}
 		return component, nil
+	case "sidebar":
+		// sidebar --right w-30 py-2 px-3 bg-[#111111] with
+		// section/item lines under it (or no block, when the
+		// copied source carries them). The old form sidebar
+		// right width 30 bg #111111 still parses, but never
+		// mixed with props on one line.
+		if p.current().Type == lexer.Ident && !isTUITailWord(p.current().Literal) &&
+			!p.isPropStart() {
+			side := p.advance()
+			component.Side = side.Literal
+			component.SideLine, component.SideCol = side.Line, side.Column
+		}
+		return p.parseOptionalChildren(start, component)
+	case "card":
+		// card variant-dark w-50 p-2 border-rounded with
+		// title/content/footer lines under it (or no block,
+		// when the copied source carries them).
+		return p.parseOptionalChildren(start, component)
+	case "statusbar":
+		// statusbar left <text> right <text> with utility
+		// props in any order around the sides:
+		// statusbar px-2 left path bg-[#111111] right "ctrl+p".
+		// Either side may come from the copied defaults; the
+		// checker errors when neither side exists anywhere.
+		for {
+			if p.isPropStart() {
+				if err := p.parseProps(component); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if word, old := p.oldTailWordAt(); old {
+				if component.Utility {
+					return nil, p.mixingError(component, p.current(), word)
+				}
+				break
+			}
+			if p.current().Type != lexer.Ident ||
+				(p.current().Literal != "left" && p.current().Literal != "right") {
+				break
+			}
+			word := p.advance() // left / right
+			if (word.Literal == "left" && component.Value != nil) ||
+				(word.Literal == "right" && component.Value2 != nil) {
+				return nil, p.errorAt(word,
+					"This statusbar already has a "+word.Literal+" side.",
+					"Write each side once, like: "+example)
+			}
+			if !canStartArg(p.current()) || p.isPropStart() {
+				return nil, p.errorAt(p.current(),
+					word.Literal+" needs its text after it.",
+					"Write it like: "+example)
+			}
+			value, err := p.parseComponentArg()
+			if err != nil {
+				return nil, err
+			}
+			if word.Literal == "left" {
+				component.Value = value
+			} else {
+				component.Value2 = value
+			}
+		}
+		if err := p.parseComponentTails(component); err != nil {
+			return nil, err
+		}
+		return component, nil
 	case "table":
 		return p.parseTable(component)
 	}
 
 	// title, text, list, choose, checkboxes, input, textarea,
-	// confirm, progress, spinner, badge, log, footer and status
-	// all start with one value.
-	if !canStartArg(p.current()) {
-		return nil, p.errorAt(p.current(),
-			fmt.Sprintf("%s needs a value after it.", component.Kind),
-			"Write it like: "+example)
+	// confirm, progress, spinner, badge, log, footer, status,
+	// message, content, section, meta and chat all start with
+	// one value. A prompt may omit its placeholder when the
+	// copied prompt source carries one: prompt into message.
+	if component.Kind == "prompt" &&
+		((p.current().Type == lexer.Ident && p.current().Literal == "into") || p.isPropStart()) {
+		// No placeholder written; the checker asks for the
+		// copied default or a written placeholder.
+	} else {
+		if !canStartArg(p.current()) || p.isPropStart() {
+			return nil, p.errorAt(p.current(),
+				fmt.Sprintf("%s needs a value after it.", component.Kind),
+				"Write it like: "+example)
+		}
+		value, err := p.parseComponentArg()
+		if err != nil {
+			return nil, err
+		}
+		component.Value = value
 	}
-	value, err := p.parseComponentArg()
-	if err != nil {
-		return nil, err
-	}
-	component.Value = value
 
 	switch component.Kind {
-	case "input", "textarea", "confirm", "choose", "checkboxes":
-		if tok := p.current(); tok.Type != lexer.Ident || tok.Literal != "into" {
-			return nil, p.errorAt(tok,
+	case "item":
+		// item "Figma" value "Connected" dot green: the value
+		// and dot are each optional, in that order. Value2 is
+		// the right-aligned value text.
+		if p.current().Type == lexer.Ident && p.current().Literal == "value" {
+			p.advance() // value
+			if !canStartArg(p.current()) {
+				return nil, p.errorAt(p.current(),
+					"value needs its text after it, saying the item's right-aligned value.",
+					"Write it like: "+example)
+			}
+			amount, err := p.parseComponentArg()
+			if err != nil {
+				return nil, err
+			}
+			component.Value2 = amount
+		}
+		if p.current().Type == lexer.Ident && p.current().Literal == "dot" {
+			dot := p.advance() // dot
+			component.DotLine, component.DotCol = dot.Line, dot.Column
+			if p.current().Type != lexer.Ident && p.current().Type != lexer.Color {
+				return nil, p.errorAt(p.current(),
+					"dot needs a colour after it, saying the status dot colour.",
+					"Write it like: "+example+". Colours are black, red, green, blue, yellow, magenta, cyan, white, gray, or a hex colour like #22cc88.")
+			}
+			component.Dot = p.advance().Literal
+			if p.current().Type == lexer.Ident && p.current().Literal == "dot" {
+				return nil, p.errorAt(p.current(),
+					"This item already has a status dot.",
+					"Write dot once, like: "+example)
+			}
+		}
+	case "prompt", "input", "textarea", "confirm", "choose", "checkboxes":
+		// prompt "type here..." into message accent-[#5c8aff],
+		// with utility props in any order around into. The old
+		// tails (height/accent/bg words) still parse after into,
+		// never mixed with props. A prompt may carry an
+		// indented meta line under it (parsed after the tails).
+		for {
+			if p.isPropStart() {
+				if err := p.parseProps(component); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if p.current().Type == lexer.Ident && p.current().Literal == "into" {
+				if component.Into != "" || component.IntoExpr != nil {
+					return nil, p.errorAt(p.current(),
+						"This "+component.Kind+" already has an into variable.",
+						"Write into once, like: "+example)
+				}
+				p.advance() // into
+				if err := p.parseIntoTarget(start, component, example); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			break
+		}
+		if component.Into == "" && component.IntoExpr == nil {
+			return nil, p.errorAt(p.current(),
 				fmt.Sprintf("%s needs the word into, naming the variable it fills.", component.Kind),
 				"Write it like: "+example)
 		}
-		p.advance() // into
-		if err := p.parseIntoTarget(start, component, example); err != nil {
-			return nil, err
-		}
 	case "progress":
+		if p.isPropStart() {
+			if err := p.parseProps(component); err != nil {
+				return nil, err
+			}
+		}
 		if tok := p.current(); tok.Type != lexer.Ident || tok.Literal != "value" {
 			return nil, p.errorAt(tok,
 				"progress needs the word value, saying how full the bar is.",
@@ -903,6 +1274,14 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 	}
 	if err := p.parseComponentTails(component); err != nil {
 		return nil, err
+	}
+	if component.Kind == "prompt" &&
+		p.current().Type == lexer.Newline && p.peekAt(1).Type == lexer.Indent {
+		children, err := p.parseComponentBlock(start, "prompt")
+		if err != nil {
+			return nil, err
+		}
+		component.Children = children
 	}
 	return component, nil
 }
@@ -990,4 +1369,173 @@ lineDone:
 		}
 	}
 	return component, nil
+}
+
+// parseComponentDecl parses a component declaration, the
+// copied component source:
+//
+//	component sidebar
+//	    prop --right
+//	    prop w-30
+//	    prop bg-[#111111]
+//	    section "Context"
+//	    item "Figma" value "Connected" dot-green
+//
+// prop lines carry the default utility props (one or more per
+// line, each family once across the declaration). The other
+// lines are default content: section/item for a sidebar,
+// placeholder/meta for a prompt, title/content/footer for a
+// card, left/right for a statusbar. A message declaration
+// carries props only; its text is written at each usage.
+func (p *parser) parseComponentDecl() (Statement, error) {
+	start := p.advance() // component
+	kindTok := p.current()
+	if kindTok.Type != lexer.Ident {
+		return nil, p.errorAt(kindTok,
+			"component needs the component name after it.",
+			"Write it like: component sidebar with prop lines indented under it. Copy one into your project with: tiki add @tui/sidebar")
+	}
+	p.advance() // kind
+	decl := &ComponentDeclStatement{
+		Kind: kindTok.Literal, Line: start.Line, Column: start.Column,
+	}
+	if !declKinds[decl.Kind] {
+		return nil, p.errorAt(kindTok,
+			"I don't know a copy-in component called "+decl.Kind+".",
+			"Copy-in components are sidebar, prompt, message, card and statusbar. Copy one with: tiki add @tui/sidebar — then use sidebar loads components/sidebar.trx, whose declaration you own and can edit.")
+	}
+	// The block: prop lines and default content lines.
+	p.skipNewlines()
+	if p.current().Type != lexer.Indent {
+		return nil, p.errorAt(start,
+			"The component "+decl.Kind+" line needs its prop lines indented under it.",
+			"Put the defaults under it, indented with 4 spaces, like:\ncomponent "+decl.Kind+"\n    prop "+declDefaultProp(decl.Kind))
+	}
+	p.advance() // indent
+	// A scratch component collects the default props so the
+	// duplicate and allowed-prop rules are exactly the usage
+	// rules.
+	scratch := &ComponentStatement{Kind: decl.Kind, Line: start.Line, Column: start.Column}
+	p.skipNewlines()
+	for p.current().Type != lexer.Dedent && p.current().Type != lexer.EOF {
+		if err := p.parseDeclLine(decl, scratch); err != nil {
+			return nil, err
+		}
+		if err := p.expectLineEnd(); err != nil {
+			return nil, err
+		}
+		p.skipNewlines()
+	}
+	if p.current().Type == lexer.Dedent {
+		p.advance()
+	}
+	if len(scratch.Props) == 0 && len(decl.Children) == 0 &&
+		decl.Placeholder == nil && decl.Left == nil && decl.Right == nil {
+		return nil, p.errorAt(start,
+			"This component "+decl.Kind+" declaration is empty, so it customises nothing.",
+			"Put at least one prop line in it, like:\ncomponent "+decl.Kind+"\n    prop "+declDefaultProp(decl.Kind))
+	}
+	decl.Props = scratch.Props
+	p.blockJustEnded = true
+	return decl, nil
+}
+
+func declDefaultProp(kind string) string {
+	switch kind {
+	case "sidebar":
+		return "--right"
+	case "prompt", "message":
+		return "accent-[#5c8aff]"
+	case "card":
+		return "variant-dark"
+	case "statusbar":
+		return "bg-[#111111]"
+	}
+	return "px-2"
+}
+
+// parseDeclLine parses one line inside a component declaration.
+func (p *parser) parseDeclLine(decl *ComponentDeclStatement, scratch *ComponentStatement) error {
+	tok := p.current()
+	if tok.Type != lexer.Ident {
+		return p.errorAt(tok,
+			"A component declaration holds prop lines and default content lines.",
+			"Write a default prop like: prop w-30 — or default content for the "+decl.Kind+", indented under component "+decl.Kind+".")
+	}
+	switch tok.Literal {
+	case "prop":
+		p.advance() // prop
+		if !p.isPropStart() {
+			return p.errorAt(p.current(),
+				"prop needs a utility prop after it, naming a default for the "+decl.Kind+".",
+				"Write it like: prop "+declDefaultProp(decl.Kind)+". Props a "+decl.Kind+" takes are: "+availablePropsText(decl.Kind)+".")
+		}
+		return p.parseProps(scratch)
+	case "placeholder", "left", "right":
+		wantKind := map[string]string{
+			"placeholder": "prompt", "left": "statusbar", "right": "statusbar",
+		}[tok.Literal]
+		if decl.Kind != wantKind {
+			return p.errorAt(tok,
+				"A "+tok.Literal+" default only belongs in a component "+wantKind+" declaration, not component "+decl.Kind+".",
+				declContentFix(decl.Kind))
+		}
+		p.advance() // placeholder / left / right
+		if !canStartArg(p.current()) || p.isPropStart() {
+			return p.errorAt(p.current(),
+				tok.Literal+" needs its text after it.",
+				"Write it like: "+tok.Literal+" \"...\" indented under component "+decl.Kind+".")
+		}
+		value, err := p.parseComponentArg()
+		if err != nil {
+			return err
+		}
+		slot := map[string]*Expression{
+			"placeholder": &decl.Placeholder,
+			"left":        &decl.Left,
+			"right":       &decl.Right,
+		}[tok.Literal]
+		if *slot != nil {
+			return p.errorAt(tok,
+				"This component "+decl.Kind+" already has a "+tok.Literal+" default.",
+				"Keep one "+tok.Literal+" line in the declaration; a usage line can still override it.")
+		}
+		*slot = value
+		return nil
+	}
+	// Default content lines, per component kind.
+	allowed := map[string]map[string]bool{
+		"sidebar":   {"section": true, "item": true},
+		"prompt":    {"meta": true},
+		"card":      {"title": true, "content": true, "footer": true, "text": true},
+		"message":   {},
+		"statusbar": {},
+	}[decl.Kind]
+	if !allowed[tok.Literal] {
+		return p.errorAt(tok,
+			"A component "+decl.Kind+" declaration does not hold a "+tok.Literal+" line.",
+			declContentFix(decl.Kind))
+	}
+	child, err := p.parseComponent()
+	if err != nil {
+		return err
+	}
+	decl.Children = append(decl.Children, child)
+	return nil
+}
+
+func declContentFix(kind string) string {
+	switch kind {
+	case "sidebar":
+		return "A sidebar declaration holds prop lines and section/item default lines, like:\ncomponent sidebar\n    prop --right\n    section \"Context\"\n    item \"7,956 tokens\""
+	case "prompt":
+		return "A prompt declaration holds prop lines, a placeholder line and a meta line, like:\ncomponent prompt\n    prop accent-[#5c8aff]\n    placeholder \"Ask anything...\"\n    meta \"Build · model\""
+	case "card":
+		return "A card declaration holds prop lines and title/content/footer default lines, like:\ncomponent card\n    prop variant-dark\n    title \"Revenue\"\n    content \"$1,240\""
+	case "statusbar":
+		return "A statusbar declaration holds prop lines and left/right default lines, like:\ncomponent statusbar\n    prop bg-[#111111]\n    left \"~/todo-tui\"\n    right \"ctrl+p commands\""
+	case "message":
+		return "A message declaration holds prop lines only; its text is written at each usage, like:\ncomponent message\n    prop variant-user\n    prop accent-[#5c8aff]"
+	}
+	return "Write prop lines indented under component " + kind + "."
 }

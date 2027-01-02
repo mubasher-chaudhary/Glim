@@ -97,6 +97,20 @@ func CheckLib(opts Options, folder, repo, path string) (string, error) {
 	b.WriteString("(edit repo/path/docs/keywords to match where it really lives):\n\n")
 	b.Write(entryJSON)
 	b.WriteString("\n")
+	if info.Name == "tui" {
+		// The copy-in components live at the repository root;
+		// print their registry entries with checksums of the
+		// exact bytes, so the index is never hand-invented.
+		componentsDir := filepath.Join(folder, "..", "..", "components")
+		if components, err := ComponentRegistryEntries(componentsDir, info.Version, ComponentDescriptions); err == nil && len(components) > 0 {
+			componentsJSON, err := json.MarshalIndent(components, "", "  ")
+			if err == nil {
+				b.WriteString("\nCopy-in components: add these to the \"components\" section of registry/index.json:\n\n")
+				b.Write(componentsJSON)
+				b.WriteString("\n")
+			}
+		}
+	}
 	if len(info.Dependencies) > 0 {
 		b.WriteString("\nNote: this library needs other libraries, so its own code was\n")
 		b.WriteString("parsed and declaration-checked, but calls into its dependencies\n")
@@ -197,7 +211,7 @@ func checkLibCode(folder string, info *Info) error {
 // lines, groups, tasks and keep constants.
 func isLibDeclaration(stmt parser.Statement) bool {
 	switch st := stmt.(type) {
-	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl:
+	case *parser.UseStatement, *parser.GroupDecl, *parser.TaskDecl, *parser.ComponentDeclStatement:
 		return true
 	case *parser.AssignStatement:
 		return st.Keep

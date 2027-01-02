@@ -1,0 +1,17 @@
+-- sidebar — copy-in component. This file is yours: edit the
+-- prop defaults and default content, every `use sidebar`
+-- usage picks them up. A usage prop overrides a default of
+-- the same family; writing your own sections in a usage
+-- replaces the default content below.
+-- Copy in with: tiki add @tui/sidebar
+use tui
+
+component sidebar
+    prop --right
+    prop w-30
+    prop py-2
+    prop px-3
+    prop bg-[#111111]
+    section "Context"
+    item "7,956 tokens"
+    item "32% used"

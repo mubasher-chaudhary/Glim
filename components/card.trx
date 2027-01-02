@@ -1,0 +1,13 @@
+-- card — copy-in component. This file is yours: edit the
+-- prop defaults and default title/content/footer; writing
+-- your own in a usage replaces the defaults below.
+-- Copy in with: tiki add @tui/card
+use tui
+
+component card
+    prop variant-dark
+    prop p-2
+    prop border-rounded
+    title "Revenue"
+    content "$1,240" --bold
+    footer "vs last month"

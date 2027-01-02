@@ -17,11 +17,15 @@ import (
 
 // Options controls Tiki commands.
 type Options struct {
-	ProjectDir string       // project folder; defaults to "."
-	CacheDir   string       // defaults to <user cache>/Tricks/tiki
-	BundledDir string       // folder of bundled official libs; "" = search
-	Stdout     io.Writer    // defaults to os.Stdout
-	HTTPClient *http.Client // defaults to a 60s-timeout client
+	ProjectDir string // project folder; defaults to "."
+	CacheDir   string // defaults to <user cache>/Tricks/tiki
+	BundledDir string // folder of bundled official libs; "" = search
+	// ComponentsDir is the folder of bundled copy-in
+	// components for tiki add; "" = search (TRICKS_COMPONENTS,
+	// beside the program, near the project).
+	ComponentsDir string
+	Stdout        io.Writer    // defaults to os.Stdout
+	HTTPClient    *http.Client // defaults to a 60s-timeout client
 	// GitHubBaseURL is where repo zips are fetched from:
 	// <base>/<owner>/<repo>/zip/<ref>. Tests point it at a local
 	// server; the default is https://codeload.github.com.

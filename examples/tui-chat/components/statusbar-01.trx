@@ -1,0 +1,11 @@
+-- statusbar-01 — statusbar preset. This file is yours:
+-- edit the prop defaults and default sides freely.
+-- Copy in with: tiki add @tui/statusbar-01, then: use statusbar-01
+use tui
+
+component statusbar
+    prop bg-[#111111]
+    prop px-2
+    prop py-0
+    left "~/todo-tui"
+    right "ctrl+p commands · esc quit"
