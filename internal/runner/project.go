@@ -600,8 +600,9 @@ func NewProjectTemplate(name, template string) (string, error) {
 			"    input \"Add a todo\" into new_todo\n" +
 			"    footer \"enter add - q quit\"\n\n" +
 			"on key \"enter\"\n" +
-			"    add new_todo to todos\n" +
-			"    new_todo = \"\"\n\n" +
+			"    if new_todo != \"\"\n" +
+			"        add new_todo to todos\n" +
+			"        new_todo = \"\"\n\n" +
 			"start screen\n"
 	}
 	if err := os.WriteFile(filepath.Join(name, "main.trx"), []byte(main), 0o644); err != nil {
@@ -612,7 +613,7 @@ func NewProjectTemplate(name, template string) (string, error) {
 		info += "needs web \"1.2.0\"\n"
 	}
 	if template == "tui" {
-		info += "needs tui \"1.0.0\"\n"
+		info += "needs tui \"1.0.1\"\n"
 	}
 	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)

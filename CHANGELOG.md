@@ -7,6 +7,18 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.2 — TUI input visibility and layout fix
+
+- TUI library 1.0.1: the first input now starts focused, so
+  typing works immediately instead of going nowhere while an
+  empty list held focus. Typed text is always bright white
+  with a visible block cursor and a focus marker.
+- Empty lists show "(nothing yet)" and components stack
+  compactly from the top, footer pinned to the bottom. The
+  tui template no longer adds blank todos on empty enter.
+- `box` documented as the card component (bordered, titled,
+  padded).
+
 ## v0.9.1 — TUI vendor bundle fix
 
 - Installer now includes the vendored Bubble Tea dependencies

@@ -35,7 +35,7 @@ func TestNewProjectTemplateTUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(info), `needs tui "1.0.0"`) {
+	if !strings.Contains(string(info), `needs tui "1.0.1"`) {
 		t.Errorf("tricks.info missing needs tui:\n%s", info)
 	}
 	if _, err := NewProjectTemplate(filepath.Join(root, "nope"), "banana"); err == nil ||
@@ -52,7 +52,7 @@ func TestNewProjectTemplateTUI(t *testing.T) {
 func writeVendoredTUILib(t *testing.T, dir string) {
 	t.Helper()
 	files := map[string]string{
-		"tricks.info": "name \"tui\"\nversion \"1.0.0\"\nentry \"api.trx\"\n" +
+		"tricks.info": "name \"tui\"\nversion \"1.0.1\"\nentry \"api.trx\"\n" +
 			"description \"Fake official tui for tests.\"\nnative yes\n",
 		"api.trx":   "-- fake tui surface for tests\n",
 		"README.md": "# tui\n",

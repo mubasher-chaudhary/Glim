@@ -172,25 +172,25 @@ func TestTabFocusCycleNested(t *testing.T) {
 	list := List(func() []string { return []string{"a", "b"} })
 	app := NewApp("x")
 	app.Add(Box("Panel", Column(list, Input("Add", &value))))
-	// List focused first.
-	app.HandleKey("down")
-	if list.Selected() != 1 {
-		t.Fatal("list should start focused")
-	}
-	app.HandleKey("tab") // -> input
+	// Input focused first, so typing works immediately.
 	app.HandleKey("z")
 	if value != "z" {
-		t.Fatalf("input should be focused after tab, value=%q", value)
+		t.Fatalf("input should start focused, value=%q", value)
 	}
 	app.HandleKey("tab") // wraps -> list
-	app.HandleKey("up")
-	if list.Selected() != 0 {
-		t.Fatal("focus did not wrap back to list")
+	app.HandleKey("down")
+	if list.Selected() != 1 {
+		t.Fatal("tab should focus list")
 	}
-	app.HandleKey("shift+tab") // -> input again
+	app.HandleKey("tab") // -> input again
 	app.HandleKey("y")
 	if value != "zy" {
-		t.Fatalf("shift+tab should focus input, value=%q", value)
+		t.Fatalf("tab should wrap back to input, value=%q", value)
+	}
+	app.HandleKey("shift+tab") // -> list
+	app.HandleKey("up")
+	if list.Selected() != 0 {
+		t.Fatal("shift+tab should focus list")
 	}
 }
 
@@ -214,8 +214,7 @@ func TestOnKeyWithBuiltinsTodoPattern(t *testing.T) {
 			todos = todos[1:]
 		}
 	})
-	// Typing d in the input must not delete.
-	app.HandleKey("tab")
+	// Input starts focused; typing d must not delete.
 	for _, k := range []string{"d", "o", "n", "e"} {
 		app.HandleKey(k)
 	}
@@ -226,8 +225,8 @@ func TestOnKeyWithBuiltinsTodoPattern(t *testing.T) {
 	if len(todos) != 2 || todos[1] != "done" || newTodo != "" {
 		t.Fatalf("after enter: todos=%v new=%q", todos, newTodo)
 	}
-	// Back to list; d deletes.
-	app.HandleKey("shift+tab")
+	// Tab to list; d deletes.
+	app.HandleKey("tab")
 	app.HandleKey("d")
 	if len(todos) != 1 || todos[0] != "done" {
 		t.Fatalf("after d: todos=%v", todos)
@@ -338,10 +337,51 @@ func TestEmptyComponents(t *testing.T) {
 		Table([]string{"H"}, func() [][]string { return nil }),
 	)
 	out := app.Render(30, 8)
-	mustContain(t, out, "(empty)", "H")
+	mustContain(t, out, "(nothing yet)", "H")
 	app.HandleKey("down")
 	app.HandleKey("enter") // no panic, no select
 	if !app.HandleKey("q") {
 		t.Fatal("q should quit")
 	}
+}
+
+// Regression (owner Windows test): with list + input on screen,
+// typing must land in the input immediately and render visibly,
+// and an empty list must not push the input down the screen.
+func TestTypingVisibleAndCompactLayout(t *testing.T) {
+	todos := []string{}
+	newTodo := ""
+	app := NewApp("todo-tui")
+	app.Add(
+		Title("Hello from todo-tui!"),
+		List(func() []string { return todos }),
+		Input("Add a todo", &newTodo),
+		Footer("enter add - q quit"),
+	)
+	for _, k := range []string{"b", "u", "y", "space", "m", "i", "l", "k"} {
+		app.HandleKey(k)
+	}
+	if newTodo != "buy milk" {
+		t.Fatalf("typing did not reach input: %q", newTodo)
+	}
+	out := app.Render(60, 24)
+	mustContain(t, out, "(nothing yet)", "Add a todo: ", "buy milk", "\x1b[97m", "█")
+	lines := strings.Split(out, "\n")
+	// Compact from top: name, title, placeholder, input adjacent.
+	if !strings.Contains(lines[2], "(nothing yet)") {
+		t.Errorf("placeholder not on line 3: %q\n%s", lines[2], out)
+	}
+	if !strings.Contains(lines[3], "Add a todo:") || !strings.Contains(lines[3], "buy milk") {
+		t.Errorf("input not adjacent under list: %q\n%s", lines[3], out)
+	}
+	if !strings.Contains(lines[23], "q quit") {
+		t.Errorf("footer not pinned bottom: %q", lines[23])
+	}
+}
+
+func TestBoxCardPadding(t *testing.T) {
+	app := NewApp("x")
+	app.Add(Box("Services", Text("2 running")))
+	out := app.Render(30, 8)
+	mustContain(t, out, "┌─ Services", "│ 2 running")
 }

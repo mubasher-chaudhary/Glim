@@ -557,7 +557,8 @@ start screen
 ```
 Rules, exact shapes only:
 - Components: `title/text/footer/status/spinner <text> [in
-  <color> bold|dim|underline]`, `box "Title"` + block, `row` /
+  <color> bold|dim|underline]`, `box "Title"` + block (the card component: bordered,
+  titled, padded), `row` /
   `column` + block, `list <list of text>`, `input "prompt" into
   <text variable>`, `confirm "prompt" into <yes-no variable>`,
   `table "H1", "H2" from <list of list of text>`, `progress
@@ -570,7 +571,8 @@ Rules, exact shapes only:
   `on select index, item` (index is 1-based, item text; one
   only), `on submit value` (text; confirm submits "yes"/"no";
   one only).
-- Keys: tab/shift+tab move focus (list/input/confirm/table),
+- Keys: the first input starts focused, so typing works at
+  once; tab/shift+tab move focus (list/input/confirm/table),
   arrows move in list/table, enter selects/submits. While an
   input is focused, letters type (q types a q) and do not fire
   on key; special keys still fire, and on key "enter" sees the

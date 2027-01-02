@@ -39,8 +39,11 @@ column
     text "two"
 ```
 
-`box` draws a thin border with a title. `row` splits the width
-equally between its children. `column` stacks vertically.
+`box` is the card component: it draws a thin border with a
+title and one space of padding inside, like a card. `row`
+splits the width equally between its children. `column` stacks
+vertically. Components stack compactly from the top; `footer`
+stays pinned to the bottom.
 
 ## list
 

@@ -1,5 +1,5 @@
 name "tui"
-version "1.0.0"
+version "1.0.1"
 tricks "0.9.0"
 entry "api.trx"
 description "The official Tricks TUI library: full-screen terminal apps with lists, inputs, tables and boxes in plain words."

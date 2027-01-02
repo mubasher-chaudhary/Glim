@@ -157,8 +157,10 @@ func clampInt(v, lo, hi int) int {
 
 var (
 	accentStyle = lipgloss.NewStyle().Foreground(lipgloss.Cyan).Bold(true)
-	dimStyle    = lipgloss.NewStyle().Faint(true)
-	boldStyle   = lipgloss.NewStyle().Bold(true)
+	// Explicit bright gray, never Faint: faint text can render
+	// invisible on some Windows terminals/profiles.
+	dimStyle  = lipgloss.NewStyle().Foreground(lipgloss.BrightBlack)
+	boldStyle = lipgloss.NewStyle().Bold(true)
 )
 
 // ---- simple components ----
@@ -520,7 +522,7 @@ func (l *ListComponent) render(ctx *renderCtx, width, height int) []string {
 		return nil
 	}
 	if len(items) == 0 {
-		return []string{dimStyle.Render(truncateVis("  (empty)", width))}
+		return []string{dimStyle.Render(truncateVis("  (nothing yet)", width))}
 	}
 	win := height
 	if win < 0 || win > len(items) {
@@ -595,9 +597,13 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 	}
 	v := in.sync()
 	focused := ctx != nil && ctx.app != nil && ctx.app.focused() == Component(in)
-	prompt := ""
+	marker := "  "
+	if focused {
+		marker = "> "
+	}
+	prompt := marker
 	if in.prompt != "" {
-		prompt = in.prompt + ": "
+		prompt += in.prompt + ": "
 	}
 	runes := []rune(v)
 	display := v
@@ -619,10 +625,14 @@ func (in *InputComponent) render(ctx *renderCtx, width, height int) []string {
 		}
 		display = string(dr[start : start+avail])
 	}
+	// Typed text (and the block cursor) always explicit bright
+	// white (raw SGR 97, so profile detection cannot dim it),
+	// never dim, focused or not.
+	styled := "\x1b[97m" + display + "\x1b[m"
 	if focused {
-		return []string{accentStyle.Render(prompt) + display}
+		return []string{accentStyle.Render(prompt) + styled}
 	}
-	return []string{prompt + display}
+	return []string{prompt + styled}
 }
 
 func (in *InputComponent) insert(s string) {
@@ -1006,6 +1016,7 @@ type App struct {
 	onSelect   []func(index int, item string)
 	onSubmit   []func(value string)
 	focusIdx   int
+	focusInit  bool
 	width      int
 	height     int
 	tick       int
@@ -1067,6 +1078,18 @@ func (a *App) focused() Component {
 	flat := a.interactives()
 	if len(flat) == 0 {
 		return nil
+	}
+	if !a.focusInit {
+		// Start on the first input when there is one, so typing
+		// works immediately instead of going nowhere while an
+		// (often empty) list holds focus. Tab reaches the rest.
+		a.focusInit = true
+		for i, c := range flat {
+			if _, ok := c.(*InputComponent); ok {
+				a.focusIdx = i
+				break
+			}
+		}
 	}
 	a.focusIdx = clampInt(a.focusIdx, 0, len(flat)-1)
 	return flat[a.focusIdx]
