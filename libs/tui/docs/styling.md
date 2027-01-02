@@ -14,7 +14,7 @@ status "ready" in cyan
 spinner "Working" in yellow
 ```
 
-Colors: red, green, blue, yellow, magenta, cyan, white, gray.
+Colors: black, red, green, blue, yellow, magenta, cyan, white, gray.
 Unknown style words and two colors are compile errors with a
 Fix line, like every Tricks error.
 
@@ -32,6 +32,20 @@ row
 
 `bg` alone works too: `box "Left" bg blue`. Only `box` takes
 `bg`; text inside keeps its own style.
+
+For a pure colour panel with no border, title or padding,
+end the card with `no border` and give it an empty title.
+The background then fills the whole rectangle edge to edge:
+
+```tricks
+box "" width 25 height full bg gray no border
+    text ""
+box "" width 75 height full bg black no border
+    text ""
+```
+
+`height full` fills the available height. `in` colour does
+not combine with `no border` — there is no border to colour.
 
 Themes, custom borders and mouse support are planned for a
 later phase; the component shapes will not change.

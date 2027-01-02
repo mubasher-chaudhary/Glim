@@ -148,8 +148,12 @@ screen         = "screen" [ plain-text ] newline indent
 component      = ("title"|"text"|"footer"|"status"|"spinner")
                    expression [ style-tail ]
                | "box" expression [ "width" whole ]
-                   [ "height" whole ] [ style-tail ]
-                   [ "bg" color ] block-components
+                   [ "height" ( whole | "full" ) ]
+                   [ style-tail ] [ "bg" color ]
+                   [ "no" "border" ] block-components
+                   (* height full fills the available height.
+                      no border: borderless card, empty title,
+                      no padding, bg fills edge to edge. *)
                | ("row"|"column") block-components
                | "list" expression
                | "input" expression "into" name

@@ -559,3 +559,65 @@ func runeLastIndex(s, sub string) int {
 	}
 	return len([]rune(s[:i]))
 }
+
+// Owner sidebar, exact: left dark gray 25 percent, rest pure
+// black, full height, no padding, no border, no title, no
+// gaps. At 100x30 every line is 25 gray cells then 75 black
+// cells, starting at the very top-left.
+func TestBorderlessSidebarExact(t *testing.T) {
+	app := NewApp("")
+	app.Add(Row(
+		SizedFull(BoxNoBorder("gray", Text("")), 25),
+		SizedFull(BoxNoBorder("black", Text("")), 75),
+	))
+	out := app.Render(100, 30)
+	lines := strings.Split(out, "\n")
+	if len(lines) != 30 {
+		t.Fatalf("rendered %d lines, want 30:\n%q", len(lines), out)
+	}
+	for _, border := range []string{"┌", "┐", "└", "┘", "│", "─"} {
+		if strings.Contains(out, border) {
+			t.Errorf("border character %q in borderless render:\n%q", border, out)
+		}
+	}
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "\x1b[100m") {
+			t.Errorf("line %d does not start with gray bg at column 0: %q", i, l)
+		}
+		if !strings.Contains(l, "\x1b[40m") {
+			t.Errorf("line %d has no black bg: %q", i, l)
+		}
+		if got := visWidth(l); got != 100 {
+			t.Errorf("line %d visible width = %d, want 100: %q", i, got, l)
+		}
+		plain := stripANSI(l)
+		if plain != strings.Repeat(" ", 100) {
+			t.Errorf("line %d is not pure filled space: %q", i, plain)
+		}
+		// Gray segment is exactly the first 25 cells: the
+		// black bg code starts after 25 spaces of gray.
+		gray := strings.Index(l, "\x1b[100m")
+		black := strings.Index(l, "\x1b[40m")
+		if gray < 0 || black < 0 || visWidth(l[gray:black]) != 25 {
+			t.Errorf("line %d gray segment width = %d, want 25: %q", i, visWidth(l[gray:black]), l)
+		}
+	}
+}
+
+// Borderless content sits at the edge with no padding, and a
+// fixed-height borderless card pads with its bg.
+func TestBorderlessContentNoPadding(t *testing.T) {
+	app := NewApp("")
+	app.Add(Sized(BoxNoBorder("gray", Text("menu")), 25, 3))
+	out := app.Render(40, 6)
+	lines := strings.Split(out, "\n")
+	if !strings.Contains(stripANSI(lines[0]), "menu") || strings.HasPrefix(stripANSI(lines[0]), " ") {
+		t.Errorf("content not at edge: %q", lines[0])
+	}
+	if got := visWidth(lines[1]); got != 10 {
+		t.Errorf("padded line width = %d, want 10 (25%% of 40): %q", got, lines[1])
+	}
+	if !strings.Contains(lines[1], "\x1b[100m") {
+		t.Errorf("padded line has no gray bg: %q", lines[1])
+	}
+}

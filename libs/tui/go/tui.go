@@ -250,6 +250,37 @@ func childrenFlex(children []Component) bool {
 // allocate splits height among children: natural heights when they
 // fit; otherwise flexible children shrink first (to at least 1),
 // then trailing children are truncated.
+// wantsFullHeight reports whether a component asks to fill
+// the available height (box ... height full, possibly nested
+// in a row, column or box).
+func wantsFullHeight(c Component) bool {
+	switch v := c.(type) {
+	case *sizedComp:
+		return v.fullHeight || wantsFullHeight(v.child)
+	case *rowComp:
+		for _, ch := range v.children {
+			if wantsFullHeight(ch) {
+				return true
+			}
+		}
+	case *columnComp:
+		for _, ch := range v.children {
+			if wantsFullHeight(ch) {
+				return true
+			}
+		}
+	case *boxComp:
+		for _, ch := range v.children {
+			if wantsFullHeight(ch) {
+				return true
+			}
+		}
+	case *styledComp:
+		return wantsFullHeight(v.child)
+	}
+	return false
+}
+
 func allocate(children []Component, width, height int) []int {
 	alloc := make([]int, len(children))
 	sum := 0
@@ -258,6 +289,24 @@ func allocate(children []Component, width, height int) []int {
 			alloc[i] = c.naturalHeight(width)
 		}
 		sum += alloc[i]
+	}
+	if height >= 0 && sum < height {
+		// height full children take the remaining height,
+		// shared equally when there are several.
+		var full []int
+		for i, c := range children {
+			if c != nil && wantsFullHeight(c) {
+				full = append(full, i)
+			}
+		}
+		if len(full) > 0 {
+			extra := height - sum
+			share := splitWidth(extra, len(full))
+			for j, i := range full {
+				alloc[i] += share[j]
+			}
+			sum = height
+		}
 	}
 	if height < 0 || sum <= height {
 		return alloc
@@ -317,9 +366,10 @@ func (c *columnComp) render(ctx *renderCtx, width, height int) []string {
 // lines including any border (0 = natural height). Content is
 // clipped or padded to a fixed height.
 type sizedComp struct {
-	child    Component
-	widthPct int
-	height   int
+	child      Component
+	widthPct   int
+	height     int
+	fullHeight bool // height full: fill the available height
 }
 
 // Sized gives a component an explicit width percent and/or
@@ -328,7 +378,16 @@ func Sized(child Component, widthPct, height int) Component {
 	if child == nil || (widthPct <= 0 && height <= 0) {
 		return child
 	}
-	return &sizedComp{child, widthPct, height}
+	return &sizedComp{child: child, widthPct: widthPct, height: height}
+}
+
+// SizedFull is Sized with height full: the component fills
+// the available height (box "" width 25 height full ...).
+func SizedFull(child Component, widthPct int) Component {
+	if child == nil {
+		return child
+	}
+	return &sizedComp{child: child, widthPct: widthPct, fullHeight: true}
 }
 
 func (c *sizedComp) flex() bool { return c.child != nil && c.child.flex() }
@@ -348,6 +407,9 @@ func (c *sizedComp) sizedWidth(width int) int {
 }
 
 func (c *sizedComp) naturalHeight(width int) int {
+	if c.fullHeight {
+		return 0 // allocate gives it the remaining height
+	}
 	if c.height > 0 {
 		return c.height
 	}
@@ -371,12 +433,18 @@ func (c *sizedComp) renderAt(ctx *renderCtx, width, height int) []string {
 	if c.height > 0 && (h < 0 || c.height < h) {
 		h = c.height
 	}
-	if c.height > 0 && ctx != nil {
+	if (c.height > 0 || c.fullHeight) && ctx != nil {
 		filled := *ctx
 		filled.fill = true
 		ctx = &filled
 	}
 	lines := c.child.render(ctx, width, h)
+	if c.fullHeight && height > 0 {
+		lines = limitLines(lines, height)
+		for len(lines) < height {
+			lines = append(lines, "")
+		}
+	}
 	if c.height > 0 {
 		lines = limitLines(lines, c.height)
 		for len(lines) < c.height && (height < 0 || len(lines) < height) {
@@ -491,6 +559,7 @@ type boxComp struct {
 	title    string
 	style    string // in <colour> [bold|dim|underline] words; "" = none
 	bg       string // bg <colour> word; "" = none
+	noBorder bool   // no border: no border, title or padding
 	children []Component
 }
 
@@ -504,11 +573,25 @@ func Box(title string, children ...Component) Component {
 func BoxStyled(title, style, bg string, children ...Component) Component {
 	return &boxComp{title: title, style: style, bg: bg, children: children}
 }
+
+// BoxNoBorder is a borderless card (box "" bg gray no border):
+// no border characters, no title, no interior padding. The bg
+// colour fills the whole rectangle edge to edge, so a row of
+// borderless full-height cards is a pure sidebar layout.
+func BoxNoBorder(bg string, children ...Component) Component {
+	return &boxComp{bg: bg, noBorder: true, children: children}
+}
 func (c *boxComp) flex() bool { return childrenFlex(c.children) }
 func (c *boxComp) naturalHeight(width int) int {
+	if c.noBorder {
+		return childrenNatural(c.children, width)
+	}
 	return childrenNatural(c.children, max(0, width-4)) + 2
 }
 func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
+	if c.noBorder {
+		return c.renderNoBorder(ctx, width, height)
+	}
 	if width < 2 || height == 0 {
 		return nil
 	}
@@ -550,6 +633,32 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 	}
 	lines = append(lines, border("└"+strings.Repeat("─", max(0, width-2))+"┘"))
 	return limitLines(lines, height)
+}
+
+// renderNoBorder draws a borderless card: children at the
+// very edge, no padding, bg filling every cell of the
+// rectangle including empty lines.
+func (c *boxComp) renderNoBorder(ctx *renderCtx, width, height int) []string {
+	if width <= 0 || height == 0 {
+		return nil
+	}
+	body := renderColumn(ctx, c.children, width, height)
+	if height > 0 {
+		body = limitLines(body, height)
+		for len(body) < height {
+			body = append(body, "")
+		}
+	}
+	bgCodes := bgCode(c.bg)
+	lines := make([]string, len(body))
+	for i, l := range body {
+		line := padVis(l, width)
+		if bgCodes != "" {
+			line = applySGR(strings.ReplaceAll(line, "\x1b[m", "\x1b[m\x1b["+bgCodes+"m"), bgCodes)
+		}
+		lines[i] = line
+	}
+	return lines
 }
 
 // ---- interactive components ----
@@ -1055,6 +1164,8 @@ func styleCodes(style string) string {
 	var codes []string
 	for _, w := range strings.Fields(strings.ToLower(style)) {
 		switch w {
+		case "black":
+			codes = append(codes, "30")
 		case "red":
 			codes = append(codes, "31")
 		case "green":
@@ -1086,6 +1197,8 @@ func styleCodes(style string) string {
 // (blue -> "44"). Unknown words give "".
 func bgCode(colour string) string {
 	switch strings.ToLower(colour) {
+	case "black":
+		return "40"
 	case "red":
 		return "41"
 	case "green":
@@ -1114,7 +1227,7 @@ func applySGR(s, codes string) string {
 }
 
 // Styled applies style words to a component. Known words: red,
-// green, blue, yellow, magenta, cyan, white, gray, bold, dim,
+// black, green, blue, yellow, magenta, cyan, white, gray, bold, dim,
 // underline. Unknown words are ignored. Styling is emitted as a
 // single SGR sequence around each line so the text stays intact.
 func Styled(c Component, style string) Component {

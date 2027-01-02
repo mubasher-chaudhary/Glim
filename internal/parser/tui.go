@@ -72,12 +72,18 @@ type ComponentStatement struct {
 	Background string
 	BgLine     int
 	BgCol      int
-	Children   []*ComponentStatement
-	Into       string
-	IntoExpr   Expression
-	IntoLine   int
-	IntoColumn int
-	Headers    []string
+	// NoBorder is a borderless card tail: no border. It comes
+	// after any bg colour and removes the border, title and
+	// interior padding, so bg fills the whole rectangle.
+	NoBorder     bool
+	NoBorderLine int
+	NoBorderCol  int
+	Children     []*ComponentStatement
+	Into         string
+	IntoExpr     Expression
+	IntoLine     int
+	IntoColumn   int
+	Headers      []string
 	// WidthExpr/HeightExpr hold a box size tail as written:
 	// box "Left" width 30 height 10. Width is a percent of the
 	// available width, Height total card lines including the
@@ -85,6 +91,8 @@ type ComponentStatement struct {
 	// range) and fills Width/Height; 0 means not written.
 	WidthExpr  Expression
 	HeightExpr Expression
+	// HeightFull is height full: fill the available height.
+	HeightFull bool
 	Width      int
 	Height     int
 	Line       int
@@ -333,8 +341,8 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 // instead of being read as a task call's inputs: the style words
 // (text greeting in red) and the tail words into and value.
 var tuiStyleStops = []string{
-	"into", "value", "width", "height", "bg",
-	"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
+	"into", "value", "width", "height", "full", "bg", "no", "border",
+	"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
 	"bold", "dim", "underline",
 }
 
@@ -359,13 +367,13 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 	if p.current().Type == lexer.In {
 		in := p.advance() // in
 		component.StyleLine, component.StyleCol = in.Line, in.Column
-		for p.current().Type == lexer.Ident && p.current().Literal != "bg" {
+		for p.current().Type == lexer.Ident && p.current().Literal != "bg" && p.current().Literal != "no" {
 			component.Style = append(component.Style, p.advance().Literal)
 		}
 		if len(component.Style) == 0 {
 			return p.errorAt(p.current(),
 				"in needs a colour after it, saying how this is styled.",
-				"Write it like: text \"hello\" in red bold, or box \"Left\" in cyan bg blue. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: text \"hello\" in red bold, or box \"Left\" in cyan bg blue. Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
 		}
 	}
 	// Optional background, after any in style:
@@ -376,7 +384,7 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 		if p.current().Type != lexer.Ident {
 			return p.errorAt(p.current(),
 				"bg needs a colour after it, saying the background colour.",
-				"Write it like: box \"Left\" in cyan bg blue. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: box \"Left\" in cyan bg blue. Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
 		}
 		component.Background = p.advance().Literal
 		if p.current().Type == lexer.Ident && p.current().Literal == "bg" {
@@ -389,6 +397,35 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 				"in comes before bg in a style.",
 				"Write it in this order: box \"Left\" in cyan bg blue")
 		}
+	}
+	// Optional borderless tail, last: no border. It removes
+	// the border, title and interior padding, so a bg colour
+	// fills the whole rectangle edge to edge.
+	// no is the yes-no word, so it arrives as its own token.
+	if p.current().Type == lexer.No {
+		no := p.advance() // no
+		component.NoBorderLine, component.NoBorderCol = no.Line, no.Column
+		if p.current().Type != lexer.Ident || p.current().Literal != "border" {
+			return p.errorAt(p.current(),
+				"no needs the word border after it, saying this card has no border.",
+				"Write it like: box \"\" width 25 height full bg gray no border")
+		}
+		p.advance() // border
+		component.NoBorder = true
+		if p.current().Type == lexer.No {
+			return p.errorAt(p.current(),
+				"This already says no border.",
+				"Write no border once, at the end, like: box \"\" bg gray no border")
+		}
+		if p.current().Type == lexer.In || (p.current().Type == lexer.Ident && p.current().Literal == "bg") {
+			return p.errorAt(p.current(),
+				"no border comes last, after any in colour and bg colour.",
+				"Write it in this order: box \"\" width 25 height full bg gray no border")
+		}
+	} else if p.current().Type == lexer.Ident && p.current().Literal == "border" {
+		return p.errorAt(p.current(),
+			"border on its own does not say what to do with the border.",
+			"Write no border to remove it, like: box \"\" bg gray no border. Without those words a box keeps its border.")
 	}
 	return nil
 }
@@ -412,7 +449,7 @@ func (p *parser) parseSizeTail(component *ComponentStatement) error {
 				"This box already has a width.",
 				"Write width once, like: box \"Left\" width 30")
 		}
-		if word.Literal == "height" && component.HeightExpr != nil {
+		if word.Literal == "height" && (component.HeightExpr != nil || component.HeightFull) {
 			return p.errorAt(word,
 				"This box already has a height.",
 				"Write height once, like: box \"Left\" height 10")
@@ -420,10 +457,20 @@ func (p *parser) parseSizeTail(component *ComponentStatement) error {
 		if word.Literal == "height" {
 			seenHeight = true
 		}
+		if word.Literal == "height" && p.current().Type == lexer.Ident && p.current().Literal == "full" {
+			p.advance() // full
+			component.HeightFull = true
+			continue
+		}
+		if word.Literal == "width" && p.current().Type == lexer.Ident && p.current().Literal == "full" {
+			return p.errorAt(p.current(),
+				"width takes a percent, not the word full. Only height can be full.",
+				"Write it like: box \"\" width 25 height full bg gray no border")
+		}
 		if !canStartArg(p.current()) && p.current().Type != lexer.Minus {
 			return p.errorAt(p.current(),
 				word.Literal+" needs a whole number after it.",
-				"Write it like: box \"Left\" width 30 height 10")
+				"Write it like: box \"Left\" width 30 height 10, or height full to fill the available height")
 		}
 		value, err := p.parseComponentArg()
 		if err != nil {

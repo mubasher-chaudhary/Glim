@@ -561,23 +561,44 @@ Rules, exact shapes only:
   heading; `footer`/`status` are optional.
 - Components: `title/text/footer/status/spinner <text> [in
   <color> bold|dim|underline]`, `box "Title" [width <percent>]
-  [height <lines>] [in <color> bold|dim|underline] [bg <color>]`
-  + block (the card component: bordered, titled, padded; order
-  width, height, in, bg, each optional; in colours border+
-  heading, bg fills interior; only box takes bg), `row` /
+  [height <lines>|full] [in <color> bold|dim|underline]
+  [bg <color>] [no border]` + block (the card component:
+  bordered, titled, padded; order width, height, in, bg,
+  no border, each optional; in colours border+heading, bg
+  fills interior; only box takes bg/no border), `row` /
   `column` + block, `list <list of text>`, `input "prompt" into
   <text variable>`, `confirm "prompt" into <yes-no variable>`,
   `table "H1", "H2" from <list of list of text>`, `progress
-  "label" value <number-or-decimal>` (0-100). Colors: red
-  green blue yellow magenta cyan white gray.
+  "label" value <number-or-decimal>` (0-100). Colors: black
+  red green blue yellow magenta cyan white gray.
 - Card size: width is a percent of the available width
   (1-100, plain whole number); in a row, when every child has
   a width percents are exact and leftover stays empty on the
   right (20+30 uses 50%), children without width share the
   remainder equally, no widths = equal split, row widths must
   total 100 or less. Height is total card lines
-  including border (minimum 3); content pads inside or clips.
+  including border (minimum 3), or `height full` to fill the
+  available height; content pads inside or clips.
   Only box takes width/height.
+- Borderless card: `box "" width 25 height full bg gray
+  no border` — empty title, `no border` last. No border
+  characters, no title, no interior padding; bg fills the
+  whole rectangle edge to edge. `in` colour with no border
+  and a non-empty title with no border are compile errors.
+  Sidebar layout, exact (dark gray 25%, black rest, full
+  height, no gaps; no footer = no reserved line):
+```tricks
+use tui
+
+screen
+    row
+        box "" width 25 height full bg gray no border
+            text ""
+        box "" width 75 height full bg black no border
+            text ""
+
+start screen
+```
 - Exactly one screen, exactly one `start screen` last.
   Components only inside screen/box/row/column.
 - Events: `on key "enter"` (key names enter/esc/q/up/down/
@@ -599,7 +620,7 @@ Rules, exact shapes only:
 - `use tui` without installing is an error: run
   `tiki install tui`. Scaffold: `tricks new app --template tui`.
   Examples: examples/hello-tui, examples/tui-todo,
-  examples/tui-dashboard. Lib docs: libs/tui/docs/.
+  examples/tui-dashboard, examples/tui-sidebar. Lib docs: libs/tui/docs/.
 
 ### Concurrency (no use line needed; wait needs use time)
 ```tricks

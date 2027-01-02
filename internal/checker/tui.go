@@ -38,7 +38,7 @@ var tuiComponentNames = []string{
 // tuiColors are the style colours: text "hello" in red bold.
 var tuiColors = map[string]bool{
 	"red": true, "green": true, "blue": true, "yellow": true,
-	"magenta": true, "cyan": true, "white": true, "gray": true,
+	"black": true, "magenta": true, "cyan": true, "white": true, "gray": true,
 }
 
 // tuiStyleWords are the style words that may follow a colour.
@@ -189,7 +189,7 @@ func (c *checker) checkComponents(components []*parser.ComponentStatement, s *sc
 // line, bottom border — height 1 and 2 cannot draw a card).
 // Only box takes a size.
 func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
-	if st.WidthExpr == nil && st.HeightExpr == nil {
+	if st.WidthExpr == nil && st.HeightExpr == nil && !st.HeightFull {
 		return nil
 	}
 	if st.Kind != "box" {
@@ -209,7 +209,7 @@ func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
 		if !ok || lit.IsDecimal {
 			return 0, c.errorExpr(expr,
 				fmt.Sprintf("%s needs a plain whole number written in the code, so the layout is known before the program runs.", word),
-				"Write it like: box \"Left\" width 30 height 10")
+				"Write it like: box \"Left\" width 30 height 10, or height full to fill the available height")
 		}
 		var n int
 		if _, err := fmt.Sscanf(lit.Literal, "%d", &n); err != nil {
@@ -236,7 +236,13 @@ func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
 		if err != nil {
 			return err
 		}
-		if n < 3 {
+		if st.NoBorder {
+			if n < 1 {
+				return c.errorExpr(st.HeightExpr,
+					fmt.Sprintf("height %d is too short: a borderless card still needs at least height 1, or height full to fill the available height.", n),
+					"Write it like: box \"\" width 25 height full bg gray no border")
+			}
+		} else if n < 3 {
 			return c.errorExpr(st.HeightExpr,
 				fmt.Sprintf("height %d is too short for a card: height counts every line including the border, so the smallest card is height 3 (top border, one content line, bottom border).", n),
 				"Write it like: box \"Left\" height 10")
@@ -374,6 +380,23 @@ func (c *checker) checkComponentText(st *parser.ComponentStatement, expr parser.
 // checkComponentStyle checks an in <colour> [bold|dim|underline]
 // tail. Only the text components may be styled.
 func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
+	if st.NoBorder {
+		if st.Kind != "box" {
+			return c.errorAt(st.NoBorderLine, st.NoBorderCol,
+				fmt.Sprintf("Only a box (card) takes no border; the %s component never draws a border.", st.Kind),
+				"Put it inside a borderless box instead, like:\nbox \"\" bg gray no border\n    "+componentExample(st.Kind))
+		}
+		if len(st.Style) > 0 {
+			return c.errorAt(st.StyleLine, st.StyleCol,
+				"in colours the border and heading, but this box says no border, so there is nothing for in to colour.",
+				"Remove the in colour, like: box \"\" width 25 height full bg gray no border. Or remove no border to keep the coloured border.")
+		}
+		if lit, ok := st.Value.(*parser.StringLiteral); ok && !emptyTextLiteral(lit) {
+			return c.errorExpr(st.Value,
+				"This box says no border, so its title would never be shown: a borderless card has no heading.",
+				"Give it an empty title, like: box \"\" width 25 height full bg gray no border. Or remove no border to show the title on the border.")
+		}
+	}
 	if st.Background != "" {
 		if st.Kind != "box" {
 			return c.errorAt(st.BgLine, st.BgCol,
@@ -381,8 +404,8 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 				"Put it inside a styled box instead, like:\nbox \"Panel\" bg blue\n    "+componentExample(st.Kind))
 		}
 		if !tuiColors[st.Background] {
-			fix := "Colours are red, green, blue, yellow, magenta, cyan, white and gray, like: box \"Left\" in cyan bg blue"
-			if suggestion := closestName(st.Background, []string{"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+			fix := "Colours are black, red, green, blue, yellow, magenta, cyan, white and gray, like: box \"Left\" in cyan bg blue"
+			if suggestion := closestName(st.Background, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
 				fix = fmt.Sprintf("Did you mean bg %s? %s", suggestion, fix)
 			}
 			return c.errorAt(st.BgLine, st.BgCol,
@@ -404,10 +427,10 @@ func (c *checker) checkComponentStyle(st *parser.ComponentStatement) error {
 		if tuiStyleWords[colour] {
 			return c.errorAt(st.StyleLine, st.StyleCol,
 				fmt.Sprintf("in %s names a style but no colour. A style starts with a colour.", colour),
-				"Write it like: text \"hello\" in red "+colour+". Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+				"Write it like: text \"hello\" in red "+colour+". Colours are black, red, green, blue, yellow, magenta, cyan, white and gray.")
 		}
-		fix := "Colours are red, green, blue, yellow, magenta, cyan, white and gray, optionally followed by bold, dim or underline, like: text \"hello\" in red bold"
-		if suggestion := closestName(colour, []string{"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
+		fix := "Colours are black, red, green, blue, yellow, magenta, cyan, white and gray, optionally followed by bold, dim or underline, like: text \"hello\" in red bold"
+		if suggestion := closestName(colour, []string{"black", "red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray"}); suggestion != "" {
 			fix = fmt.Sprintf("Did you mean in %s? %s", suggestion, fix)
 		}
 		return c.errorAt(st.StyleLine, st.StyleCol,
@@ -620,4 +643,15 @@ func (c *checker) afterStartScreenError(stmt parser.Statement) error {
 			"This line comes after start screen, so it would never run: start screen runs the screen and does not return until the person quits.",
 			"Move it above start screen, or into a handler or task.")
 	}
+}
+
+// emptyTextLiteral reports whether a text literal is exactly
+// "" (no plain text and no interpolation).
+func emptyTextLiteral(lit *parser.StringLiteral) bool {
+	for _, part := range lit.Parts {
+		if part.Text != "" || part.Value != nil {
+			return false
+		}
+	}
+	return true
 }

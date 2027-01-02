@@ -157,7 +157,9 @@ func Spinner(text string) Component { return Component{} }
 func Styled(component Component, style string) Component { return component }
 func Box(title string, children ...Component) Component { return Component{} }
 func BoxStyled(title, style, bg string, children ...Component) Component { return Component{} }
+func BoxNoBorder(bg string, children ...Component) Component { return Component{} }
 func Sized(component Component, width, height int) Component { return component }
+func SizedFull(component Component, width int) Component { return component }
 func Row(children ...Component) Component { return Component{} }
 func Column(children ...Component) Component { return Component{} }
 func List(items func() []string) Component { return Component{} }
@@ -209,6 +211,18 @@ func TestGenerateTUIBoxStyleAndNoName(t *testing.T) {
 		`tui.NewApp("")`,
 		`tui.Sized(tui.BoxStyled("Left", "cyan", "blue", tui.Text("")), 20, 0)`,
 		`tui.Sized(tui.Box("Right", tui.Text("")), 30, 0)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateTUIBorderlessSidebar(t *testing.T) {
+	out := generate(t, "use tui\n\nscreen\n    row\n        box \"\" width 25 height full bg gray no border\n            text \"\"\n        box \"\" width 75 height full bg black no border\n            text \"\"\n\nstart screen\n")
+	for _, want := range []string{
+		`tui.SizedFull(tui.BoxNoBorder("gray", tui.Text("")), 25)`,
+		`tui.SizedFull(tui.BoxNoBorder("black", tui.Text("")), 75)`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("generated Go missing %q:\n%s", want, out)

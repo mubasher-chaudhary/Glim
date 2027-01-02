@@ -118,7 +118,10 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		var code string
-		if len(c.Style) > 0 || c.Background != "" {
+		if c.NoBorder {
+			args := append([]string{strconv.Quote(c.Background)}, children...)
+			code = "tui.BoxNoBorder(" + strings.Join(args, ", ") + ")"
+		} else if len(c.Style) > 0 || c.Background != "" {
 			args := append([]string{title.code,
 				strconv.Quote(strings.Join(c.Style, " ")),
 				strconv.Quote(c.Background)}, children...)
@@ -127,7 +130,9 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			args := append([]string{title.code}, children...)
 			code = "tui.Box(" + strings.Join(args, ", ") + ")"
 		}
-		if c.Width > 0 || c.Height > 0 {
+		if c.HeightFull {
+			code = fmt.Sprintf("tui.SizedFull(%s, %d)", code, c.Width)
+		} else if c.Width > 0 || c.Height > 0 {
 			code = fmt.Sprintf("tui.Sized(%s, %d, %d)", code, c.Width, c.Height)
 		}
 		return code, append(title.prelude, prelude...), nil

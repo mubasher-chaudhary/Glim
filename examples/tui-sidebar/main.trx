@@ -1,0 +1,10 @@
+use tui
+
+screen
+    row
+        box "" width 25 height full bg gray no border
+            text ""
+        box "" width 75 height full bg black no border
+            text ""
+
+start screen

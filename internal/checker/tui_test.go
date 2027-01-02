@@ -255,3 +255,21 @@ func TestCheckTUIScreenOptionalAndBoxStyle(t *testing.T) {
 		checkErr(t, tc.source, tc.want)
 	}
 }
+
+// The owner's exact sidebar program checks clean; misuse of
+// height full / no border / bg black is a checker error.
+func TestCheckTUIBorderlessSidebar(t *testing.T) {
+	checkInfo(t, "use tui\n\nscreen\n    row\n        box \"\" width 25 height full bg gray no border\n            text \"\"\n        box \"\" width 75 height full bg black no border\n            text \"\"\n\nstart screen\n")
+	// Borderless with a fixed small height is fine (min 1).
+	checkInfo(t, "use tui\nscreen\n    box \"\" height 1 bg gray no border\n        text \"x\"\nstart screen\n")
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    text \"x\" height full\nstart screen\n", "Only a box"},
+		{"use tui\nscreen\n    text \"x\" no border\nstart screen\n", "Only a box"},
+		{"use tui\nscreen\n    box \"Menu\" bg gray no border\n        text \"x\"\nstart screen\n", "title would never be shown"},
+		{"use tui\nscreen\n    box \"\" in cyan bg gray no border\n        text \"x\"\nstart screen\n", "nothing for in to colour"},
+		{"use tui\nscreen\n    box \"\" height 0 bg gray no border\n        text \"x\"\nstart screen\n", "at least height 1"},
+		{"use tui\nscreen\n    box \"\" bg pink no border\n        text \"x\"\nstart screen\n", "background colour"},
+	} {
+		checkErr(t, tc.source, tc.want)
+	}
+}

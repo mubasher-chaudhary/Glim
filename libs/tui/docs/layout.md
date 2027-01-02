@@ -23,6 +23,24 @@ escape codes, alternate screen, or resize events.
   border highlights when the box contains the focused
   component. `box "Left" in cyan bg blue` colours the border
   and heading cyan and fills the interior blue.
+- `height full` fills the available height. `no border`
+  (last, after `bg`) removes border, title and padding, so
+  `bg` fills the whole rectangle edge to edge. A row of
+  borderless full-height cards starting at the top-left is a
+  pure sidebar with no gaps:
+
+```tricks
+use tui
+
+screen
+    row
+        box "" width 25 height full bg gray no border
+            text ""
+        box "" width 75 height full bg black no border
+            text ""
+
+start screen
+```
 
 ```tricks
 screen "Dashboard"

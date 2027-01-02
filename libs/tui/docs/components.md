@@ -158,5 +158,33 @@ row
         text ""
 ```
 
-Colors: red, green, blue, yellow, magenta, cyan, white, gray.
+Colors: black, red, green, blue, yellow, magenta, cyan, white, gray.
 Only `box` takes `bg`.
+
+## Borderless cards and full height (sidebar layout)
+
+`height full` fills the available height instead of a fixed
+number of lines. Adding `no border` at the very end removes
+the border, the title and the interior padding, so the `bg`
+colour fills the whole rectangle edge to edge. A borderless
+card takes an empty title (`box ""`), and `in` colour cannot
+combine with `no border` (there is no border to colour) —
+both are compile errors with a Fix.
+
+```tricks
+use tui
+
+screen
+    row
+        box "" width 25 height full bg gray no border
+            text ""
+        box "" width 75 height full bg black no border
+            text ""
+
+start screen
+```
+
+That is a pure sidebar: dark gray left quarter, black rest,
+full height, no padding, no border, no title, no gaps. With
+no `footer`, no line is reserved at the bottom. Content
+inside a borderless card starts at the very edge.

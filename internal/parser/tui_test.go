@@ -192,3 +192,30 @@ func TestParseTUIScreenNoNameAndBoxStyle(t *testing.T) {
 		}
 	}
 }
+
+// Borderless full-height sidebar: height full, bg, no border.
+func TestParseTUIBorderlessFullHeight(t *testing.T) {
+	program := parseOK(t, "use tui\n\nscreen\n    row\n        box \"\" width 25 height full bg gray no border\n            text \"\"\n        box \"\" width 75 height full bg black no border\n            text \"\"\n\nstart screen\n")
+	screen := program.Statements[1].(*ScreenStatement)
+	left := screen.Components[0].Children[0]
+	if !left.HeightFull || !left.NoBorder || left.Background != "gray" {
+		t.Errorf("left = full %v noBorder %v bg %q, want true true gray", left.HeightFull, left.NoBorder, left.Background)
+	}
+	right := screen.Components[0].Children[1]
+	if !right.HeightFull || !right.NoBorder || right.Background != "black" {
+		t.Errorf("right = full %v noBorder %v bg %q, want true true black", right.HeightFull, right.NoBorder, right.Background)
+	}
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen\n    box \"\" width full\n        text \"x\"\nstart screen\n", "Only height can be full"},
+		{"use tui\nscreen\n    box \"\" height full height 5\n        text \"x\"\nstart screen\n", "already has a height"},
+		{"use tui\nscreen\n    box \"\" bg gray no\n        text \"x\"\nstart screen\n", "no needs the word border"},
+		{"use tui\nscreen\n    box \"\" bg gray border\n        text \"x\"\nstart screen\n", "border on its own"},
+		{"use tui\nscreen\n    box \"\" no border bg gray\n        text \"x\"\nstart screen\n", "no border comes last"},
+		{"use tui\nscreen\n    box \"\" bg gray no border no border\n        text \"x\"\nstart screen\n", "already says no border"},
+	} {
+		_, err := Parse("main.trx", tc.source)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "Fix:") {
+			t.Errorf("source %q err = %v, want %q with Fix", tc.source, err, tc.want)
+		}
+	}
+}

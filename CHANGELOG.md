@@ -7,6 +7,20 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.5 — TUI borderless cards and full height
+
+- TUI library 1.3.0: `box "" width 25 height full bg gray
+  no border` — a borderless card with no border characters,
+  no title and no interior padding, so the background fills
+  the whole rectangle edge to edge. `height full` fills the
+  available height. Together they make a pure sidebar layout
+  (dark gray 25 percent, black rest, full height, no gaps)
+  in a few lines; `black` joins the colour list.
+- Strict errors: `no border` only on box, last after `bg`;
+  a non-empty title or an `in` colour with `no border` is a
+  checker error; `width full` is rejected (only height can
+  be full). New example: `examples/tui-sidebar/`.
+
 ## v0.9.4 — TUI exact widths, optional screen name, card colours
 
 - TUI library 1.2.0: row widths are exact when every card has

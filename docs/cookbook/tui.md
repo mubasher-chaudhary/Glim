@@ -85,6 +85,38 @@ terminal and the rest stays empty. A card without a width
 shares what is left. `in cyan` colours border and heading,
 `bg blue` fills the card interior.
 
+## Recipe: sidebar layout
+
+Complete source: `examples/tui-sidebar/`. Dark gray sidebar,
+black rest, full height, no padding, no border, no title, no
+gaps:
+
+```tricks
+use tui
+
+screen
+    row
+        box "" width 25 height full bg gray no border
+            text ""
+        box "" width 75 height full bg black no border
+            text ""
+
+start screen
+```
+
+Run it:
+
+```text
+cd examples/tui-sidebar
+tiki install tui
+tricks run
+```
+
+`height full` fills the available height; `no border` removes
+border, title and interior padding so `bg` fills each card
+edge to edge. `q` or `esc` quits. Put a `list` inside the
+left card to turn it into a menu.
+
 ## Common mistakes
 
 - `use tui` without installing: run `tiki install tui` once in
