@@ -41,6 +41,7 @@ const (
 	ctxRoute                     // answer the request with a JSON error
 	ctxBackground                // report the failure and stop that work
 	ctxTogether                  // return the failure from a together branch
+	ctxTUIHandler                // report the failure and stop that handler/getter
 )
 
 type errContext struct {
@@ -48,6 +49,7 @@ type errContext struct {
 	catchLabel string
 	problemVar string
 	returnType *checker.Type // ctxCapture: the closure's value type
+	returnCode string        // ctxTUIHandler getter: value to return on failure
 	sig        *checker.TaskSig
 }
 
@@ -68,7 +70,7 @@ func (g *generator) context() errContext {
 func (g *generator) failurePropagates() bool {
 	ctx := g.context()
 	switch ctx.kind {
-	case ctxTry, ctxCapture, ctxRoute, ctxBackground, ctxTogether:
+	case ctxTry, ctxCapture, ctxRoute, ctxBackground, ctxTogether, ctxTUIHandler:
 		return true
 	case ctxTask:
 		return ctx.sig != nil && ctx.sig.CanFail
@@ -165,6 +167,25 @@ func (g *generator) errorCheck(errVar string, mustHandle bool) []string {
 	_ = mustHandle
 	ctx := g.context()
 	switch ctx.kind {
+	case ctxTUIHandler:
+		// A runtime failure inside a handler or getter stops
+		// that one piece of work. The message goes to stderr
+		// (the screen redraws over it) rather than exiting,
+		// which would leave the terminal in the screen's
+		// alternate display. Failures the checker can see
+		// must already be handled with try or or else.
+		g.needsFmt = true
+		g.needsOs = true
+		returnLine := "\treturn"
+		if ctx.returnCode != "" {
+			returnLine = "\treturn " + ctx.returnCode
+		}
+		return []string{
+			fmt.Sprintf("if %s != nil {", errVar),
+			fmt.Sprintf("\tfmt.Fprintf(os.Stderr, \"Oops — %%s\\n\", %s)", errVar),
+			returnLine,
+			"}",
+		}
 	case ctxBackground:
 		g.needsFmt = true
 		g.needsOs = true

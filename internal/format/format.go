@@ -180,6 +180,13 @@ var valueKeywords = map[string]bool{
 	"not": true, "and": true, "or": true, "mod": true,
 	"contains": true, "is": true, "in": true, "to": true,
 	"from": true, "needs": true, "when": true, "check": true,
+	// TUI component and handler words take a value after them:
+	// text -5, progress "Loading" value -5.
+	"screen": true, "start": true, "on": true, "key": true,
+	"select": true, "submit": true, "title": true, "text": true,
+	"box": true, "list": true, "input": true, "confirm": true,
+	"table": true, "progress": true, "spinner": true,
+	"footer": true, "status": true, "into": true, "value": true,
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }

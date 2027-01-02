@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -164,10 +165,20 @@ func FindLock(entries []LockEntry, name string) (LockEntry, bool) {
 
 // Size limits for a library: generous for pure .trx code and
 // docs, small enough that a mistake cannot fill a disk.
+//
+// The file-count and total caps are sized for vendored native
+// dependencies: the official tui library vendors Bubble Tea and
+// Lip Gloss, whose tree (with golang.org/x/sys and friends) is
+// legitimately thousands of small Go files and tens of
+// megabytes. The caps are a disk-fill guard, not a trust
+// boundary: native code already needs explicit consent (or
+// official status) to install, and tricks.lock pins the exact
+// checksum of every file, vendored ones included. The per-file
+// cap stays tight, since no Go source file needs to be huge.
 const (
-	MaxLibFiles     = 500
+	MaxLibFiles     = 5000
 	MaxLibFileBytes = 2 << 20  // 2 MiB per file
-	MaxLibBytes     = 10 << 20 // 10 MiB total
+	MaxLibBytes     = 64 << 20 // 64 MiB total, vendored trees included
 )
 
 // bannedExtensions may never appear in a library: installing
@@ -176,6 +187,31 @@ var bannedExtensions = map[string]bool{
 	".exe": true, ".dll": true, ".so": true, ".dylib": true,
 	".bat": true, ".cmd": true, ".ps1": true, ".sh": true,
 	".com": true, ".msi": true, ".scr": true,
+}
+
+// vendoredScriptExtensions are the one exception, and only
+// under go/vendor/: real vendored trees carry inert generator
+// scripts (golang.org/x/sys ships mkall.sh and mkerrors.sh),
+// so banning them would make the official tui library
+// uninstallable and break again on every go mod vendor. A
+// script deep in a checksum-pinned vendor tree is never run by
+// Tricks or by the Go build; built binaries (.exe, .dll, ...)
+// stay banned everywhere, vendor tree included.
+var vendoredScriptExtensions = map[string]bool{
+	".bat": true, ".cmd": true, ".ps1": true, ".sh": true,
+}
+
+// bannedLibFile reports whether the library-relative slash
+// path rel is a banned executable file.
+func bannedLibFile(rel string) bool {
+	ext := strings.ToLower(path.Ext(rel))
+	if !bannedExtensions[ext] {
+		return false
+	}
+	if vendoredScriptExtensions[ext] && strings.HasPrefix(rel, "go/vendor/") {
+		return false
+	}
+	return true
 }
 
 // libFiles lists every regular file under dir, as slash-separated
@@ -201,7 +237,7 @@ func libFiles(dir string) ([]string, error) {
 		if entry.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("Oops — this library contains a link (%s), which Tiki does not install.\nFix: libraries must be plain files. Ask the library author to remove the link.", filepath.ToSlash(rel))
 		}
-		if bannedExtensions[strings.ToLower(filepath.Ext(entry.Name()))] {
+		if bannedLibFile(filepath.ToSlash(rel)) {
 			return fmt.Errorf("Oops — this library contains %s, which looks executable. Tiki never installs executable files; a native library ships Go source in go/, never a built binary.\nFix: remove that file from the library, or do not install this library.", filepath.ToSlash(rel))
 		}
 		info, infoErr := entry.Info()

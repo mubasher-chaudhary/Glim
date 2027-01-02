@@ -181,7 +181,13 @@ func (s *Server) checkProject(changed *document) *checkResult {
 				if libErr != nil {
 					result := &checkResult{dir: dir, entryPath: entryPath, diags: map[string][]diagnostic{}}
 					result.files = append(result.files, fileSource{path, text})
-					if libErr.Error() == "missing" {
+					if libErr.Error() == "missing" && tiki.IsOfficialName(name) {
+						// Official libraries (web, tui) install
+						// with the simple command, no flag.
+						result.addError(diag.New(path, text, index+1, 1,
+							fmt.Sprintf("%s is an Official Tricks library, but it is not installed in this project.", name),
+							fmt.Sprintf("Install it with: tiki install %s", name)), path, text)
+					} else if libErr.Error() == "missing" {
 						result.addError(diag.New(path, text, index+1, 1,
 							fmt.Sprintf("This program uses the library %s, but it is not installed in this project.", name),
 							fmt.Sprintf("Install it with: tricks tiki install %s", name)), path, text)

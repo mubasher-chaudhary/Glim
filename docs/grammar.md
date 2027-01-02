@@ -88,6 +88,7 @@ statement      = say | assignment | index-assign | field-assign
                | add | subtract | remove
                | task-decl | native-decl | group-decl | give | fail | try
                | use | expect | route | start | serve | before
+               | screen | handler | start-screen
                | background | together | redirect | send
                | expression-statement ;
 
@@ -139,6 +140,25 @@ route          = ("get"|"post"|"put"|"patch"|"delete") plain-text
 need           = name [ type ] ;   (* text when the type is left out *)
 start          = "start" expression ;
 serve          = "serve" "folder" expression "at" plain-text ;
+screen         = "screen" plain-text newline indent
+                 { component } dedent ;
+                 (* Official tui library only: use tui after
+                    tiki install tui. Exactly one screen. *)
+component      = ("title"|"text"|"footer"|"status"|"spinner")
+                   expression [ style-tail ]
+               | "box" plain-text block-components
+               | ("row"|"column") block-components
+               | "list" expression
+               | "input" expression "into" name
+               | "confirm" expression "into" name
+               | "table" plain-text { "," plain-text }
+                   "from" expression
+               | "progress" expression "value" expression ;
+style-tail     = "in" color { "bold" | "dim" | "underline" } ;
+handler        = "on" "key" plain-text block
+               | "on" "select" name "," name block
+               | "on" "submit" name block ;
+start-screen   = "start" "screen" ;
 before         = "before" "every" "request" block ;
 background     = "background" block ;
 together       = "together" block ;

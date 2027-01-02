@@ -1,0 +1,58 @@
+# TUI events
+
+Event handlers are top-level blocks after the screen.
+
+## on key
+
+```tricks
+on key "enter"
+    add new_todo to todos
+    new_todo = ""
+
+on key "d"
+    remove chosen from todos
+```
+
+Key names: `"enter"`, `"esc"`, `"q"`, `"up"`, `"down"`,
+`"tab"`, `"space"`, `"backspace"`, or any single character.
+One handler per key; duplicates are a compile error.
+
+While an `input` is focused, printable characters type into it
+and do not fire `on key`. Special keys (enter, tab, esc,
+arrows) still fire. `on key "enter"` runs after the input value
+is synced, so the handler sees what the user typed.
+
+`q` quits when no input is focused; `esc` and `ctrl+c` always
+quit. An `on key "q"` handler runs first, then the app quits.
+
+## on select
+
+```tricks
+on select index, item
+    chosen = item
+```
+
+Fires when `enter` is pressed on a list (or table). `index` is
+the 1-based position, like every Tricks list position, and
+`item` is the selected text. The two names are yours to
+choose. Only one `on select` per program.
+
+## on submit
+
+```tricks
+on submit value
+    if value = "yes"
+        percent = 0
+```
+
+Fires when an input or confirm is submitted with `enter`.
+`value` is text: the typed text, or `"yes"`/`"no"` from a
+confirm. Only one `on submit` per program.
+
+## Handler rules
+
+Handlers change state; the screen redraws itself. Inside a
+handler, `say` and `ask` are compile errors (they would corrupt
+the screen), and `give`/`fail` have no caller. Use `try`/`catch`
+inside the handler for failures, and show results with a live
+`list`, `table` or `progress` component.

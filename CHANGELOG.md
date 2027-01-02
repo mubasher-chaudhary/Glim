@@ -7,6 +7,23 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.0 — TUI Official Library
+
+- New Official Library `tui` 1.0.0: full-screen terminal apps
+  in plain words. Simple install: `tiki install tui`, then
+  `use tui`, one `screen` block, `start screen`.
+- 10 components: screen, title, text, box, row/column layout,
+  list, input, confirm, table, footer/status — plus progress
+  bar and spinner. Events: `on key`, `on select`, `on submit`.
+  Tab moves focus, arrows move, q/esc quit, terminal restored.
+- Bubble Tea v2 under the hood, vendored into the library and
+  checksum-locked: builds run fully offline, no network.
+- `tricks new --template tui`, examples hello-tui, tui-todo
+  and tui-dashboard, own docs in `libs/tui/docs/`.
+- Native libraries may now vendor Go dependencies (validated,
+  checksum-covered); library size caps raised for vendored
+  trees. Installer Go pin raised to 1.24.2.
+
 ## v0.8.0 — Web docs UI: Swagger layout, Tricks design
 
 - `/docs` rebuilt: FastAPI Swagger layout (title with version

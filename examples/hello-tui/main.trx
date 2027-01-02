@@ -1,0 +1,11 @@
+-- The smallest TUI app. Install once: tiki install tui
+-- Then: tricks run examples/hello-tui
+use tui
+
+screen "Hello"
+    title "Hello from Tricks!"
+    text "This is a terminal screen, written like you say it."
+    text "Press q to quit." in gray dim
+    footer "q quit"
+
+start screen

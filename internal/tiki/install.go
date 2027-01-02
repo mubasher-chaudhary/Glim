@@ -729,7 +729,10 @@ func (in *installer) fetchGitHub(request spec) (string, string, error) {
 // MaxDownloadBytes caps a repository zip download. The
 // extracted library itself is capped much smaller
 // (MaxLibBytes); a subfolder library may live in a bigger repo.
-const MaxDownloadBytes = 32 << 20 // 32 MiB
+// 64 MiB: an official library with vendored dependencies
+// (tui) lives in the Tricks repository itself, so the repo
+// zip carries the whole vendor tree compressed.
+const MaxDownloadBytes = 64 << 20 // 64 MiB
 
 // downloadZip fetches a GitHub repo zip and extracts it safely:
 // one top folder is stripped, paths may not escape the staging
@@ -815,7 +818,7 @@ func (in *installer) downloadZipSub(url, sub string) (string, error) {
 			}
 			continue
 		}
-		if bannedExtensions[strings.ToLower(path.Ext(name))] {
+		if bannedLibFile(name) {
 			return fail(fmt.Errorf("the library contains %s, which looks executable; Tiki never installs executable files (a native library ships Go source, never a binary)", name))
 		}
 		if file.UncompressedSize64 > MaxLibFileBytes {

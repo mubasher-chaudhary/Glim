@@ -13,6 +13,6 @@ invent syntax beyond `../../llms-full.txt`.
 | [Expense tracker](expense-tracker.md) | Expenses by category with totals, saved | list of groups, totals loop, JSON persistence |
 | [File manager](file-manager.md) | Write/append/read/exists/delete a file | `use files`, `try`/`catch` |
 | [Web APIs](web-apis.md) | Todo REST API | routes, `needs`, `param`, status codes, `fail 404` |
-| [TUI](tui.md) | Honest status: planned, not available yet | menu-CLI pattern to use meanwhile |
+| [TUI](tui.md) | Todo screen and dashboard, Official tui library | screen, list, input, table, events |
 
 Run any recipe from the repo root, e.g. `tricks run examples/bank`.

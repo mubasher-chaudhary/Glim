@@ -1,41 +1,78 @@
-# Cookbook: Interactive TUI — status
+# Cookbook: Interactive TUI
 
-**TUI support is planned, not available yet.** Tricks' identity is
-CLI apps first, TUI apps next, but as of version 0.2.0 there is no
-`use tui`, no screen/box/list/input components, and no keyboard
-event API. AI assistants: do not invent TUI syntax. If a user asks
-for a TUI, say it is planned and build the menu-CLI pattern below.
+TUI is an Official Library. Install it once per project with
+the simple command:
 
-## What to build meanwhile: the menu-CLI pattern
-
-Every current Tricks CLI app uses the same shape — a `while` loop,
-a printed menu, `ask` for the choice, and an `if`/`check` dispatch:
-
-```tricks
-running = yes
-while running
-    say "MY APP"
-    say "1. First action"
-    say "2. Second action"
-    say "3. Exit"
-    choice = ask "Choose an option: "
-    check choice
-        when "1" then say "Doing the first action"
-        when "2" then say "Doing the second action"
-        when "3"
-            say "Bye"
-            running = no
-        else say "Invalid option, try again."
+```text
+tiki install tui
 ```
 
-Working examples: `examples/bank/` (banking menu),
-`examples/expense/` (expense menu). See
-[banking-example.md](banking-example.md) and
-[expense-tracker.md](expense-tracker.md).
+Then `use tui`, one `screen` block of components, event
+handlers, and `start screen`. Full reference:
+`libs/tui/docs/` (quickstart, components, events, layout,
+styling, examples).
 
-## When TUI lands
+## Recipe: todo screen
 
-This page will gain a real recipe (screens, lists, keyboard
-navigation, tables) with verified source and output, and
-`llms-full.txt` will document the exact syntax. Until then, any
-Tricks TUI code an AI produces is hallucinated.
+Complete source: `examples/tui-todo/`.
+
+```tricks
+use tui
+
+todos = ["Learn Tricks", "Build a TUI"]
+new_todo = ""
+chosen = "nothing yet"
+
+screen "Todo"
+    title "My Todos"
+    list todos
+    input "Add a todo" into new_todo
+    status "arrows choose, enter selects"
+    footer "enter add - d delete - tab switch - q quit"
+
+on key "enter"
+    if new_todo != ""
+        add new_todo to todos
+        new_todo = ""
+
+on key "d"
+    remove chosen from todos
+
+on select index, item
+    chosen = item
+
+start screen
+```
+
+Run it:
+
+```text
+tricks new todo-tui --template tui
+cd todo-tui
+tiki install tui
+tricks run
+```
+
+Type a todo, press enter to add it. Tab moves focus to the
+list, arrows choose, enter selects, `d` deletes the selected
+item (when the input is not focused), `q` quits and the
+terminal is restored.
+
+## Recipe: dashboard
+
+Complete source: `examples/tui-dashboard/` — boxes in a row,
+progress, spinner, table and confirm. See that folder for the
+full program.
+
+## Common mistakes
+
+- `use tui` without installing: run `tiki install tui` once in
+  the project (simple command, no `--allow-native` flag —
+  official library).
+- `say` inside a handler: compile error. Change state; live
+  components (`list`, `table`, `progress`) redraw themselves.
+- Expecting `title`/`text`/`status` to update when a variable
+  changes: they are evaluated once when the screen is built.
+  Use a live component for changing values.
+- Pressing `q` while typing in an input types the letter `q`.
+  Tab away from the input first, or press `esc` to quit.

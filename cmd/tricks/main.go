@@ -131,7 +131,7 @@ func showGo(args []string) int {
 	return 0
 }
 
-// newProject implements: tricks new <name> [--template web]
+// newProject implements: tricks new <name> [--template web|tui]
 func newProject(args []string) int {
 	name, template := "", ""
 	for i := 0; i < len(args); i++ {
@@ -162,6 +162,8 @@ func newProject(args []string) int {
 	fmt.Printf("Created %s with main.trx and tricks.info.\n", path)
 	if template == "web" {
 		fmt.Printf("Run it with:\n  cd %s\n  tiki install web\n  tricks run\nThen open http://localhost:8080/docs\n", path)
+	} else if template == "tui" {
+		fmt.Printf("Run it with:\n  cd %s\n  tiki install tui\n  tricks run\nThen type a todo, press enter to add it, and q to quit.\n", path)
 	} else {
 		fmt.Printf("Run it with:\n  cd %s\n  tricks run\n", path)
 	}
@@ -266,7 +268,8 @@ func printHelp() {
 
 Usage:
   tricks new <name>        Create a starter project (main.trx + tricks.info)
-                         --template web makes a web API starter
+                         --template web makes a web API starter,
+                         --template tui makes a terminal screen starter
   tricks run [target]      Run a program: a .trx file or a project folder
                          (default: the current folder)
   tricks check [target]    Check types without running
@@ -275,7 +278,7 @@ Usage:
   tricks test [folder]     Run every *_test.trx file in a folder
   tricks format [target]   Format .trx files in place (--check only reports)
   tricks tiki install [lib...]  Install libraries by name (no lib: from tricks.lock)
-                         Official libraries (tiki install web) need no flag;
+                         Official libraries (tiki install web, tiki install tui) need no flag;
                          third-party native (Go) libraries need --allow-native
   tricks tiki search <word>     Search the registry for libraries
   tricks tiki list         List installed libraries
@@ -302,8 +305,9 @@ constants. Test files end in _test.trx and use expect checks.
 The standard library (files, json, http, time, math, env, text,
 uuid) ships with the language. Official libraries install with
 Tiki: tiki install web gives routes, validation and automatic
-API docs at /docs. Concurrency (background, together, channels)
-is built in.
+API docs at /docs, and tiki install tui gives terminal screens
+with lists, inputs and tables. Concurrency (background,
+together, channels) is built in.
 `, version.Version)
 }
 

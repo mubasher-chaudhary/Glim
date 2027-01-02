@@ -23,7 +23,7 @@ Libraries**, installed with Tiki when wanted — like
 | Ships | with Tricks, by default | separately, via `tiki install` |
 | Version | the Tricks version | their own version, pinned in `tricks.lock` |
 | Docs | this page + `llms-full.txt` | each library's own `docs/` |
-| Examples | files, json, http, uuid | web, cli, tui, gui, database (planned) |
+| Examples | files, json, http, uuid | web, tui (cli, gui, database planned) |
 
 `tiki install uuid` (or `files`, `json`, ...) therefore
 refuses with a pointer here: there is nothing to install, just
@@ -202,9 +202,13 @@ say "[name] is [text from age]"
   then `use web`. Routes, validation, automatic `/docs` and
   `/openapi.json`. Own docs: `libs/web/docs/`. The http
   *client* above stays standard library.
-- **cli, tui, gui, database** — planned Official Libraries,
+- **tui** — the Official terminal-screen library. Install it
+  once per project with the simple command `tiki install tui`,
+  then `use tui`: screen, list, input, table, boxes and events
+  in plain words. Own docs: `libs/tui/docs/`.
+- **cli, gui, database** — planned Official Libraries,
   installed via Tiki with their own docs and versions. They
-  do not exist yet; do not invent `use cli` / `use tui`.
+  do not exist yet; do not invent `use cli`.
 - **go** — `use go` is recognised but not implemented.
 
 Known standard-library gaps (Phase A2 candidates, not yet

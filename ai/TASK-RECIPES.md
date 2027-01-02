@@ -66,8 +66,14 @@ library, no install.
 `*_test.trx` with `expect`, run by `tricks test`.
 Recipe: [task manager](../docs/cookbook/cli-task-manager.md).
 
-## "Build a TUI / use a database / add login"
-Not available yet — no TUI framework, database, auth, or crypto in
-the standard library. Say so plainly; offer the menu-CLI pattern
-and JSON file storage instead. See
-[docs/cookbook/tui.md](../docs/cookbook/tui.md).
+## "Build a TUI"
+Official Library: `tiki install tui` once per project, then
+`use tui`, one `screen` block (title/list/input/table/box),
+`on key`/`on select`/`on submit` handlers, `start screen`.
+Recipe: [docs/cookbook/tui.md](../docs/cookbook/tui.md);
+reference: libs/tui/docs/ and llms-full.txt use tui section.
+
+## "Use a database / add login"
+Not available yet — no database, auth, or crypto in the
+standard library. Say so plainly; offer JSON file storage
+instead.

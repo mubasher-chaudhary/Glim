@@ -331,7 +331,7 @@ group names, `channel of T`, `nothing`.
 The Standard Library ships WITH the language, versioned with
 it, always available, never installed: files, json, http,
 time, math, env, text, uuid (docs/stdlib.md). Official
-Libraries (web, cli, tui, gui, database) are installed via
+Libraries (web, tui today; cli, gui, database planned) are installed via
 Tiki when wanted, with their own docs and versions — section
 21. Never `tiki install` a standard library module.
 
@@ -505,6 +505,86 @@ start 8080
   files wherever you typed the command. A built .exe resolves
   relative paths against wherever it is launched from.
 
+### use tui (terminal screen — Official Library, tiki install tui)
+Full-screen terminal apps. Install once per project with the
+simple command `tiki install tui` (official, no flag), then
+`use tui`. One `screen` block holds components, event handlers
+are top-level blocks, `start screen` runs until q/esc quit.
+State is plain Tricks values; change a value in a handler and
+the screen redraws. Complete example:
+```tricks
+use tui
+
+todos = [] of text
+new_todo = ""
+chosen = "nothing yet"
+rows = [["api", "running"], ["cache", "stopped"]]
+percent = 65
+sure = no
+
+screen "Todo"
+    title "My Todos"
+    text "hello" in red bold
+    row
+        box "Left"
+            text "a"
+        box "Right"
+            text "b"
+    column
+        text "one"
+        text "two"
+    list todos
+    input "Add a todo" into new_todo
+    confirm "Delete all?" into sure
+    table "Service", "State" from rows
+    progress "Loading" value percent
+    spinner "Working"
+    footer "enter add - q quit"
+    status "ready"
+
+on key "enter"
+    add new_todo to todos
+    new_todo = ""
+
+on select index, item
+    chosen = item
+
+on submit value
+    if value = "yes"
+        percent = 0
+
+start screen
+```
+Rules, exact shapes only:
+- Components: `title/text/footer/status/spinner <text> [in
+  <color> bold|dim|underline]`, `box "Title"` + block, `row` /
+  `column` + block, `list <list of text>`, `input "prompt" into
+  <text variable>`, `confirm "prompt" into <yes-no variable>`,
+  `table "H1", "H2" from <list of list of text>`, `progress
+  "label" value <number-or-decimal>` (0-100). Colors: red
+  green blue yellow magenta cyan white gray.
+- Exactly one screen, exactly one `start screen` last.
+  Components only inside screen/box/row/column.
+- Events: `on key "enter"` (key names enter/esc/q/up/down/
+  tab/space/backspace or one character; one handler per key),
+  `on select index, item` (index is 1-based, item text; one
+  only), `on submit value` (text; confirm submits "yes"/"no";
+  one only).
+- Keys: tab/shift+tab move focus (list/input/confirm/table),
+  arrows move in list/table, enter selects/submits. While an
+  input is focused, letters type (q types a q) and do not fire
+  on key; special keys still fire, and on key "enter" sees the
+  typed value. q quits when no input is focused; esc/ctrl+c
+  always quit.
+- Live components: list, table, progress, input, confirm.
+  title/text/footer/status are evaluated once at screen build.
+- Inside handlers `say`/`ask`/`give`/`fail`/`expect` are
+  compile errors; change state instead, try/catch for failures.
+- `use tui` without installing is an error: run
+  `tiki install tui`. Scaffold: `tricks new app --template tui`.
+  Examples: examples/hello-tui, examples/tui-todo,
+  examples/tui-dashboard. Lib docs: libs/tui/docs/.
+
 ### Concurrency (no use line needed; wait needs use time)
 ```tricks
 use time
@@ -675,7 +755,7 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 - No database, ORM, auth, sessions, or crypto in the standard
   library. A production bank is NOT currently possible; a simple
   CLI banking simulator with JSON file storage is.
-- No TUI framework yet (planned). No CLI command/flag framework
+- No CLI command/flag framework
   yet (planned) — build menus with `ask` + `while` + `if`/`check`
   as in the banking example; read settings with `use env`.
 - `use go` (raw Go escape hatch) is recognised in the spec but NOT
@@ -702,8 +782,12 @@ repo: GET/POST `/todos`, GET `/todos/[id]` with `fail 404`,
 - Unhandled `read file` at top level -> wrap in `try` or `or else`.
 - `add amount and tax to balance` -> `add amount + tax to balance`.
 - `add 2 to xs[1]` -> `xs[1] = xs[1] + 2` (add needs a plain name).
-- Inventing `use database`, `use tui`, `command "add"` -> these do
+- Inventing `use database`, `use cli`, `command "add"` -> these do
   not exist yet; say so and use the documented patterns.
+- `use tui` with no install step -> tui is an Official
+  Library: run `tiki install tui` once in the project first
+  (simple command, no flag). `say` inside a TUI handler ->
+  compile error; change state, the screen redraws.
 - `tiki install uuid` / `tiki install files` / `tiki install json`
   -> standard library, never installed; just write `use uuid`
   (likewise http, time, math, env, text).
@@ -804,10 +888,11 @@ examples/native-lib-example/stamp (not in the registry;
 install by path with --allow-native). UUIDs are standard
 library: `use uuid` with no install. Only install native
 libraries from trusted sources. Official Libraries today:
-web (routes, validation, automatic /docs), then cli, tui,
-gui and database as planned phases; `use tui` / `use cli`
-do not exist yet. Full design: docs/tiki.md; standard
-library: docs/stdlib.md; web docs: libs/web/docs/.
+web (routes, validation, automatic /docs) and tui
+(full-screen terminal apps), then cli, gui and database as
+planned phases; `use cli` does not exist yet. Full design:
+docs/tiki.md; standard library: docs/stdlib.md; web docs:
+libs/web/docs/; tui docs: libs/tui/docs/.
 
 ## 22. Links
 
@@ -816,4 +901,4 @@ library: docs/stdlib.md; web docs: libs/web/docs/.
 - Formal grammar: docs/grammar.md in the repo
 - Spec: docs/spec-v1.1.md in the repo
 - Cookbook: docs/cookbook/ in the repo
-- Creator: Mubashir Chaudhary. License: Apache-2.0. Version: 0.6.0.
+- Creator: Mubashir Chaudhary. License: Apache-2.0. Version: 0.9.0.

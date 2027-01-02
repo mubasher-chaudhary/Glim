@@ -13,10 +13,14 @@ import (
 // (tiki install web), which the runner would report through
 // libs. The not-installed error has its own explicit test.
 func testLibs(source string) []string {
+	var libs []string
 	if strings.Contains(source, "use web\n") {
-		return []string{"web"}
+		libs = append(libs, "web")
 	}
-	return nil
+	if strings.Contains(source, "use tui\n") {
+		libs = append(libs, "tui")
+	}
+	return libs
 }
 
 func check(t *testing.T, source string) error {

@@ -12,6 +12,9 @@
       "include": "#routes"
     },
     {
+      "include": "#tui"
+    },
+    {
       "include": "#declarations"
     },
     {
@@ -182,6 +185,26 @@
         {
           "match": "\\b(number|decimal|text|yes-no|list|map|channel)\\b",
           "name": "storage.type.trx"
+        }
+      ]
+    },
+    "tui": {
+      "patterns": [
+        {
+          "captures": {
+            "1": {
+              "name": "keyword.control.tui.trx"
+            }
+          },
+          "match": "^\\s*(screen|on key|on select|on submit|start screen)\\b"
+        },
+        {
+          "match": "^\\s*(title|text|box|row|column|list|input|confirm|table|progress|spinner|footer|status)\\b",
+          "name": "keyword.control.component.trx"
+        },
+        {
+          "match": "\\b(into|value)\\b|\\bin (red|green|blue|yellow|magenta|cyan|white|gray)( (bold|dim|underline))?\\b",
+          "name": "keyword.other.tui.trx"
         }
       ]
     }

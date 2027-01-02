@@ -155,8 +155,8 @@ The **Standard Library** ships with Tricks by default —
 `uuid` — opt-in with one `use` line per file, never installed
 (see [docs/stdlib.md](docs/stdlib.md)). Big frameworks are
 **Official Libraries**, installed with Tiki when wanted —
-`web` today (`tiki install web`, simple, no flags), `cli` and
-`tui` as planned phases:
+`web` and `tui` today (`tiki install web` / `tiki install
+tui`, simple, no flags), `cli` as a planned phase:
 
 ```tricks
 use files

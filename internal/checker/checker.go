@@ -217,6 +217,9 @@ type Info struct {
 	// HasWeb means the program registers routes or static files,
 	// so the generator declares a mux.
 	HasWeb bool
+	// HasTUI means the program has a screen block, so the
+	// generator builds a tui app.
+	HasTUI bool
 	// NeedsMutex means some generated code locks shared values.
 	NeedsMutex bool
 }
@@ -315,6 +318,16 @@ type checker struct {
 	routeCount   int
 	serveCount   int
 	firstRoute   *parser.RouteStatement
+
+	// TUI state, rebuilt on every inference pass.
+	inTUIHandler int // inside an on key/select/submit handler
+	screenSeen   bool
+	screenStmt   *parser.ScreenStatement
+	tuiStartSeen bool
+	tuiStartStmt *parser.StartScreenStatement
+	onKeys       map[string]*parser.HandlerStatement
+	onSelectSeen bool
+	onSubmitSeen bool
 }
 
 func newChecker(file, source string, program *parser.Program, preset *presetState, libs map[string]bool, nativeAPIs map[string]string) *checker {
@@ -358,6 +371,7 @@ func newChecker(file, source string, program *parser.Program, preset *presetStat
 		declFiles:   map[string]string{},
 		routeShapes: map[string]*parser.RouteStatement{},
 		serveAts:    map[string]bool{},
+		onKeys:      map[string]*parser.HandlerStatement{},
 	}
 }
 
@@ -801,7 +815,7 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 	// in main, an undeclared top-level name is a new local instead,
 	// exactly as in Phase 3.
 	if existing != nil && existing.global && !existing.declared && c.currentTask == nil && !c.inMainTop &&
-		!c.inRoute && c.inBackground == 0 && c.inTogether == 0 {
+		!c.inRoute && c.inBackground == 0 && c.inTogether == 0 && c.inTUIHandler == 0 {
 		existing = nil
 	}
 	if existing != nil {
@@ -856,12 +870,12 @@ func (c *checker) checkAssign(st *parser.AssignStatement, s *scope) error {
 			existing.referencedFromTask = true
 			existing.read = true
 		}
-		if existing.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+		if existing.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0 || c.inTUIHandler > 0) {
 			existing.referencedFromWeb = true
 			existing.read = true
 			if varType.Kind == Channel && !declaringGlobal {
 				return c.errorAt(st.Line, st.Column,
-					fmt.Sprintf("The channel %q cannot be changed inside a route, background or together block, because other work may already be using it.", st.Name),
+					fmt.Sprintf("The channel %q cannot be changed inside a route, handler, background or together block, because other work may already be using it.", st.Name),
 					"Create the channel once before the routes and background work, and send values through it instead.")
 			}
 		}
@@ -945,14 +959,14 @@ func (c *checker) lookupTarget(name string, line, column int, s *scope) (*symbol
 		return nil, c.unknownVariable(name, line, column, s)
 	}
 	if sym.global && !sym.declared && c.currentTask == nil && !c.inRoute &&
-		c.inBackground == 0 && c.inTogether == 0 {
+		c.inBackground == 0 && c.inTogether == 0 && c.inTUIHandler == 0 {
 		return nil, c.unknownVariable(name, line, column, s)
 	}
 	sym.read = true
 	if sym.global && c.currentTask != nil {
 		sym.referencedFromTask = true
 	}
-	if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+	if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0 || c.inTUIHandler > 0) {
 		sym.referencedFromWeb = true
 	}
 	if sym.keep {
@@ -1204,14 +1218,14 @@ func (c *checker) checkExpr(expr parser.Expression, s *scope) (exprResult, error
 	case *parser.Variable:
 		sym := s.lookup(e.Name)
 		if sym == nil || (sym.global && !sym.declared && c.currentTask == nil && !c.inRoute &&
-			c.inBackground == 0 && c.inTogether == 0) {
+			c.inBackground == 0 && c.inTogether == 0 && c.inTUIHandler == 0) {
 			return exprResult{}, c.unknownVariable(e.Name, e.Line, e.Column, s)
 		}
 		sym.read = true
 		if sym.global && c.currentTask != nil {
 			sym.referencedFromTask = true
 		}
-		if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0) {
+		if sym.global && (c.inRoute || c.inBackground > 0 || c.inTogether > 0 || c.inTUIHandler > 0) {
 			sym.referencedFromWeb = true
 		}
 		return c.record(expr, exprResult{typ: sym.typ, slot: sym.infer}), nil

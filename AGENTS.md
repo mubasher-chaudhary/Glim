@@ -18,7 +18,9 @@ transpiles to Go, created by Mubashir Chaudhary.
 - **Never invent syntax.** If a phrase is not in `llms-full.txt` or
   `docs/grammar.md`, it does not exist. Known non-features: no
   database/auth/crypto, no power operator, `use go` not implemented,
-  no TUI yet, no CLI command/flag framework yet, channels unbuffered.
+  no CLI command/flag framework yet, channels unbuffered.
+  TUI exists as the Official `tui` library (`tiki install tui`,
+  then `use tui`); web likewise (`tiki install web`).
 - Tricks code style: 4-space indent, `--` comments, lower-case
   keywords, Capitalised group fields, 1-based indexing, single `=`
   for comparison, no call parentheses, no automatic conversion.

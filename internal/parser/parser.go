@@ -630,6 +630,9 @@ func (p *parser) parseIdentStatement() (Statement, error) {
 		p.peekAt(2).Type == lexer.Ident && p.peekAt(2).Literal == "has" {
 		return p.parseGroupDecl()
 	}
+	if kind := p.tuiStatementAt(); kind != "" {
+		return p.parseTUIStatement(kind)
+	}
 	if kind := p.phase5StatementAt(); kind != "" {
 		return p.parsePhase5Statement(kind)
 	}

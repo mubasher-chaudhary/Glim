@@ -13,11 +13,14 @@ func generate(t *testing.T, source string) string {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	// use web in a test program means the official web library
-	// is installed, as the runner would report it.
+	// use web / use tui in a test program means the official
+	// library is installed, as the runner would report it.
 	var libs []string
 	if strings.Contains(source, "use web\n") {
-		libs = []string{"web"}
+		libs = append(libs, "web")
+	}
+	if strings.Contains(source, "use tui\n") {
+		libs = append(libs, "tui")
 	}
 	out, err := GenerateWithLibs("main.trx", source, program, libs)
 	if err != nil {

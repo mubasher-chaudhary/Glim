@@ -295,8 +295,8 @@ func loadProject(target string) (*project, error) {
 
 // builtinModules are the Standard Library use lines the
 // compiler itself provides; any other use line names an
-// installed Tiki library. web is an Official Library, so it
-// resolves through tiki_libs like any other library.
+// installed Tiki library. web and tui are Official Libraries,
+// so they resolve through tiki_libs like any other library.
 var builtinModules = map[string]bool{
 	"files": true, "json": true, "http": true,
 	"time": true, "math": true, "env": true, "text": true, "uuid": true, "go": true,
@@ -547,11 +547,13 @@ func NewProject(name string) (string, error) {
 // NewProjectTemplate is NewProject with a starter template:
 // "" for the plain hello program, "web" for the smallest web
 // API (the official web library, installed with tiki install
-// web). The template's needs line is written into tricks.info;
+// web), "tui" for the smallest terminal screen (the official
+// tui library, installed with tiki install tui). The
+// template's needs line is written into tricks.info;
 // installing stays an explicit, visible step.
 func NewProjectTemplate(name, template string) (string, error) {
-	if template != "" && template != "web" {
-		return "", fmt.Errorf("Oops — I don't know the template %q.\nFix: the templates are: web. Write it like: tricks new my-api --template web", template)
+	if template != "" && template != "web" && template != "tui" {
+		return "", fmt.Errorf("Oops — I don't know the template %q.\nFix: the templates are: web, tui. Write it like: tricks new my-api --template web, or: tricks new hello-tui --template tui", template)
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -585,12 +587,32 @@ func NewProjectTemplate(name, template string) (string, error) {
 			"    give \"Hello from " + base + "!\"\n\n" +
 			"start 8080\n"
 	}
+	if template == "tui" {
+		main = "-- " + base + " — a Tricks terminal screen. Write it like you say it.\n" +
+			"-- Install the tui library once: tiki install tui\n" +
+			"-- Then: tricks run, type a todo, press enter to add it, q to quit.\n" +
+			"use tui\n\n" +
+			"todos = [] of text\n" +
+			"new_todo = \"\"\n\n" +
+			"screen \"" + base + "\"\n" +
+			"    title \"Hello from " + base + "!\"\n" +
+			"    list todos\n" +
+			"    input \"Add a todo\" into new_todo\n" +
+			"    footer \"enter add - q quit\"\n\n" +
+			"on key \"enter\"\n" +
+			"    add new_todo to todos\n" +
+			"    new_todo = \"\"\n\n" +
+			"start screen\n"
+	}
 	if err := os.WriteFile(filepath.Join(name, "main.trx"), []byte(main), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write main.trx in %q: %w", name, err)
 	}
 	info := fmt.Sprintf("name %q\nversion \"0.1.0\"\ntricks %q\nentry \"main.trx\"\n", base, version.Version)
 	if template == "web" {
 		info += "needs web \"1.2.0\"\n"
+	}
+	if template == "tui" {
+		info += "needs tui \"1.0.0\"\n"
 	}
 	if err := os.WriteFile(filepath.Join(name, "tricks.info"), []byte(info), 0o644); err != nil {
 		return "", fmt.Errorf("Oops — I could not write tricks.info in %q: %w", name, err)

@@ -1,0 +1,32 @@
+-- tui is an official Tricks library. Its surface is the screen
+-- language itself, not tasks:
+--
+--     use tui
+--
+--     todos = [] of text
+--     new_todo = ""
+--
+--     screen "Todo"
+--         title "My Todos"
+--         list todos
+--         input "Add a todo" into new_todo
+--         footer "enter add - q quit"
+--
+--     on key "enter"
+--         add new_todo to todos
+--
+--     start screen
+--
+-- Screen pieces: title, text, footer, status bar, box, row,
+-- column, list, input, confirm, table, progress, spinner, and
+-- styled pieces (red, green, blue, yellow, magenta, cyan, white,
+-- gray, bold, dim, underline).
+--
+-- Keys: tab and shift+tab move focus between interactive pieces,
+-- up/down (or k/j) move in a list or table, enter selects or
+-- submits, q quits unless you are typing in an input, and esc
+-- or ctrl+c always quit. on key "..." handlers run for any key
+-- name: "enter", "esc", "q", "up", "down", "tab", "space",
+-- "backspace", single characters, and so on.
+--
+-- Install it once per project with: tiki install tui

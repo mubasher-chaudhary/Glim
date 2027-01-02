@@ -21,7 +21,7 @@
 #define MyAppName "Tricks"
 #define MyAppPublisher "Mubashir"
 #define MyAppURL "https://github.com/mubasher-chaudhary/Tricks"
-#define GoVersion "1.23.4"
+#define GoVersion "1.24.2"
 #define GoZipName "go" + GoVersion + ".windows-amd64.zip"
 #define GoDownloadUrl "https://go.dev/dl/" + GoZipName
 

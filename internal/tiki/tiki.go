@@ -52,8 +52,9 @@ var ReservedNames = []string{"files", "json", "http", "time", "math", "env", "te
 // tiki install <name> — no --allow-native flag, even though
 // they are native Go code. The name itself is reserved for the
 // official library: a third-party library may not call itself
-// web, so use web always means the official framework.
-var OfficialNames = []string{"web"}
+// web or tui, so use web always means the official framework
+// and use tui always means the official TUI library.
+var OfficialNames = []string{"web", "tui"}
 
 // IsOfficialName reports whether name belongs to an Official
 // Library.

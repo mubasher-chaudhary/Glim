@@ -1015,3 +1015,22 @@ install as `web`, and registry validation only accepts
 `"official": true` entries from the Tricks repository with
 checksums. `tricks new my-api --template web` scaffolds the
 smallest server. Own docs: `libs/web/docs/`.
+
+## 20. The tui Official Library (v0.9.0)
+
+`tui` is an Official Library for full-screen terminal apps:
+install once per project with the simple command
+`tiki install tui` (no flag; reviewed, shipped bundled, lock
+records `native yes official yes`), then `use tui`. One
+`screen "Name"` block holds components — title, text, box,
+row, column, list, input, confirm, table, progress, spinner,
+footer, status — event handlers are top-level `on key`,
+`on select` and `on submit` blocks, and `start screen` runs
+until q/esc quit. State is plain Tricks values; handlers
+change state and the screen redraws. The runtime lives in
+`libs/tui/go` over Bubble Tea v2 (vendored into the library,
+checksum-locked, builds fully offline; requires Go 1.24.2+);
+the compiler keeps screen syntax, checker rules and handler
+generation. The official name is reserved like `web`.
+`tricks new my-app --template tui` scaffolds a todo screen.
+Own docs: `libs/tui/docs/`.

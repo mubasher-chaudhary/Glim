@@ -1,0 +1,28 @@
+-- Todo TUI: type, enter adds, arrows move, d deletes, q quits.
+-- Install once: tiki install tui
+-- Then: tricks run examples/tui-todo
+use tui
+
+todos = ["Learn Tricks", "Build a TUI"]
+new_todo = ""
+chosen = "nothing yet"
+
+screen "Todo"
+    title "My Todos"
+    list todos
+    input "Add a todo" into new_todo
+    status "arrows choose, enter selects"
+    footer "enter add - d delete - tab switch - q quit"
+
+on key "enter"
+    if new_todo != ""
+        add new_todo to todos
+        new_todo = ""
+
+on key "d"
+    remove chosen from todos
+
+on select index, item
+    chosen = item
+
+start screen

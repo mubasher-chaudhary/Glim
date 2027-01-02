@@ -1,0 +1,347 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func mustContain(t *testing.T, s string, subs ...string) {
+	t.Helper()
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			t.Errorf("render missing %q:\n%s", sub, s)
+		}
+	}
+}
+
+func TestRenderTitleItemsFooter(t *testing.T) {
+	todos := []string{"buy milk", "write code"}
+	app := NewApp("Todo")
+	app.Add(
+		Title("My Todos"),
+		List(func() []string { return todos }),
+		Footer("enter add - q quit"),
+	)
+	out := app.Render(40, 10)
+	mustContain(t, out, "Todo", "My Todos", "> buy milk", "write code", "enter add - q quit")
+	lines := strings.Split(out, "\n")
+	if len(lines) != 10 {
+		t.Fatalf("want 10 lines, got %d", len(lines))
+	}
+	if !strings.Contains(lines[9], "q quit") {
+		t.Errorf("footer not pinned to bottom: %q", lines[9])
+	}
+	if !strings.Contains(lines[0], "Todo") {
+		t.Errorf("app name not at top: %q", lines[0])
+	}
+}
+
+func TestListSelectionAndOnSelect(t *testing.T) {
+	items := []string{"a", "b", "c"}
+	list := List(func() []string { return items })
+	app := NewApp("x")
+	app.Add(list)
+	var gotIdx int
+	var gotItem string
+	app.OnSelect(func(i int, item string) { gotIdx, gotItem = i, item })
+
+	app.HandleKey("down")
+	app.HandleKey("down")
+	if list.Selected() != 2 || list.SelectedItem() != "c" {
+		t.Fatalf("selected=%d item=%q", list.Selected(), list.SelectedItem())
+	}
+	app.HandleKey("down") // clamps at end
+	if list.Selected() != 2 {
+		t.Fatalf("selection ran past end: %d", list.Selected())
+	}
+	app.HandleKey("k") // vim up
+	if list.Selected() != 1 {
+		t.Fatalf("k did not move up: %d", list.Selected())
+	}
+	app.HandleKey("j")
+	app.HandleKey("up")
+	app.HandleKey("enter")
+	if gotIdx != 1 || gotItem != "b" {
+		t.Fatalf("OnSelect got (%d,%q)", gotIdx, gotItem)
+	}
+}
+
+func TestListScrolling(t *testing.T) {
+	items := make([]string, 50)
+	for i := range items {
+		items[i] = fmt.Sprintf("item-%02d", i)
+	}
+	app := NewApp("x")
+	app.Add(List(func() []string { return items }))
+	for i := 0; i < 30; i++ {
+		app.HandleKey("down")
+	}
+	out := app.Render(30, 8) // title + 7 rows
+	mustContain(t, out, "> item-30")
+	if strings.Contains(out, "item-00") {
+		t.Errorf("list did not scroll:\n%s", out)
+	}
+}
+
+func TestInputTypingBackspaceSubmit(t *testing.T) {
+	value := ""
+	app := NewApp("x")
+	app.Add(Input("Name", &value))
+	var submitted string
+	app.OnSubmit(func(v string) { submitted = v })
+
+	for _, k := range []string{"h", "i", "space", "q"} { // q types, no quit
+		if app.HandleKey(k) {
+			t.Fatalf("quit while typing %q", k)
+		}
+	}
+	if value != "hi q" {
+		t.Fatalf("value=%q", value)
+	}
+	app.HandleKey("backspace")
+	app.HandleKey("left")
+	app.HandleKey("X")
+	if value != "hiX " {
+		t.Fatalf("after edit value=%q", value)
+	}
+	app.HandleKey("enter")
+	if submitted != "hiX " {
+		t.Fatalf("submitted=%q", submitted)
+	}
+	mustContain(t, app.Render(40, 5), "Name: ", "hiX")
+}
+
+func TestConfirmToggleAndSubmit(t *testing.T) {
+	value := false
+	app := NewApp("x")
+	app.Add(Confirm("Sure?", &value))
+	var submitted string
+	app.OnSubmit(func(v string) { submitted = v })
+
+	mustContain(t, app.Render(40, 5), "Sure?", "[no]")
+	app.HandleKey("right")
+	if !value {
+		t.Fatal("right did not toggle to yes")
+	}
+	mustContain(t, app.Render(40, 5), "[yes]")
+	app.HandleKey("n")
+	if value {
+		t.Fatal("n did not set no")
+	}
+	app.HandleKey("y")
+	app.HandleKey("enter")
+	if submitted != "yes" || !value {
+		t.Fatalf("submitted=%q value=%v", submitted, value)
+	}
+}
+
+func TestQuitKeys(t *testing.T) {
+	// q quits when a list is focused.
+	app := NewApp("x")
+	app.Add(List(func() []string { return []string{"a"} }))
+	if !app.HandleKey("q") {
+		t.Fatal("q should quit with list focused")
+	}
+	// q types when input focused; esc always quits.
+	value := ""
+	app2 := NewApp("x")
+	app2.Add(Input("In", &value))
+	if app2.HandleKey("q") || value != "q" {
+		t.Fatalf("q should type into input, value=%q", value)
+	}
+	if !app2.HandleKey("esc") {
+		t.Fatal("esc should always quit")
+	}
+	// ctrl+c always quits, OnKey still fires, q handler fires then quits.
+	app3 := NewApp("x")
+	app3.Add(List(func() []string { return []string{"a"} }))
+	fired := []string{}
+	app3.OnKey("q", func() { fired = append(fired, "q") })
+	app3.OnKey("ctrl+c", func() { fired = append(fired, "ctrl+c") })
+	if !app3.HandleKey("q") || len(fired) != 1 {
+		t.Fatalf("q handler+quit: fired=%v", fired)
+	}
+	if !app3.HandleKey("ctrl+c") || len(fired) != 2 {
+		t.Fatalf("ctrl+c handler+quit: fired=%v", fired)
+	}
+}
+
+func TestTabFocusCycleNested(t *testing.T) {
+	value := ""
+	list := List(func() []string { return []string{"a", "b"} })
+	app := NewApp("x")
+	app.Add(Box("Panel", Column(list, Input("Add", &value))))
+	// List focused first.
+	app.HandleKey("down")
+	if list.Selected() != 1 {
+		t.Fatal("list should start focused")
+	}
+	app.HandleKey("tab") // -> input
+	app.HandleKey("z")
+	if value != "z" {
+		t.Fatalf("input should be focused after tab, value=%q", value)
+	}
+	app.HandleKey("tab") // wraps -> list
+	app.HandleKey("up")
+	if list.Selected() != 0 {
+		t.Fatal("focus did not wrap back to list")
+	}
+	app.HandleKey("shift+tab") // -> input again
+	app.HandleKey("y")
+	if value != "zy" {
+		t.Fatalf("shift+tab should focus input, value=%q", value)
+	}
+}
+
+func TestOnKeyWithBuiltinsTodoPattern(t *testing.T) {
+	todos := []string{"one"}
+	newTodo := ""
+	app := NewApp("Todo")
+	app.Add(
+		List(func() []string { return todos }),
+		Input("Add a todo", &newTodo),
+	)
+	app.OnKey("enter", func() {
+		if newTodo != "" {
+			todos = append(todos, newTodo)
+			newTodo = ""
+		}
+	})
+	app.OnKey("d", func() {
+		// delete selected (list focused in this part of the test)
+		if len(todos) > 0 {
+			todos = todos[1:]
+		}
+	})
+	// Typing d in the input must not delete.
+	app.HandleKey("tab")
+	for _, k := range []string{"d", "o", "n", "e"} {
+		app.HandleKey(k)
+	}
+	if len(todos) != 1 || newTodo != "done" {
+		t.Fatalf("typing: todos=%v new=%q", todos, newTodo)
+	}
+	app.HandleKey("enter") // OnKey enter adds from input
+	if len(todos) != 2 || todos[1] != "done" || newTodo != "" {
+		t.Fatalf("after enter: todos=%v new=%q", todos, newTodo)
+	}
+	// Back to list; d deletes.
+	app.HandleKey("shift+tab")
+	app.HandleKey("d")
+	if len(todos) != 1 || todos[0] != "done" {
+		t.Fatalf("after d: todos=%v", todos)
+	}
+}
+
+func TestTableRenderAndScroll(t *testing.T) {
+	rows := make([][]string, 30)
+	for i := range rows {
+		rows[i] = []string{fmt.Sprintf("name-%02d", i), fmt.Sprintf("%d", i*10)}
+	}
+	table := Table([]string{"Name", "Score"}, func() [][]string { return rows })
+	app := NewApp("Scores")
+	app.Add(table)
+	out := app.Render(40, 10)
+	mustContain(t, out, "Name", "Score", "> name-00", "name-01")
+	for i := 0; i < 20; i++ {
+		app.HandleKey("down")
+	}
+	if table.Selected() != 20 {
+		t.Fatalf("selected=%d", table.Selected())
+	}
+	out = app.Render(40, 10)
+	mustContain(t, out, "> name-20", "Name") // header stays
+	if strings.Contains(out, "name-00") {
+		t.Errorf("table did not scroll:\n%s", out)
+	}
+}
+
+func TestBoxRowColumnLayout(t *testing.T) {
+	app := NewApp("Layout")
+	app.Add(
+		Box("Panel", Text("inside box")),
+		Row(Text("left side"), Text("right side")),
+		Column(Text("col one"), Text("col two")),
+		StatusBar("ready"),
+	)
+	out := app.Render(40, 14)
+	mustContain(t, out, "┌", "Panel", "inside box", "└", "left side", "right side", "col one", "col two", "ready")
+	lines := strings.Split(out, "\n")
+	if !strings.Contains(lines[len(lines)-1], "ready") {
+		t.Errorf("status bar not pinned: %q", lines[len(lines)-1])
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "left side") && !strings.Contains(l, "right side") {
+			t.Errorf("row children not side by side: %q", l)
+		}
+	}
+}
+
+func TestProgressClampAndSpinner(t *testing.T) {
+	v := 150.0
+	app := NewApp("x")
+	app.Add(
+		Progress("Load", func() float64 { return v }),
+		Spinner("working"),
+	)
+	out := app.Render(40, 6)
+	mustContain(t, out, "Load", "100%", "working")
+	v = -20
+	mustContain(t, app.Render(40, 6), "0%")
+	v = 42
+	mustContain(t, app.Render(40, 6), "42%")
+}
+
+func TestTinySizeNoPanic(t *testing.T) {
+	value := "some long input value here"
+	yes := true
+	app := NewApp("A very long application name that will not fit")
+	app.Add(
+		Title("Title text that wraps a lot"),
+		Box("Box", List(func() []string { return []string{"one", "two", "three"} })),
+		Row(Text("left"), Text("right")),
+		Table([]string{"A", "B"}, func() [][]string { return [][]string{{"1", "2"}} }),
+		Input("Prompt", &value),
+		Confirm("Ok?", &yes),
+		Progress("P", func() float64 { return 50 }),
+		Spinner("s"),
+		Footer("footer text here"),
+	)
+	for _, size := range [][2]int{{20, 5}, {10, 3}, {5, 2}, {1, 1}, {0, 0}, {80, 24}} {
+		out := app.Render(size[0], size[1])
+		if size[1] > 0 && len(strings.Split(out, "\n")) != size[1] {
+			t.Errorf("size %v: want %d lines:\n%s", size, size[1], out)
+		}
+	}
+	app.HandleKey("down")
+	app.HandleKey("tab")
+	app.HandleKey("x")
+}
+
+func TestStyledUnknownWordSafe(t *testing.T) {
+	app := NewApp("x")
+	app.Add(
+		Styled(Text("hello"), "red bold sparkly-unknown"),
+		Styled(Text("world"), ""),
+		Styled(List(func() []string { return []string{"item"} }), "cyan underline"),
+	)
+	mustContain(t, app.Render(40, 8), "hello", "world", "item")
+	// Styled interactive stays focusable.
+	app.HandleKey("down") // only one item; must not panic
+}
+
+func TestEmptyComponents(t *testing.T) {
+	app := NewApp("")
+	app.Add(
+		List(func() []string { return nil }),
+		Table([]string{"H"}, func() [][]string { return nil }),
+	)
+	out := app.Render(30, 8)
+	mustContain(t, out, "(empty)", "H")
+	app.HandleKey("down")
+	app.HandleKey("enter") // no panic, no select
+	if !app.HandleKey("q") {
+		t.Fatal("q should quit")
+	}
+}

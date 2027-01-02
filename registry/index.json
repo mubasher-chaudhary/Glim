@@ -55,6 +55,31 @@
           "checksum": "865961e1c078e13ed69a9051e5ce4975c93b80fef00608fcd36d2425f8e71e0f"
         }
       ]
+    },
+    {
+      "name": "tui",
+      "description": "The official Tricks TUI library: full-screen terminal apps with lists, inputs, tables and boxes in plain words.",
+      "repo": "mubasher-chaudhary/Tricks",
+      "path": "libs/tui",
+      "docs": "https://github.com/mubasher-chaudhary/Tricks/blob/main/libs/tui/README.md",
+      "keywords": [
+        "tui",
+        "terminal",
+        "screen",
+        "list",
+        "input",
+        "table",
+        "official"
+      ],
+      "native": true,
+      "official": true,
+      "versions": [
+        {
+          "version": "1.0.0",
+          "ref": "main",
+          "checksum": "ac8a2d6816f4176eddc1f4405b67b2c12c38e072fa7d16416280de8728016f8b"
+        }
+      ]
     }
   ]
 }

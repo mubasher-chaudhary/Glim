@@ -53,7 +53,12 @@ func locksOwnBody(stmt parser.Statement) bool {
 	case *parser.RouteStatement, *parser.BeforeStatement,
 		*parser.StartStatement, *parser.ServeStatement,
 		*parser.BackgroundStatement, *parser.TogetherStatement,
-		*parser.SendStatement:
+		*parser.SendStatement,
+		*parser.ScreenStatement, *parser.HandlerStatement,
+		*parser.StartScreenStatement:
+		// A screen locks only while it is built, a handler
+		// locks inside its closure, and start screen must
+		// never hold the mutex while the screen runs.
 		// A send locks only while its value is worked out
 		// (phase5_concurrency.go), never across the send
 		// itself, which waits for a receiver.

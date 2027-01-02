@@ -53,10 +53,10 @@ Standard library names are reserved and can never be a
 library: `files`, `json`, `http`, `time`, `math`, `env`,
 `text`, `uuid`, `go`. They are never installed:
 `tiki install uuid` refuses and points at `use uuid`.
-Official Library names (`web`) belong to the official library
-only: a third-party folder calling itself `web` refuses to
-install under that name, so `use web` always means the
-official framework.
+Official Library names (`web`, `tui`) belong to the official
+libraries only: a third-party folder calling itself `web` or
+`tui` refuses to install under that name, so `use web` and
+`use tui` always mean the official libraries.
 
 If a program uses a library that is not installed, every
 command (`run`, `check`, `test`, `build`, the editor) fails
@@ -136,9 +136,11 @@ keeps reproducing even if the index later moves or vanishes.
 
 Bundled official libraries ship in a `libs/` folder beside the
 `tricks` program (or wherever `TRICKS_LIBS` points), so
-`tiki install web` works offline. In this repository they
-live in `libs/` — `libs/greet` (pure) and `libs/web` (the
-official framework). (UUIDs were the first native library;
+`tiki install web` and `tiki install tui` work offline. In
+this repository they live in `libs/` — `libs/greet` (pure),
+`libs/web` (the official web framework) and `libs/tui` (the
+official terminal-screen library, Bubble Tea v2 vendored
+into `libs/tui/go/vendor/`, checksum-locked, offline build). (UUIDs were the first native library;
 since Phase A they are standard library, and that folder
 survives renamed as the native author example,
 `examples/native-lib-example/stamp`.) An official native
@@ -359,9 +361,10 @@ network. So:
 - `tricks tiki install stamp` **refuses**, explains, and
   installs nothing. `tricks tiki install stamp --allow-native`
   is the explicit consent. Official Libraries are the
-  exception: `tiki install web` is simple, no flag, because
-  the code is reviewed and shipped with Tricks — and the name
-  is reserved, so nothing else can install as `web`.
+  exception: `tiki install web` and `tiki install tui` are
+  simple, no flag, because the code is reviewed and shipped
+  with Tricks — and the names are reserved, so nothing else
+  can install as `web` or `tui`.
   (Standard library modules like `uuid` are never installed
   at all — see stdlib.md.)
 - The lock records `native yes` (plus `official yes` for an
@@ -372,7 +375,9 @@ network. So:
   updates are simple too.
 - Installing still executes nothing. Validation parses the Go
   source and checks names, signatures, structs, imports
-  (standard library only), cgo and portability. It does
+  (standard library, or vendored dependencies listed exactly
+  in `go/vendor/modules.txt` and present in the tree — the
+  checksum covers every vendored file), cgo and portability. It does
   **not** — and cannot — prove the code behaves: `init`
   functions, global initializers, file/network/process access
   at run time are all possible in Go and are not detected.

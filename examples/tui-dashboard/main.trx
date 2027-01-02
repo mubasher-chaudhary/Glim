@@ -1,0 +1,27 @@
+-- Dashboard TUI: boxes side by side, a table, progress, confirm.
+-- Install once: tiki install tui
+-- Then: tricks run examples/tui-dashboard
+use tui
+
+rows = [["api", "running", "12ms"], ["worker", "running", "40ms"], ["cache", "stopped", "-"]]
+percent = 65
+sure = no
+
+screen "Dashboard"
+    title "System Dashboard"
+    row
+        box "Services"
+            text "3 services"
+            text "2 running" in green bold
+        box "Load"
+            progress "CPU" value percent
+            spinner "Watching"
+    table "Service", "State", "Latency" from rows
+    confirm "Restart all?" into sure
+    footer "arrows move - tab switch - q quit"
+
+on submit value
+    if value = "yes"
+        percent = 0
+
+start screen

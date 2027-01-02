@@ -57,6 +57,7 @@ type generator struct {
 	needsHTML       bool
 	needsCryptoRand bool
 	needsWeb        bool   // import the official web library
+	needsTUI        bool   // import the official tui library
 	webTitle        string // app title for /docs (project name)
 	helpers         map[string]bool
 	nativeImports   map[string]string // alias -> module path, native libraries
@@ -266,6 +267,11 @@ func (g *generator) imports() []string {
 		// tiki_libs/web and replaced at build time.
 		imports = append(imports, "web \"tiki.local/web\"")
 	}
+	if g.needsTUI {
+		// The official tui library, installed by Tiki into
+		// tiki_libs/tui and replaced at build time.
+		imports = append(imports, "tui \"tiki.local/tui\"")
+	}
 	if g.needsCryptoRand {
 		// Aliased: math/rand/v2 above also imports as rand.
 		imports = append(imports, "cryptorand \"crypto/rand\"")
@@ -368,7 +374,7 @@ func goName(name string) string {
 		"struct", "switch", "type", "var",
 		"fmt", "os", "strings", "utf8", "main", "errors", "bufio",
 		"strconv", "reflect", "json", "http", "time", "math", "rand",
-		"io", "bytes", "web",
+		"io", "bytes", "web", "tui", "app",
 		"tricksAt", "tricksSetAt", "tricksFirst", "tricksLast", "tricksMapAt",
 		"tricksRemove", "tricksContains", "tricksHasKey", "tricksIsEmpty",
 		"tricksLength", "tricksIndex", "tricksAsk", "tricksInput",
@@ -443,6 +449,9 @@ func isNumberLiteralCode(code string) bool {
 }
 
 func (g *generator) statement(b *strings.Builder, stmt parser.Statement, level int) error {
+	if handled, err := g.tuiStatement(b, stmt, level); handled {
+		return err
+	}
 	if handled, err := g.phase5Statement(b, stmt, level); handled {
 		return err
 	}

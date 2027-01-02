@@ -136,3 +136,95 @@ func TestFormatNativeDeclarations(t *testing.T) {
 		t.Errorf("got %q, want unchanged %q", got, source)
 	}
 }
+
+// The TUI screen DSL formats canonically and idempotently:
+// spacing around =, table commas, style tails and handler
+// blocks all settle, and formatting again changes nothing.
+func TestFormatTUI(t *testing.T) {
+	messy := "use tui\n" +
+		"\n" +
+		"todos=[] of text\n" +
+		"new_todo=\"\"\n" +
+		"percent=40\n" +
+		"rows=[[\"Mubashir\",\"16\"]]\n" +
+		"\n" +
+		"screen \"Todo\"\n" +
+		"    title \"My Todos\"\n" +
+		"    text \"hello\" in red bold\n" +
+		"    box \"Stats\"\n" +
+		"        text \"3 items\"\n" +
+		"    row\n" +
+		"        box \"Left\"\n" +
+		"            text \"a\"\n" +
+		"        box \"Right\"\n" +
+		"            text \"b\"\n" +
+		"    column\n" +
+		"        text \"one\"\n" +
+		"        text \"two\"\n" +
+		"    list todos\n" +
+		"    input \"Add a todo\" into new_todo\n" +
+		"    table \"Name\",\"Age\" from rows\n" +
+		"    progress \"Loading\" value percent\n" +
+		"    spinner \"Working\"\n" +
+		"    footer \"enter add - q quit\"\n" +
+		"    status \"ready\" in green\n" +
+		"\n" +
+		"on key \"enter\"\n" +
+		"    add new_todo to todos\n" +
+		"    new_todo=\"\"\n" +
+		"\n" +
+		"on select index, item\n" +
+		"    status_text=item\n" +
+		"\n" +
+		"start screen\n"
+	want := "use tui\n" +
+		"\n" +
+		"todos = [] of text\n" +
+		"new_todo = \"\"\n" +
+		"percent = 40\n" +
+		"rows = [[\"Mubashir\", \"16\"]]\n" +
+		"\n" +
+		"screen \"Todo\"\n" +
+		"    title \"My Todos\"\n" +
+		"    text \"hello\" in red bold\n" +
+		"    box \"Stats\"\n" +
+		"        text \"3 items\"\n" +
+		"    row\n" +
+		"        box \"Left\"\n" +
+		"            text \"a\"\n" +
+		"        box \"Right\"\n" +
+		"            text \"b\"\n" +
+		"    column\n" +
+		"        text \"one\"\n" +
+		"        text \"two\"\n" +
+		"    list todos\n" +
+		"    input \"Add a todo\" into new_todo\n" +
+		"    table \"Name\", \"Age\" from rows\n" +
+		"    progress \"Loading\" value percent\n" +
+		"    spinner \"Working\"\n" +
+		"    footer \"enter add - q quit\"\n" +
+		"    status \"ready\" in green\n" +
+		"\n" +
+		"on key \"enter\"\n" +
+		"    add new_todo to todos\n" +
+		"    new_todo = \"\"\n" +
+		"\n" +
+		"on select index, item\n" +
+		"    status_text = item\n" +
+		"\n" +
+		"start screen\n"
+	got, err := Source("main.trx", messy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("formatted:\n%s\nwant:\n%s", got, want)
+	}
+	again, err := Source("main.trx", got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != got {
+		t.Errorf("not idempotent:\n%s\nvs:\n%s", again, got)
+	}
+}

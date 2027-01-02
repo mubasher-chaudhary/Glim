@@ -57,6 +57,7 @@ type walker struct {
 	methodByName map[string][]*touchSet
 	taskWaits    map[string]bool // task waits on a channel/concurrent block
 	methodWaits  map[string]bool // by method name, conservatively
+	boundVars    map[string]bool // input/confirm into targets (filled by the screen)
 }
 
 func (c *checker) computeShared() {
@@ -69,6 +70,12 @@ func (c *checker) computeShared() {
 		methodByName: map[string][]*touchSet{},
 		taskWaits:    map[string]bool{},
 		methodWaits:  map[string]bool{},
+		boundVars:    map[string]bool{},
+	}
+	for _, stmt := range c.program.Statements {
+		if screen, ok := stmt.(*parser.ScreenStatement); ok {
+			collectBoundVars(screen.Components, w.boundVars)
+		}
 	}
 	for _, stmt := range c.program.Statements {
 		if assign, ok := stmt.(*parser.AssignStatement); ok && !isCapitalName(assign.Name) {
@@ -88,6 +95,11 @@ func (c *checker) computeShared() {
 	// not be marked shared, or main would hold the mutex while
 	// receiving and deadlock against a shared background sender.
 	var mainStatements []parser.Statement
+	var handlerTouches []struct {
+		stmt    *parser.HandlerStatement
+		touches *touchSet
+	}
+	var screenComponents []*parser.ComponentStatement
 	for _, stmt := range c.program.Statements {
 		c.setFile(stmt)
 		switch st := stmt.(type) {
@@ -111,6 +123,37 @@ func (c *checker) computeShared() {
 			}
 			w.noteSharedVars(touches)
 			w.findConcurrent(st.Body, map[string]bool{}, "")
+		case *parser.ScreenStatement:
+			// Components read top-level values through
+			// generated getters (list, table, progress) or
+			// fill them through pointers (input, confirm),
+			// while the screen runs. The screen statement
+			// joins the main statements below, so building
+			// it locks while its text values are worked out
+			// when those values are truly shared (decided
+			// after this pass).
+			screenComponents = st.Components
+			mainStatements = append(mainStatements, stmt)
+		case *parser.HandlerStatement:
+			// A handler runs on the screen's event loop, one
+			// at a time, so unlike a route it only needs the
+			// mutex when background, together or route work
+			// touches the same values (decided after this
+			// pass, once that work is known).
+			locals := map[string]bool{}
+			for _, input := range st.Inputs {
+				locals[input.Name] = false
+			}
+			touches := newTouchSet()
+			w.walkStatements(st.Body, locals, map[string]bool{}, "", touches)
+			handlerTouches = append(handlerTouches, struct {
+				stmt    *parser.HandlerStatement
+				touches *touchSet
+			}{st, touches})
+			w.findConcurrent(st.Body, locals, "")
+		case *parser.StartScreenStatement:
+			// start screen blocks running the screen; it must
+			// never hold the mutex while it waits.
 		case *parser.TaskDecl:
 			locals := w.taskLocals(st)
 			w.findConcurrent(st.Body, locals, st.Group)
@@ -120,6 +163,24 @@ func (c *checker) computeShared() {
 			w.findConcurrent([]parser.Statement{stmt}, map[string]bool{}, "")
 		}
 	}
+	// TUI locking decision: SharedVars now holds exactly the
+	// values routes, background and together blocks touch. A
+	// handler or getter that touches one of those values locks
+	// against that work; a screen with no concurrent work
+	// beside it needs no mutex at all, because handlers,
+	// getters and input fills all run on the screen's one
+	// event loop.
+	concurrentShared := map[string]bool{}
+	for name := range c.info.SharedVars {
+		concurrentShared[name] = true
+	}
+	for _, handler := range handlerTouches {
+		if touchesAny(handler.touches, concurrentShared) {
+			c.info.StatementShared[handler.stmt] = true
+		}
+	}
+	w.markGetterComponents(screenComponents, concurrentShared)
+
 	// Second pass: plain main statements lock only when they
 	// touch a truly shared variable. A statement that itself
 	// waits on a channel (receive, or a nested background/
@@ -296,6 +357,7 @@ func (w *walker) findConcurrent(statements []parser.Statement, locals map[string
 			}
 			w.noteSharedVars(touches)
 			w.warnSharedChange(kind, line, column, touches, locals)
+			w.warnBoundVarTouch(kind, line, column, touches)
 			w.findConcurrent(body, locals, group)
 		case *parser.IfStatement:
 			for _, branch := range st.Branches {
@@ -349,6 +411,27 @@ func capturedTouch(touches *touchSet, locals map[string]bool) bool {
 		}
 	}
 	return false
+}
+
+// warnBoundVarTouch warns when background or together work
+// touches a variable an input or confirm component fills: the
+// screen fills it on its event loop without the mutex (it
+// holds only a pointer), so concurrent work reading or writing
+// it can race the typing.
+func (w *walker) warnBoundVarTouch(kind string, line, column int, touches *touchSet) {
+	var names []string
+	for name := range w.boundVars {
+		if touches.read[name] || touches.write[name] {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	sort.Strings(names)
+	w.c.warn(line, column,
+		fmt.Sprintf("This %s block touches %s, which an input or confirm component fills as the person types or answers. The screen fills it without locking, so this work can race the typing.", kind, strings.Join(names, ", ")),
+		"Read the value in a handler instead, where it is settled, or send it through a channel.")
 }
 
 // warnSharedChange emits the spec 6.4 warning for a background or
@@ -509,6 +592,95 @@ func (w *walker) walkStatement(stmt parser.Statement, inside, enclosing map[stri
 	case *parser.ServeStatement:
 		w.walkExpr(st.Folder, inside, enclosing, group, out)
 		w.walkExpr(st.At, inside, enclosing, group, out)
+	case *parser.ScreenStatement:
+		w.walkComponents(st.Components, out)
+	case *parser.ComponentStatement:
+		w.walkComponent(st, out)
+	case *parser.HandlerStatement:
+		inner := copyLocals(inside)
+		for _, input := range st.Inputs {
+			inner[input.Name] = false
+		}
+		w.walkStatements(st.Body, inner, enclosing, group, out)
+	case *parser.StartScreenStatement:
+	}
+}
+
+// walkComponents collects the top-level values a screen's
+// components touch: every component expression is a read, and
+// an input/confirm into target is a write (the component fills
+// it as the person types or answers).
+func (w *walker) walkComponents(components []*parser.ComponentStatement, out *touchSet) {
+	for _, component := range components {
+		w.walkComponent(component, out)
+	}
+}
+
+func (w *walker) walkComponent(component *parser.ComponentStatement, out *touchSet) {
+	inside := map[string]bool{}
+	if component.Value != nil {
+		w.walkExpr(component.Value, inside, map[string]bool{}, "", out)
+	}
+	if component.Value2 != nil {
+		w.walkExpr(component.Value2, inside, map[string]bool{}, "", out)
+	}
+	if component.Into != "" {
+		out.write[component.Into] = true
+	}
+	if component.IntoExpr != nil {
+		w.walkExpr(component.IntoExpr, inside, map[string]bool{}, "", out)
+	}
+	w.walkComponents(component.Children, out)
+}
+
+// touchesAny reports whether touches read or write any name
+// in the set.
+func touchesAny(touches *touchSet, names map[string]bool) bool {
+	for name := range touches.read {
+		if names[name] {
+			return true
+		}
+	}
+	for name := range touches.write {
+		if names[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// collectBoundVars records input/confirm into targets.
+func collectBoundVars(components []*parser.ComponentStatement, out map[string]bool) {
+	for _, component := range components {
+		if component.Into != "" {
+			out[component.Into] = true
+		}
+		collectBoundVars(component.Children, out)
+	}
+}
+
+// markGetterComponents records which list, table and progress
+// components must lock in their generated getter: the ones
+// whose value touches a variable concurrent work also touches,
+// so a background update cannot race the screen reading it.
+func (w *walker) markGetterComponents(components []*parser.ComponentStatement, concurrentShared map[string]bool) {
+	for _, component := range components {
+		switch component.Kind {
+		case "list", "table", "progress":
+			touches := newTouchSet()
+			inside := map[string]bool{}
+			expr := component.Value
+			if component.Kind == "progress" {
+				expr = component.Value2
+			}
+			if expr != nil {
+				w.walkExpr(expr, inside, map[string]bool{}, "", touches)
+			}
+			if touchesAny(touches, concurrentShared) {
+				w.c.info.StatementShared[component] = true
+			}
+		}
+		w.markGetterComponents(component.Children, concurrentShared)
 	}
 }
 
@@ -602,7 +774,7 @@ func (w *walker) walkExpr(expr parser.Expression, inside, enclosing map[string]b
 func hasConcurrentWork(statements []parser.Statement) bool {
 	for _, stmt := range statements {
 		switch st := stmt.(type) {
-		case *parser.RouteStatement, *parser.BackgroundStatement, *parser.TogetherStatement:
+		case *parser.RouteStatement, *parser.BackgroundStatement, *parser.TogetherStatement, *parser.HandlerStatement:
 			return true
 		case *parser.TaskDecl:
 			if hasConcurrentWork(st.Body) {
@@ -740,6 +912,25 @@ func (w *walker) containsChannelWait(stmt parser.Statement) bool {
 		return w.exprWaits(st.Port)
 	case *parser.ServeStatement:
 		return w.exprWaits(st.Folder) || w.exprWaits(st.At)
+	case *parser.ScreenStatement:
+		return w.componentsWait(st.Components)
+	case *parser.HandlerStatement:
+		return w.statementsWait(st.Body)
+	}
+	return false
+}
+
+func (w *walker) componentsWait(components []*parser.ComponentStatement) bool {
+	for _, component := range components {
+		if component.Value != nil && w.exprWaits(component.Value) {
+			return true
+		}
+		if component.Value2 != nil && w.exprWaits(component.Value2) {
+			return true
+		}
+		if w.componentsWait(component.Children) {
+			return true
+		}
 	}
 	return false
 }

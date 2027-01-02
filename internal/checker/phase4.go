@@ -149,7 +149,9 @@ type presetState struct {
 // they ship with the language and need no install. web is not
 // here: it is an Official Library, installed per project with
 // tiki install web, so use web is accepted only when the web
-// library is installed (it then arrives through libs). use go
+// library is installed (it then arrives through libs). tui is
+// the same: an Official Library installed with tiki install tui.
+// use go
 // is a recognised escape hatch that is not implemented yet.
 var knownModules = []string{"files", "json", "http", "time", "math", "env", "text", "uuid", "go"}
 
@@ -294,6 +296,11 @@ func (c *checker) checkUse(st *parser.UseStatement, seenOther bool) error {
 		return c.errorAt(st.Line, st.Column,
 			"web is an Official Tricks library, but it is not installed in this project.",
 			"Install it with: tiki install web — then use web and the routes work exactly as written.")
+	}
+	if !known && st.Module == "tui" {
+		return c.errorAt(st.Line, st.Column,
+			"tui is an Official Tricks library, but it is not installed in this project.",
+			"Install it with: tiki install tui — then use tui and the screen works exactly as written.")
 	}
 	if !known {
 		fix := "Standard library modules are: " + strings.Join(knownModules, ", ") + ". Write it like: use files. For a library, install it first: tricks tiki install " + st.Module
@@ -732,6 +739,9 @@ func (c *checker) checkMain() error {
 		if c.startSeen {
 			return c.afterStartError(stmt)
 		}
+		if c.tuiStartSeen {
+			return c.afterStartScreenError(stmt)
+		}
 		c.inMainTop = true
 		err := c.checkStatement(stmt, c.globalScope)
 		c.inMainTop = false
@@ -749,6 +759,12 @@ func (c *checker) checkMain() error {
 		return c.errorAt(line, column,
 			"These routes never start, because the program has no start line.",
 			"Add start 8080 after the routes. That is the line that begins listening for requests.")
+	}
+	if c.screenSeen && !c.tuiStartSeen {
+		c.setFile(c.screenStmt)
+		return c.errorAt(c.screenStmt.Line, c.screenStmt.Column,
+			"This screen never starts, because the program has no start screen line.",
+			"Add start screen after the screen block and its handlers. That is the line that draws the screen and waits for keys.")
 	}
 	if c.beforeSeen && c.routeCount == 0 {
 		return c.errorAt(1, 1,
@@ -1311,6 +1327,9 @@ func (c *checker) enforceFailureAt(line, column int, what string) error {
 // checkPhase4Statement handles the Phase 4 statements. It returns
 // handled=false for statements the Phase 3 switch owns.
 func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, error) {
+	if handled, err := c.checkTUIStatement(stmt, s); handled {
+		return true, err
+	}
 	if handled, err := c.checkPhase5Statement(stmt, s); handled {
 		return true, err
 	}
@@ -1334,9 +1353,9 @@ func (c *checker) checkPhase4Statement(stmt parser.Statement, s *scope) (bool, e
 	case *parser.TryStatement:
 		return true, c.checkTry(st, s)
 	case *parser.ExpectStatement:
-		if c.inRoute || c.inBackground > 0 || c.inTogether > 0 {
+		if c.inRoute || c.inBackground > 0 || c.inTogether > 0 || c.inTUIHandler > 0 {
 			return true, c.errorAt(st.Line, st.Column,
-				"expect is a test check, so it cannot run inside a route, background or together block.",
+				"expect is a test check, so it cannot run inside a route, handler, background or together block.",
 				"Move the expect into a *_test.trx file, or answer the request with fail and a status instead.")
 		}
 		c.info.ExpectFiles[st] = c.file
@@ -1934,6 +1953,11 @@ func givenValueAt(given parser.FieldValue) parser.Expression {
 }
 
 func (c *checker) checkAsk(e *parser.Ask, s *scope) (exprResult, error) {
+	if c.inTUIHandler > 0 {
+		return exprResult{}, c.errorAt(e.Line, e.Column,
+			"ask reads a line from the terminal, but the screen owns the terminal while it runs.",
+			"Use an input component instead: input \"Add a todo\" into new_todo in the screen, and read new_todo in the handler.")
+	}
 	prompt, err := c.checkExpr(e.Prompt, s)
 	if err != nil {
 		return exprResult{}, err

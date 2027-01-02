@@ -1,0 +1,119 @@
+# TUI components
+
+Components live inside `screen`, `box`, `row` or `column`
+blocks. There are 10 core components plus progress and spinner.
+
+## screen
+
+```tricks
+screen "Todo"
+    title "My Todos"
+```
+
+Exactly one screen per program, and exactly one `start screen`
+after it. The screen name shows at the top.
+
+## title, text, footer, status
+
+```tricks
+title "My Todos"
+text "A line of text"
+footer "enter add - q quit"
+status "ready"
+```
+
+Each takes a text value. `footer` and `status` pin to the
+bottom of the screen. These are evaluated once when the screen
+is built; for live values use `list`, `table` or `progress`.
+
+## box, row, column
+
+```tricks
+row
+    box "Left"
+        text "a"
+    box "Right"
+        text "b"
+column
+    text "one"
+    text "two"
+```
+
+`box` draws a thin border with a title. `row` splits the width
+equally between its children. `column` stacks vertically.
+
+## list
+
+```tricks
+todos = ["Learn Tricks", "Build a TUI"]
+
+screen "Todo"
+    list todos
+```
+
+A list of text. Arrows move, long lists scroll, `enter` fires
+`on select`. The list is live: add or remove items in a handler
+and it redraws.
+
+## input
+
+```tricks
+new_todo = ""
+
+screen "Todo"
+    input "Add a todo" into new_todo
+```
+
+Typing edits the text variable directly. `enter` fires
+`on submit` (and `on key "enter"`). While an input is focused,
+letters type instead of firing key handlers, so `q` types a q;
+`esc` still quits.
+
+## confirm
+
+```tricks
+sure = no
+
+screen "Ask"
+    confirm "Delete all?" into sure
+```
+
+A yes/no choice. Left/right, `y`/`n` or space change it,
+`enter` submits `"yes"` or `"no"` to `on submit`.
+
+## table
+
+```tricks
+rows = [["api", "running"], ["cache", "stopped"]]
+
+screen "Dashboard"
+    table "Service", "State" from rows
+```
+
+Headers are plain text, rows are a list of list of text.
+Arrows move, long tables scroll.
+
+## progress and spinner
+
+```tricks
+percent = 65
+
+screen "Load"
+    progress "CPU" value percent
+    spinner "Working"
+```
+
+Progress value is 0 to 100 and is live. The spinner animates
+while the screen runs.
+
+## Styling tail
+
+`title`, `text`, `footer`, `status` and `spinner` accept a
+style tail: one color, then any of `bold`, `dim`, `underline`.
+
+```tricks
+text "2 running" in green bold
+text "press q" in gray dim
+```
+
+Colors: red, green, blue, yellow, magenta, cyan, white, gray.

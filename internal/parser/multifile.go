@@ -221,6 +221,14 @@ func StatementPos(stmt Statement) (line, column int) {
 		return st.Line, st.Column
 	case *SendStatement:
 		return st.Line, st.Column
+	case *ScreenStatement:
+		return st.Line, st.Column
+	case *ComponentStatement:
+		return st.Line, st.Column
+	case *HandlerStatement:
+		return st.Line, st.Column
+	case *StartScreenStatement:
+		return st.Line, st.Column
 	}
 	return 1, 1
 }
