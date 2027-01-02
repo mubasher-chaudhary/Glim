@@ -614,11 +614,101 @@ func TestBorderlessContentNoPadding(t *testing.T) {
 	if !strings.Contains(stripANSI(lines[0]), "menu") || strings.HasPrefix(stripANSI(lines[0]), " ") {
 		t.Errorf("content not at edge: %q", lines[0])
 	}
-	if got := visWidth(lines[1]); got != 10 {
-		t.Errorf("padded line width = %d, want 10 (25%% of 40): %q", got, lines[1])
+	// The panel is 10 cells (25% of 40) of gray; the frame
+	// paints the rest of the line with the screen background
+	// so the full terminal width is covered.
+	if got := visWidth(lines[1]); got != 40 {
+		t.Errorf("padded line width = %d, want 40 (full frame): %q", got, lines[1])
 	}
-	if !strings.Contains(lines[1], "\x1b[100m") {
-		t.Errorf("padded line has no gray bg: %q", lines[1])
+	gray := strings.Index(lines[1], "\x1b[100m")
+	black := strings.Index(lines[1], "\x1b[40m")
+	if gray < 0 || black < 0 || visWidth(lines[1][gray:black]) != 10 {
+		t.Errorf("gray segment is not exactly 10 cells: %q", lines[1])
+	}
+}
+
+// Full-frame paint: at odd terminal widths the 25/75 sidebar
+// fills every column (largest-remainder distribution) and
+// every row; content screens pad right and bottom with the
+// screen background; the footer sits on the last row. No
+// unpainted margin on the right or bottom, resize included.
+func TestFullFramePaint(t *testing.T) {
+	sidebar := func() *App {
+		app := NewApp("")
+		app.Add(Row(
+			SizedFull(BoxNoBorder("gray", Text("")), 25),
+			SizedFull(BoxNoBorder("black", Text("")), 75),
+		))
+		return app
+	}
+	for _, tc := range []struct{ w, h, gray int }{
+		{101, 31, 25}, {133, 29, 33}, {79, 21, 20}, {100, 30, 25},
+	} {
+		lines := strings.Split(sidebar().Render(tc.w, tc.h), "\n")
+		if len(lines) != tc.h {
+			t.Fatalf("%dx%d: %d lines, want %d", tc.w, tc.h, len(lines), tc.h)
+		}
+		for i, l := range lines {
+			if got := visWidth(l); got != tc.w {
+				t.Errorf("%dx%d line %d width = %d, want %d: %q", tc.w, tc.h, i, got, tc.w, l)
+			}
+			gray := strings.Index(l, "\x1b[100m")
+			black := strings.Index(l, "\x1b[40m")
+			if gray != 0 || black < 0 {
+				t.Errorf("%dx%d line %d does not start gray then black: %q", tc.w, tc.h, i, l)
+				continue
+			}
+			if got := visWidth(l[gray:black]); got != tc.gray {
+				t.Errorf("%dx%d line %d gray = %d cells, want %d", tc.w, tc.h, i, got, tc.gray)
+			}
+			if got := visWidth(l[black:]); got != tc.w-tc.gray {
+				t.Errorf("%dx%d line %d black = %d cells, want %d (to the edge)", tc.w, tc.h, i, got, tc.w-tc.gray)
+			}
+			if strings.HasSuffix(l, " ") {
+				t.Errorf("%dx%d line %d ends with unpainted space: %q", tc.w, tc.h, i, l)
+			}
+		}
+	}
+	// Resize: same app re-renders exact at the new size.
+	app := sidebar()
+	_ = app.Render(101, 31)
+	lines := strings.Split(app.Render(79, 20), "\n")
+	if len(lines) != 20 || visWidth(lines[0]) != 79 || visWidth(lines[19]) != 79 {
+		t.Errorf("after resize frame is not 79x20: %d lines, widths %d/%d",
+			len(lines), visWidth(lines[0]), visWidth(lines[len(lines)-1]))
+	}
+	// Percents below 100: exact cards, leftover painted with
+	// the screen background, not left as terminal default.
+	app2 := NewApp("Panel")
+	app2.Add(Row(
+		Sized(Box("Left", Text("")), 20, 0),
+		Sized(Box("Right", Text("")), 30, 0),
+	))
+	lines = strings.Split(app2.Render(101, 10), "\n")
+	if got := visWidth(lines[0]); got != 101 {
+		t.Errorf("below-100 row line width = %d, want 101: %q", got, lines[0])
+	}
+	if !strings.HasSuffix(lines[0], "\x1b[m") || !strings.Contains(lines[0], "\x1b[40m"+strings.Repeat(" ", 51)) {
+		t.Errorf("leftover 51 columns not painted screen bg: %q", lines[0])
+	}
+	// Content screen: footer pinned to the last row, empty
+	// rows above it painted, every line full width.
+	app3 := NewApp("Todo")
+	app3.Add(Title("My Todos"), Text("hello"), Footer("q quit"))
+	lines = strings.Split(app3.Render(100, 30), "\n")
+	if len(lines) != 30 {
+		t.Fatalf("content screen %d lines, want 30", len(lines))
+	}
+	for i, l := range lines {
+		if got := visWidth(l); got != 100 {
+			t.Errorf("content line %d width = %d, want 100: %q", i, got, l)
+		}
+	}
+	if !strings.Contains(lines[29], "q quit") {
+		t.Errorf("footer not on last row (30): %q", lines[29])
+	}
+	if lines[28] != "\x1b[40m"+strings.Repeat(" ", 100)+"\x1b[m" {
+		t.Errorf("empty bottom row not painted screen bg: %q", lines[28])
 	}
 }
 
@@ -660,7 +750,7 @@ func TestBadgeDividerSpacerAligned(t *testing.T) {
 	if got := visWidth(stripANSI(lines[2])); got != 20 || !strings.Contains(lines[2], "─") {
 		t.Errorf("divider not full width: %q", lines[2])
 	}
-	if strings.TrimSpace(lines[3]) != "" || strings.TrimSpace(lines[4]) != "" {
+	if strings.TrimSpace(stripANSI(lines[3])) != "" || strings.TrimSpace(stripANSI(lines[4])) != "" {
 		t.Errorf("spacer lines not blank: %q %q", lines[3], lines[4])
 	}
 	if !strings.HasPrefix(lines[5], "        mid") {
@@ -932,7 +1022,7 @@ func TestBoxWithOptions(t *testing.T) {
 	mustContain(t, out, "╭", "╮", "╰", "╯", "Card", "hi",
 		"38;2;255;136;0", "48;2;23;23;23")
 	lines := strings.Split(out, "\n")
-	if strings.TrimSpace(lines[0]) != "" {
+	if strings.TrimSpace(stripANSI(lines[0])) != "" {
 		t.Errorf("margin top line not blank: %q", lines[0])
 	}
 	if !strings.HasPrefix(stripANSI(lines[1]), " ╭") {

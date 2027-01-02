@@ -664,6 +664,12 @@ More components, exact shapes:
 - `theme dark|light|plain` first line inside screen, once.
   Dark is the default. Plain removes default theme colours;
   colours you write yourself still show.
+- Full-frame paint (tui 1.3.23): the screen always covers
+  the whole terminal — every line exactly terminal width,
+  exactly terminal rows, padding painted with the screen
+  background. Widths summing to 100 fill exactly at any
+  width (25+75 on 101 columns = 25+76); no right or bottom
+  margin. Footer pins to the last row.
 - Hex colours anywhere a colour fits: `in #ff8800`,
   `bg #171717` (exactly # plus 6 hex digits, truecolor).
 - Box tails in strict order: width, height,

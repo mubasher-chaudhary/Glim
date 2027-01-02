@@ -158,6 +158,38 @@ func (ctx *renderCtx) inputCodes() string {
 func (ctx *renderCtx) accent(s string) string { return applySGR(s, ctx.accentCodes()) }
 func (ctx *renderCtx) dim(s string) string    { return applySGR(s, ctx.dimCodes()) }
 
+// screenBgCodes is the background the frame itself paints:
+// every cell of the terminal is covered, so no unpainted
+// margin shows on the right or bottom when content is
+// narrower or shorter than the terminal. Plain theme paints
+// nothing (the terminal's own background shows).
+func (ctx *renderCtx) screenBgCodes() string {
+	switch ctx.themeName() {
+	case "plain":
+		return ""
+	case "light":
+		return "47" // white
+	default:
+		return "40" // black
+	}
+}
+
+// padFrameLine pads a rendered line to exactly width visible
+// cells, painting the padding (and any trailing plain spaces
+// the content left) with the screen background, so the frame
+// covers the full terminal width with no unpainted margin.
+func padFrameLine(line string, width int, bgCodes string) string {
+	line = padVis(line, width)
+	if bgCodes == "" {
+		return line
+	}
+	trimmed := strings.TrimRight(line, " ")
+	if n := len(line) - len(trimmed); n > 0 {
+		line = trimmed + applySGR(strings.Repeat(" ", n), bgCodes)
+	}
+	return line
+}
+
 // ---- small text helpers (ANSI-aware, never panic on tiny sizes) ----
 
 func visWidth(s string) int { return lipgloss.Width(s) }
@@ -636,21 +668,62 @@ func (c *sizedComp) renderAt(ctx *renderCtx, width, height int) []string {
 }
 
 // rowWidths distributes width among row children: a child with
-// an explicit width percent gets exactly that share of the
-// whole row, children without one split the remainder equally.
-// When every child has a width, percents are honoured exactly
-// and leftover space stays empty on the right. With no
+// an explicit width percent gets that share of the whole row,
+// children without one split the remainder equally. When the
+// percents sum to 100 they fill the row exactly at any width:
+// each share is floored and the leftover columns go to the
+// largest fractional remainders (25+75 on 101 columns is
+// 25+76, never 25+75 with a dead column on the right). When
+// every child has a width but they sum below 100, percents
+// are honoured and the leftover space stays on the right,
+// painted with the screen background by the frame. With no
 // percents anywhere this is the equal split.
 func rowWidths(children []Component, width int) []int {
 	widths := make([]int, len(children))
-	used, unset := 0, 0
+	used, unset, sumPct := 0, 0, 0
 	for i, ch := range children {
 		if s, ok := ch.(*sizedComp); ok && s.widthPct > 0 {
+			sumPct += s.widthPct
 			widths[i] = s.sizedWidth(width)
 			used += widths[i]
 		} else {
 			unset++
 		}
+	}
+	if unset == 0 && sumPct == 100 && width > 0 {
+		// Largest-remainder distribution, exact total.
+		type rem struct{ i, r int }
+		var rems []rem
+		total := 0
+		for i, ch := range children {
+			pct := ch.(*sizedComp).widthPct
+			widths[i] = width * pct / 100
+			total += widths[i]
+			rems = append(rems, rem{i, width * pct % 100})
+		}
+		sort.SliceStable(rems, func(a, b int) bool { return rems[a].r > rems[b].r })
+		for k := 0; total < width && k < len(rems); k++ {
+			widths[rems[k].i]++
+			total++
+		}
+		// No child vanishes on a narrow terminal: steal a
+		// column from the widest for any zero-width child.
+		for i := range widths {
+			if widths[i] > 0 || width < len(widths) {
+				continue
+			}
+			widest := 0
+			for j := range widths {
+				if widths[j] > widths[widest] {
+					widest = j
+				}
+			}
+			if widths[widest] > 1 {
+				widths[widest]--
+				widths[i] = 1
+			}
+		}
+		return widths
 	}
 	if unset > 0 {
 		rest := width - used
@@ -667,6 +740,22 @@ func rowWidths(children []Component, width int) []int {
 		}
 	}
 	return widths
+}
+
+// panelBgCodes returns the background of a borderless panel
+// (box "" bg <colour> no border, possibly sized), or "" for
+// anything else. A row extends its last panel's background to
+// the edge instead of leaving an unpainted margin.
+func panelBgCodes(c Component) string {
+	switch v := c.(type) {
+	case *sizedComp:
+		return panelBgCodes(v.child)
+	case *boxComp:
+		if v.noBorder {
+			return bgCode(v.bg)
+		}
+	}
+	return ""
 }
 
 type rowComp struct{ children []Component }
@@ -724,6 +813,16 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 			maxH = len(cols[i])
 		}
 	}
+	// Every line is exactly width cells: short cells pad with
+	// their panel background (or plain space), and leftover
+	// columns from percents summing below 100 extend the last
+	// panel's background to the edge. The frame then paints
+	// any remaining plain space with the screen background,
+	// so no unpainted margin shows on the right.
+	total := 0
+	for _, w := range widths {
+		total += w
+	}
 	lines := make([]string, maxH)
 	for r := 0; r < maxH; r++ {
 		var b strings.Builder
@@ -732,9 +831,26 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 			if r < len(cols[i]) {
 				cell = cols[i][r]
 			}
-			b.WriteString(padVis(cell, widths[i]))
+			cell = truncateVis(cell, widths[i])
+			if d := widths[i] - visWidth(cell); d > 0 {
+				if bg := panelBgCodes(c.children[i]); bg != "" {
+					cell += applySGR(strings.Repeat(" ", d), bg)
+				} else {
+					cell += strings.Repeat(" ", d)
+				}
+			}
+			b.WriteString(cell)
 		}
-		lines[r] = strings.TrimRight(b.String(), " ")
+		if total < width {
+			leftover := strings.Repeat(" ", width-total)
+			if len(c.children) > 0 {
+				if bg := panelBgCodes(c.children[len(c.children)-1]); bg != "" {
+					leftover = applySGR(leftover, bg)
+				}
+			}
+			b.WriteString(leftover)
+		}
+		lines[r] = truncateVis(b.String(), width)
 	}
 	return lines
 }
@@ -2857,8 +2973,12 @@ func (a *App) fireOnSubmit(value string) {
 }
 
 // Render draws the screen headlessly at the given size and returns
-// exactly height lines (when height > 0), each at most width
-// visible cells. The app name is not displayed (it is the
+// exactly height lines (when height > 0), each exactly width
+// visible cells: the frame paints the full terminal, padding
+// short lines and empty bottom rows with the screen
+// background, so no unpainted margin shows on the right or
+// bottom at any terminal size. Resizing re-renders at the new
+// size. The app name is not displayed (it is the
 // window title only); a Title component shows a heading.
 // Top-level Footer/StatusBar components pin to the bottom and
 // are optional. An open modal and the help overlay draw
@@ -2957,6 +3077,17 @@ func (a *App) Render(width, height int) string {
 		box := &boxComp{title: "Keys", children: children, padX: 1}
 		boxLines := box.render(ctx.at(x, y), boxW, boxH)
 		overlayLines(lines, boxLines, x, y, width, ctx.dimCodes())
+	}
+	// Full-frame paint: exactly height lines, each exactly
+	// width cells, padding painted with the screen
+	// background. Done after overlays so spliced lines are
+	// covered too.
+	lines = limitLines(lines, height)
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	for i := range lines {
+		lines[i] = padFrameLine(lines[i], width, ctx.screenBgCodes())
 	}
 	return strings.Join(lines, "\n")
 }

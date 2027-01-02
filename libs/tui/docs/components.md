@@ -234,3 +234,5 @@ padding/margin, 1.3.14 alignment, 1.3.15 border styles,
 1.3.16 themes, 1.3.17 hex colours, 1.3.18 focus ring,
 1.3.19 mouse, 1.3.20 help overlay, 1.3.21 table sorting,
 1.3.22 live title/text. Shipped together in Tricks v0.10.0.
+1.3.23 full-frame paint (no right/bottom margin at any
+terminal size; see layout.md).

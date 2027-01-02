@@ -103,6 +103,11 @@
           "version": "1.3.22",
           "ref": "main",
           "checksum": "ea5dff0154ba2344e2190b28e859931c727b02473ce66cffa590898069922ecf"
+        },
+        {
+          "version": "1.3.23",
+          "ref": "main",
+          "checksum": "dd76704dc774197b844575c184162d81eb78c76243ce221ff9768a55ca5c3dd5"
         }
       ]
     }
