@@ -7,7 +7,15 @@ escape codes, alternate screen, or resize events.
 - `footer` and `status` pin to the bottom.
 - Everything else stacks top to bottom in order.
 - `column` stacks its children vertically.
-- `row` splits the available width equally between children.
+- `row` splits the available width equally between children,
+  unless a card says otherwise: `box "Left" width 30` takes
+  30 percent of the row, cards without a width share the
+  remainder equally, and one row's widths add up to at most
+  100.
+- `box "Card" height 10` fixes a card at 10 lines total,
+  border included; content pads inside or clips. Width comes
+  before height when both are written:
+  `box "Right" width 70 height 10`. Only box takes a size.
 - `box "Title"` draws a thin border around its children; the
   border highlights when the box contains the focused
   component.

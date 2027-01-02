@@ -118,8 +118,11 @@ func (g *generator) componentCode(c *parser.ComponentStatement) (string, []strin
 			return "", nil, err
 		}
 		args := append([]string{title.code}, children...)
-		return "tui.Box(" + strings.Join(args, ", ") + ")",
-			append(title.prelude, prelude...), nil
+		code := "tui.Box(" + strings.Join(args, ", ") + ")"
+		if c.Width > 0 || c.Height > 0 {
+			code = fmt.Sprintf("tui.Sized(%s, %d, %d)", code, c.Width, c.Height)
+		}
+		return code, append(title.prelude, prelude...), nil
 	case "row", "column":
 		children, prelude, err := g.childrenCode(c.Children)
 		if err != nil {

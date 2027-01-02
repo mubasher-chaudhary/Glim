@@ -212,3 +212,27 @@ func TestCheckTUIBackgroundSharedWarning(t *testing.T) {
 		t.Errorf("warnings = %v, want a shared-change warning naming percent", info.Warnings)
 	}
 }
+
+// Box sizing: box "Left" width 30 height 10. Width is a
+// percent of the available width, height total card lines.
+func TestCheckTUIBoxSize(t *testing.T) {
+	owner := "use tui\n\nscreen \"Panel\"\n    row\n        box \"Left\" width 30\n            text \"\"\n        box \"Right\" width 70\n            text \"\"\n    footer \"q quit\"\n\nstart screen\n"
+	checkInfo(t, owner)
+	checkInfo(t, "use tui\nscreen \"P\"\n    box \"A\" height 10\n        text \"x\"\n    box \"B\" width 50 height 5\n        text \"y\"\nstart screen\n")
+	// Remainder sharing: one sized, one not, is fine.
+	checkInfo(t, "use tui\nscreen \"P\"\n    row\n        box \"A\" width 30\n            text \"x\"\n        box \"B\"\n            text \"y\"\nstart screen\n")
+	for _, tc := range []struct{ source, want string }{
+		{"use tui\nscreen \"P\"\n    box \"A\" width 0\n        text \"x\"\nstart screen\n", "not a percent"},
+		{"use tui\nscreen \"P\"\n    box \"A\" width 101\n        text \"x\"\nstart screen\n", "not a percent"},
+		{"use tui\nscreen \"P\"\n    box \"A\" width -5\n        text \"x\"\nstart screen\n", "not a percent"},
+		{"use tui\nscreen \"P\"\n    box \"A\" width \"30\"\n        text \"x\"\nstart screen\n", "plain whole number"},
+		{"use tui\nscreen \"P\"\n    box \"A\" width 30.5\n        text \"x\"\nstart screen\n", "plain whole number"},
+		{"use tui\nw = 30\nscreen \"P\"\n    box \"A\" width w\n        text \"x\"\nstart screen\n", "plain whole number"},
+		{"use tui\nscreen \"P\"\n    box \"A\" height 0\n        text \"x\"\nstart screen\n", "too short for a card"},
+		{"use tui\nscreen \"P\"\n    box \"A\" height 2\n        text \"x\"\nstart screen\n", "too short for a card"},
+		{"use tui\nscreen \"P\"\n    row\n        box \"A\" width 60\n            text \"x\"\n        box \"B\" width 60\n            text \"y\"\nstart screen\n", "more than 100 percent"},
+		{"use tui\nscreen \"P\"\n    text \"x\" width 30\nstart screen\n", "Only a box"},
+	} {
+		checkErr(t, tc.source, tc.want)
+	}
+}

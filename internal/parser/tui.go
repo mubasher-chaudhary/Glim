@@ -73,6 +73,15 @@ type ComponentStatement struct {
 	IntoLine   int
 	IntoColumn int
 	Headers    []string
+	// WidthExpr/HeightExpr hold a box size tail as written:
+	// box "Left" width 30 height 10. Width is a percent of the
+	// available width, Height total card lines including the
+	// border. The checker validates them (whole numbers in
+	// range) and fills Width/Height; 0 means not written.
+	WidthExpr  Expression
+	HeightExpr Expression
+	Width      int
+	Height     int
 	Line       int
 	Column     int
 }
@@ -310,7 +319,7 @@ func (p *parser) parseComponentBlock(header lexer.Token, what string) ([]*Compon
 // instead of being read as a task call's inputs: the style words
 // (text greeting in red) and the tail words into and value.
 var tuiStyleStops = []string{
-	"into", "value",
+	"into", "value", "width", "height",
 	"red", "green", "blue", "yellow", "magenta", "cyan", "white", "gray",
 	"bold", "dim", "underline",
 }
@@ -345,6 +354,51 @@ func (p *parser) parseStyleTail(component *ComponentStatement) error {
 		return p.errorAt(p.current(),
 			"in needs a colour after it, saying how this text is styled.",
 			"Write it like: text \"hello\" in red bold. Colours are red, green, blue, yellow, magenta, cyan, white and gray.")
+	}
+	return nil
+}
+
+// parseSizeTail parses an optional box size tail in strict
+// order: width <percent> then height <lines>, each optional.
+// Values are kept as written; the checker judges them, so a
+// non-number or out-of-range size is a checker error.
+func (p *parser) parseSizeTail(component *ComponentStatement) error {
+	seenHeight := false
+	for p.current().Type == lexer.Ident &&
+		(p.current().Literal == "width" || p.current().Literal == "height") {
+		word := p.advance()
+		if word.Literal == "width" && seenHeight {
+			return p.errorAt(word,
+				"width comes before height in a box size.",
+				"Write it in this order: box \"Left\" width 30 height 10")
+		}
+		if word.Literal == "width" && component.WidthExpr != nil {
+			return p.errorAt(word,
+				"This box already has a width.",
+				"Write width once, like: box \"Left\" width 30")
+		}
+		if word.Literal == "height" && component.HeightExpr != nil {
+			return p.errorAt(word,
+				"This box already has a height.",
+				"Write height once, like: box \"Left\" height 10")
+		}
+		if word.Literal == "height" {
+			seenHeight = true
+		}
+		if !canStartArg(p.current()) && p.current().Type != lexer.Minus {
+			return p.errorAt(p.current(),
+				word.Literal+" needs a whole number after it.",
+				"Write it like: box \"Left\" width 30 height 10")
+		}
+		value, err := p.parseComponentArg()
+		if err != nil {
+			return err
+		}
+		if word.Literal == "width" {
+			component.WidthExpr = value
+		} else {
+			component.HeightExpr = value
+		}
 	}
 	return nil
 }
@@ -385,6 +439,9 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 			}
 			component.Value = value
 		}
+		if err := p.parseSizeTail(component); err != nil {
+			return nil, err
+		}
 		if err := p.parseStyleTail(component); err != nil {
 			return nil, err
 		}
@@ -405,6 +462,9 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 			return nil, err
 		}
 		component.Value = value
+		if err := p.parseSizeTail(component); err != nil {
+			return nil, err
+		}
 		if err := p.parseStyleTail(component); err != nil {
 			return nil, err
 		}
@@ -473,6 +533,9 @@ func (p *parser) parseComponent() (*ComponentStatement, error) {
 		}
 		component.Value2 = amount
 	}
+	if err := p.parseSizeTail(component); err != nil {
+		return nil, err
+	}
 	if err := p.parseStyleTail(component); err != nil {
 		return nil, err
 	}
@@ -509,6 +572,9 @@ func (p *parser) parseTable(component *ComponentStatement) (*ComponentStatement,
 		return nil, err
 	}
 	component.Value = rows
+	if err := p.parseSizeTail(component); err != nil {
+		return nil, err
+	}
 	if err := p.parseStyleTail(component); err != nil {
 		return nil, err
 	}

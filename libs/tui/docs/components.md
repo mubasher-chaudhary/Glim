@@ -45,6 +45,26 @@ splits the width equally between its children. `column` stacks
 vertically. Components stack compactly from the top; `footer`
 stays pinned to the bottom.
 
+A card can take a size, width first, then height, each
+optional:
+
+```tricks
+row
+    box "Left" width 30
+        text ""
+    box "Right" width 70 height 10
+        text ""
+```
+
+`width` is a percent of the available width (1 to 100). Cards
+without a width share what is left equally, and with no widths
+anywhere a row splits equally as before. The widths in one row
+must add up to 100 or less. `height` is the total card height
+in lines including the border (smallest 3: top border, one
+content line, bottom border); content pads inside the card or
+clips to fit. Only `box` takes width and height; other
+components size themselves, so put them inside a sized box.
+
 ## list
 
 ```tricks

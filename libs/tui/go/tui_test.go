@@ -385,3 +385,109 @@ func TestBoxCardPadding(t *testing.T) {
 	out := app.Render(30, 8)
 	mustContain(t, out, "┌─ Services", "│ 2 running")
 }
+
+// box "Left" width 30 beside box "Right" width 70 on a
+// 100-column terminal: left card 30 wide, right 70.
+func TestBoxWidthPercentRow(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Row(
+		Sized(Box("Left", Text("")), 30, 0),
+		Sized(Box("Right", Text("")), 70, 0),
+	), Footer("q quit"))
+	out := app.Render(100, 10)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Left") {
+			plain := stripANSI(l)
+			left := runeIndex(plain, "┐")
+			right := runeLastIndex(plain, "┐")
+			if left != 29 {
+				t.Errorf("left box top border ends at column %d, want 29 (30 wide): %q", left, plain)
+			}
+			if right != 99 {
+				t.Errorf("right box top border ends at column %d, want 99 (70 wide): %q", right, plain)
+			}
+			return
+		}
+	}
+	t.Fatalf("no Left box line in:\n%s", out)
+}
+
+// No widths anywhere: equal split, as before.
+func TestRowEqualSplitRegression(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Row(Box("Left", Text("")), Box("Right", Text(""))))
+	out := app.Render(100, 10)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Left") {
+			plain := stripANSI(l)
+			if got := runeIndex(plain, "┐"); got != 49 {
+				t.Errorf("equal split: left box ends at %d, want 49: %q", got, plain)
+			}
+			return
+		}
+	}
+	t.Fatalf("no Left box line in:\n%s", out)
+}
+
+// One sized child: the unsized child takes the remainder.
+func TestRowWidthRemainder(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Row(Sized(Box("Left", Text("")), 30, 0), Box("Right", Text(""))))
+	out := app.Render(100, 10)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Left") {
+			plain := stripANSI(l)
+			if got := runeIndex(plain, "┐"); got != 29 {
+				t.Errorf("left box ends at %d, want 29: %q", got, plain)
+			}
+			if got := runeLastIndex(plain, "┐"); got != 99 {
+				t.Errorf("right box ends at %d, want 99: %q", got, plain)
+			}
+			return
+		}
+	}
+	t.Fatalf("no Left box line in:\n%s", out)
+}
+
+// height counts total card lines including the border;
+// content pads inside the card and clips when too tall.
+func TestBoxFixedHeight(t *testing.T) {
+	app := NewApp("Panel")
+	app.Add(Sized(Box("Tall", Text("one")), 0, 6))
+	out := app.Render(40, 12)
+	lines := strings.Split(out, "\n")
+	top, bottom := -1, -1
+	for i, l := range lines {
+		if strings.Contains(l, "Tall") {
+			top = i
+		}
+		if strings.Contains(l, "└") {
+			bottom = i
+		}
+	}
+	if top < 0 || bottom-top+1 != 6 {
+		t.Errorf("card height = %d lines (top %d bottom %d), want 6:\n%s", bottom-top+1, top, bottom, out)
+	}
+	app2 := NewApp("Panel")
+	app2.Add(Sized(Box("Short", Text("a"), Text("b"), Text("c"), Text("d")), 0, 4))
+	out2 := app2.Render(40, 12)
+	if strings.Contains(out2, "d") && strings.Contains(out2, "│ d") {
+		t.Errorf("content not clipped to height 4:\n%s", out2)
+	}
+}
+
+func runeIndex(s, sub string) int {
+	i := strings.Index(s, sub)
+	if i < 0 {
+		return -1
+	}
+	return len([]rune(s[:i]))
+}
+
+func runeLastIndex(s, sub string) int {
+	i := strings.LastIndex(s, sub)
+	if i < 0 {
+		return -1
+	}
+	return len([]rune(s[:i]))
+}

@@ -112,7 +112,7 @@ func (c *checker) checkScreen(st *parser.ScreenStatement, s *scope) error {
 	c.screenSeen = true
 	c.screenStmt = st
 	c.info.HasTUI = true
-	return c.checkComponents(st.Components, s)
+	return c.checkComponents(st.Components, s, "screen")
 }
 
 // checkComponentOutside reports a component that is not inside a
@@ -163,11 +163,86 @@ func componentExample(kind string) string {
 	return "title \"My Todos\""
 }
 
-func (c *checker) checkComponents(components []*parser.ComponentStatement, s *scope) error {
+func (c *checker) checkComponents(components []*parser.ComponentStatement, s *scope, parent string) error {
 	for _, component := range components {
 		if err := c.checkComponent(component, s); err != nil {
 			return err
 		}
+	}
+	if parent == "row" {
+		total := 0
+		for _, component := range components {
+			total += component.Width
+			if total > 100 {
+				return c.errorAt(component.Line, component.Column,
+					fmt.Sprintf("The widths in this row add up to more than 100 percent (already %d), so the cards cannot fit side by side.", total),
+					"Make the widths in one row add up to 100 or less, like: box \"Left\" width 30 beside box \"Right\" width 70. A box without width shares what is left.")
+			}
+		}
+	}
+	return nil
+}
+
+// checkComponentSize validates a box size tail:
+// box "Left" width 30 height 10. Width is a percent of the
+// available width (1 to 100); height is total card lines
+// including the border (at least 3: top border, one content
+// line, bottom border — height 1 and 2 cannot draw a card).
+// Only box takes a size.
+func (c *checker) checkComponentSize(st *parser.ComponentStatement) error {
+	if st.WidthExpr == nil && st.HeightExpr == nil {
+		return nil
+	}
+	if st.Kind != "box" {
+		return c.errorAt(st.Line, st.Column,
+			fmt.Sprintf("Only a box (card) takes width and height; the %s component sizes itself.", st.Kind),
+			"Put it inside a sized box instead, like:\nbox \"Panel\" width 50 height 10\n    "+componentExample(st.Kind))
+	}
+	size := func(expr parser.Expression, word string) (int, error) {
+		if unary, ok := expr.(*parser.Unary); ok && unary.Op == "-" {
+			if lit, ok := unary.Value.(*parser.NumberLiteral); ok && !lit.IsDecimal {
+				var n int
+				fmt.Sscanf(lit.Literal, "%d", &n)
+				return -n, nil // range check below reports it
+			}
+		}
+		lit, ok := expr.(*parser.NumberLiteral)
+		if !ok || lit.IsDecimal {
+			return 0, c.errorExpr(expr,
+				fmt.Sprintf("%s needs a plain whole number written in the code, so the layout is known before the program runs.", word),
+				"Write it like: box \"Left\" width 30 height 10")
+		}
+		var n int
+		if _, err := fmt.Sscanf(lit.Literal, "%d", &n); err != nil {
+			return 0, c.errorExpr(expr,
+				fmt.Sprintf("%s needs a plain whole number.", word),
+				"Write it like: box \"Left\" width 30 height 10")
+		}
+		return n, nil
+	}
+	if st.WidthExpr != nil {
+		n, err := size(st.WidthExpr, "width")
+		if err != nil {
+			return err
+		}
+		if n < 1 || n > 100 {
+			return c.errorExpr(st.WidthExpr,
+				fmt.Sprintf("width %d is not a percent of the available width. Width runs from 1 to 100.", n),
+				"Write it like: box \"Left\" width 30 beside box \"Right\" width 70")
+		}
+		st.Width = n
+	}
+	if st.HeightExpr != nil {
+		n, err := size(st.HeightExpr, "height")
+		if err != nil {
+			return err
+		}
+		if n < 3 {
+			return c.errorExpr(st.HeightExpr,
+				fmt.Sprintf("height %d is too short for a card: height counts every line including the border, so the smallest card is height 3 (top border, one content line, bottom border).", n),
+				"Write it like: box \"Left\" height 10")
+		}
+		st.Height = n
 	}
 	return nil
 }
@@ -189,6 +264,9 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope) error 
 	if err := c.checkComponentStyle(st); err != nil {
 		return err
 	}
+	if err := c.checkComponentSize(st); err != nil {
+		return err
+	}
 	switch st.Kind {
 	case "title", "text", "footer", "status", "spinner":
 		return c.checkComponentText(st, st.Value, s,
@@ -200,14 +278,14 @@ func (c *checker) checkComponent(st *parser.ComponentStatement, s *scope) error 
 			"Write it like: box \"Stats\" with components indented under it."); err != nil {
 			return err
 		}
-		return c.checkComponents(st.Children, s)
+		return c.checkComponents(st.Children, s, "box")
 	case "row", "column":
 		if st.Value != nil {
 			return c.errorExpr(st.Value,
 				fmt.Sprintf("%s takes no value of its own; it only arranges the components under it.", st.Kind),
 				"Write it like:\n"+componentExample(st.Kind))
 		}
-		return c.checkComponents(st.Children, s)
+		return c.checkComponents(st.Children, s, st.Kind)
 	case "list":
 		value, err := c.checkExpr(st.Value, s)
 		if err != nil {

@@ -7,6 +7,19 @@ phase tested on real Windows before the next began. Phases 1 and 2
 shipped together, which is why five tags cover the first six
 phases; v0.1.0 completed all seven, and v0.2.0 renames Glim to Tricks.
 
+## v0.9.3 — TUI card width and height
+
+- TUI library 1.1.0: cards take a size, width first, then
+  height, each optional: `box "Left" width 30` beside
+  `box "Right" width 70 height 10`. Width is a percent of the
+  available width; cards without a width share the remainder
+  equally, and a row with no widths still splits equally.
+  Height is total card lines including the border; content
+  pads inside the card or clips to fit. Invalid sizes (width
+  outside 1-100, row widths over 100, height under 3, a
+  non-number) are checker errors with a fix. Only box takes a
+  size.
+
 ## v0.9.2 — TUI input visibility and layout fix
 
 - TUI library 1.0.1: the first input now starts focused, so

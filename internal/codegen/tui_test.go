@@ -156,6 +156,7 @@ func StatusBar(text string) Component { return Component{} }
 func Spinner(text string) Component { return Component{} }
 func Styled(component Component, style string) Component { return component }
 func Box(title string, children ...Component) Component { return Component{} }
+func Sized(component Component, width, height int) Component { return component }
 func Row(children ...Component) Component { return Component{} }
 func Column(children ...Component) Component { return Component{} }
 func List(items func() []string) Component { return Component{} }
@@ -185,5 +186,18 @@ func Progress(label string, value func() float64) Component { return Component{}
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod", "GOPROXY=off")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go does not compile against the tui API stub: %v\n%s\n%s", err, output, out)
+	}
+}
+
+// The owner's panel program: sized cards generate tui.Sized.
+func TestGenerateTUIBoxSize(t *testing.T) {
+	out := generate(t, "use tui\n\nscreen \"Panel\"\n    row\n        box \"Left\" width 30\n            text \"\"\n        box \"Right\" width 70 height 10\n            text \"\"\n    footer \"q quit\"\n\nstart screen\n")
+	for _, want := range []string{
+		`tui.Sized(tui.Box("Left", tui.Text("")), 30, 0)`,
+		`tui.Sized(tui.Box("Right", tui.Text("")), 70, 10)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated Go missing %q:\n%s", want, out)
+		}
 	}
 }

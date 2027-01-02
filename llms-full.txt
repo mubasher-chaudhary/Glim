@@ -557,13 +557,20 @@ start screen
 ```
 Rules, exact shapes only:
 - Components: `title/text/footer/status/spinner <text> [in
-  <color> bold|dim|underline]`, `box "Title"` + block (the card component: bordered,
-  titled, padded), `row` /
+  <color> bold|dim|underline]`, `box "Title" [width <percent>]
+  [height <lines>]` + block (the card component: bordered,
+  titled, padded; width then height, each optional), `row` /
   `column` + block, `list <list of text>`, `input "prompt" into
   <text variable>`, `confirm "prompt" into <yes-no variable>`,
   `table "H1", "H2" from <list of list of text>`, `progress
   "label" value <number-or-decimal>` (0-100). Colors: red
   green blue yellow magenta cyan white gray.
+- Card size: width is a percent of the available width
+  (1-100, plain whole number); in a row, cards without width
+  share the remainder equally, no widths = equal split, row
+  widths must total 100 or less. Height is total card lines
+  including border (minimum 3); content pads inside or clips.
+  Only box takes width/height.
 - Exactly one screen, exactly one `start screen` last.
   Components only inside screen/box/row/column.
 - Events: `on key "enter"` (key names enter/esc/q/up/down/

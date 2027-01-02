@@ -35,7 +35,13 @@ type Component interface {
 	flex() bool
 }
 
-type renderCtx struct{ app *App }
+type renderCtx struct {
+	app *App
+	// fill asks a box to pad its body to the full height it
+	// was given (a fixed height from box ... height N), instead
+	// of only stretching for flexible children.
+	fill bool
+}
 
 // ---- small text helpers (ANSI-aware, never panic on tiny sizes) ----
 
@@ -305,12 +311,123 @@ func (c *columnComp) render(ctx *renderCtx, width, height int) []string {
 	return renderColumn(ctx, c.children, width, height)
 }
 
+// sizedComp wraps a component with an explicit size from
+// box "Left" width 30 height 10: widthPct is a percent of the
+// available width (0 = share what is left), height is total
+// lines including any border (0 = natural height). Content is
+// clipped or padded to a fixed height.
+type sizedComp struct {
+	child    Component
+	widthPct int
+	height   int
+}
+
+// Sized gives a component an explicit width percent and/or
+// fixed height in lines. Zero means unset.
+func Sized(child Component, widthPct, height int) Component {
+	if child == nil || (widthPct <= 0 && height <= 0) {
+		return child
+	}
+	return &sizedComp{child, widthPct, height}
+}
+
+func (c *sizedComp) flex() bool { return c.child != nil && c.child.flex() }
+
+func (c *sizedComp) sizedWidth(width int) int {
+	if c.widthPct <= 0 || width <= 0 {
+		return width
+	}
+	w := width * c.widthPct / 100
+	if w < 1 {
+		w = 1
+	}
+	if w > width {
+		w = width
+	}
+	return w
+}
+
+func (c *sizedComp) naturalHeight(width int) int {
+	if c.height > 0 {
+		return c.height
+	}
+	if c.child == nil {
+		return 0
+	}
+	return c.child.naturalHeight(c.sizedWidth(width))
+}
+
+func (c *sizedComp) render(ctx *renderCtx, width, height int) []string {
+	return c.renderAt(ctx, c.sizedWidth(width), height)
+}
+
+// renderAt renders at an already-allocated width (a row has
+// applied the percent itself, so it must not apply twice).
+func (c *sizedComp) renderAt(ctx *renderCtx, width, height int) []string {
+	if c.child == nil || width <= 0 || height == 0 {
+		return nil
+	}
+	h := height
+	if c.height > 0 && (h < 0 || c.height < h) {
+		h = c.height
+	}
+	if c.height > 0 && ctx != nil {
+		filled := *ctx
+		filled.fill = true
+		ctx = &filled
+	}
+	lines := c.child.render(ctx, width, h)
+	if c.height > 0 {
+		lines = limitLines(lines, c.height)
+		for len(lines) < c.height && (height < 0 || len(lines) < height) {
+			lines = append(lines, "")
+		}
+	}
+	return lines
+}
+
+// rowWidths distributes width among row children: a child with
+// an explicit width percent gets that share of the whole row,
+// children without one split the remainder equally. With no
+// percents anywhere this is the equal split.
+func rowWidths(children []Component, width int) []int {
+	widths := make([]int, len(children))
+	used, unset := 0, 0
+	for i, ch := range children {
+		if s, ok := ch.(*sizedComp); ok && s.widthPct > 0 {
+			widths[i] = s.sizedWidth(width)
+			used += widths[i]
+		} else {
+			unset++
+		}
+	}
+	if unset > 0 {
+		rest := width - used
+		if rest < 0 {
+			rest = 0
+		}
+		share := splitWidth(rest, unset)
+		j := 0
+		for i := range children {
+			if widths[i] == 0 {
+				widths[i] = share[j]
+				j++
+			}
+		}
+	} else if used < width && len(children) > 0 {
+		// Percents under 100 (or rounding): last child takes
+		// the slack so the row fills the width exactly.
+		widths[len(children)-1] += width - used
+	}
+	return widths
+}
+
 type rowComp struct{ children []Component }
 
 func Row(children ...Component) Component { return &rowComp{children} }
 func (c *rowComp) flex() bool             { return childrenFlex(c.children) }
 func (c *rowComp) naturalHeight(width int) int {
-	widths := splitWidth(width, len(c.children))
+	widths := rowWidths(c.children, width)
 	n := 0
 	for i, ch := range c.children {
 		if ch != nil {
@@ -341,14 +458,18 @@ func (c *rowComp) render(ctx *renderCtx, width, height int) []string {
 	if len(c.children) == 0 || width <= 0 || height == 0 {
 		return nil
 	}
-	widths := splitWidth(width, len(c.children))
+	widths := rowWidths(c.children, width)
 	cols := make([][]string, len(c.children))
 	maxH := 0
 	for i, ch := range c.children {
 		if ch == nil || widths[i] <= 0 {
 			continue
 		}
-		cols[i] = limitLines(ch.render(ctx, widths[i], height), height)
+		if s, ok := ch.(*sizedComp); ok {
+			cols[i] = limitLines(s.renderAt(ctx, widths[i], height), height)
+		} else {
+			cols[i] = limitLines(ch.render(ctx, widths[i], height), height)
+		}
 		if len(cols[i]) > maxH {
 			maxH = len(cols[i])
 		}
@@ -393,7 +514,7 @@ func (c *boxComp) render(ctx *renderCtx, width, height int) []string {
 		innerH = childrenNatural(c.children, innerW)
 	}
 	body := renderColumn(ctx, c.children, innerW, innerH)
-	for len(body) < innerH && height >= 0 && childrenFlex(c.children) {
+	for len(body) < innerH && height >= 0 && (childrenFlex(c.children) || (ctx != nil && ctx.fill)) {
 		body = append(body, "")
 	}
 	border := lipgloss.NewStyle()
@@ -435,6 +556,10 @@ func flattenInteractives(children []Component, out *[]Component) {
 		case *columnComp:
 			flattenInteractives(v.children, out)
 		case *styledComp:
+			if v.child != nil {
+				flattenInteractives([]Component{v.child}, out)
+			}
+		case *sizedComp:
 			if v.child != nil {
 				flattenInteractives([]Component{v.child}, out)
 			}
